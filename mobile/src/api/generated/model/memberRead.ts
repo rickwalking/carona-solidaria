@@ -15,11 +15,14 @@ import type { SuspensionReason } from './suspensionReason';
 export interface MemberRead {
   birth_date: string | null;
   consents: ConsentRead[];
+  deletion_requested_at: string | null;
   email: string | null;
   id: string;
   name: string | null;
   needs_onboarding: boolean;
   phone: string | null;
+  /** With `deletion_requested`: until then the account can be restored. */
+  purge_due_at: string | null;
   role: Role;
   status: MemberStatus;
   suspension_reason: SuspensionReason | null;

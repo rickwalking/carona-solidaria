@@ -8,6 +8,7 @@ import { HttpResponse, http } from 'msw';
 import type { HttpResponseResolver, PathParams, RequestHandlerOptions } from 'msw';
 
 import type {
+  AppleNotificationCreate,
   AppleSsoCreate,
   GoogleSsoCreate,
   MemberRead,
@@ -27,6 +28,27 @@ export {
   getRefreshSessionResponseMock,
   getSignInWithSsoResponseMock,
 } from './auth.faker';
+
+export const getReceiveAppleNotificationMockHandler = (
+  overrideResponse?:
+    | void
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AppleNotificationCreate>>[0],
+      ) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AppleNotificationCreate>(
+    '*/api/v1/auth/apple/notifications',
+    async (info: Parameters<HttpResponseResolver<PathParams, AppleNotificationCreate>>[0]) => {
+      if (typeof overrideResponse === 'function') {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
 
 export const getSignOutMockHandler = (
   overrideResponse?: void | ((info: Parameters<HttpResponseResolver>[0]) => Promise<void> | void),
@@ -119,6 +141,7 @@ export const getSignInWithSsoMockHandler = (
   );
 };
 export const getAuthMock = () => [
+  getReceiveAppleNotificationMockHandler(),
   getSignOutMockHandler(),
   getCompleteOnboardingMockHandler(),
   getRefreshSessionMockHandler(),

@@ -2,151 +2,35 @@
 
 import json
 import logging
-from collections.abc import AsyncIterator
 from datetime import date, timedelta
-from typing import Any
 
 import httpx
 import pytest
-from fastapi import FastAPI
 from sqlalchemy import select, text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.db import get_session
-from app.core.identity import Provider, SsoCredentials
 from app.core.logging import JsonFormatter
 from app.core.rate_limit import CLIENT_SESSION_LIMIT, DEVICE_RENEWAL_LIMIT
-from app.main import create_app
-from app.modules.membership.deps import ApprovedUser
 from app.modules.membership.models import (
     REQUIRED_CONSENTS,
     Consent,
     ConsentKind,
     Identity,
-    Member,
     MemberStatus,
-    Role,
 )
-from app.modules.membership.repository import MembershipRepository
-from app.modules.membership.service import MembershipService
+from tests.helpers.api import NO_CONTENT, ONBOARDING, Api, problem
 from tests.helpers.clock import FakeClock
-from tests.helpers.database import Database
-from tests.helpers.http import client_for
 from tests.helpers.membership import make_member
 from tests.helpers.providers import (
     CODE,
     NONCE,
-    FakeProviders,
     apple_claims,
     google_claims,
     google_ios_claims,
-    make_auth,
-    make_auth_settings,
     sign,
     unreachable,
 )
-
-ONBOARDING: dict[str, Any] = {
-    "name": "Maria Silva",
-    "phone": "+5511912345678",
-    "birth_date": "1990-05-20",
-    "consents": [{"kind": kind, "version": "1"} for kind in sorted(REQUIRED_CONSENTS)],
-}
-NO_CONTENT = 204
-LIVE_TOKENS = "SELECT count(*) FROM refresh_tokens WHERE revoked_at IS NULL"
-
-
-class Api:
-    """The app on the test's session, with fake providers and one member-only route."""
-
-    def __init__(self, app: FastAPI, client: httpx.AsyncClient, session: AsyncSession) -> None:
-        self.app, self.client, self.session = app, client, session
-        self.providers, self.clock = FakeProviders(), FakeClock()
-        self.reset_limits()
-
-    def reset_limits(self) -> None:
-        self.app.state.auth = make_auth(self.providers, self.clock)
-
-    @property
-    def service(self) -> MembershipService:
-        state = self.app.state
-        return MembershipService(
-            MembershipRepository(self.session), state.auth, state.settings.consent_versions
-        )
-
-    async def call(
-        self, method: str, path: str, token: str | None = None, body: object = None
-    ) -> httpx.Response:
-        headers = {"Authorization": f"Bearer {token}"} if token else {}
-        return await self.client.request(method, f"/api/v1{path}", headers=headers, json=body)
-
-    async def sign_in(self, **claims: Any) -> dict[str, Any]:
-        body = {"provider": "google", "id_token": sign(google_claims(**claims))}
-        response = await self.call("POST", "/auth/sso", body=body)
-        assert response.status_code == 200, response.text
-        session: dict[str, Any] = response.json()
-        return session
-
-    async def device(self, number: int) -> str:
-        """The refresh token of a new device, signed in without going through the limit."""
-        credentials = SsoCredentials(sign(google_claims(sub=f"device-{number}")))
-        session = await self.service.sign_in(Provider.GOOGLE, credentials)
-        self.session.expunge_all()  # Keeps the shared session small, so many devices stay fast.
-        return session.refresh_token
-
-    async def renew(self, refresh_token: str) -> httpx.Response:
-        return await self.call("POST", "/auth/refresh", body={"refresh_token": refresh_token})
-
-    async def onboarded(self, **claims: Any) -> dict[str, Any]:
-        session = await self.sign_in(**claims)
-        response = await self.call("POST", "/auth/onboarding", session["access_token"], ONBOARDING)
-        assert response.status_code == 200, response.text
-        return session
-
-    async def member(self, session: dict[str, Any]) -> Member:
-        current = await self.service.authenticate(session["access_token"])
-        member = await self.session.get(Member, current.id)
-        assert member is not None
-        return member
-
-    async def approved(self, **claims: Any) -> dict[str, Any]:
-        session = await self.onboarded(**claims)
-        coordinator = make_member(self.clock.now(), role=Role.COORDINATOR)
-        self.session.add(coordinator)
-        await self.session.flush()
-        await self.service.approve((await self.member(session)).id, by=coordinator.id)
-        return session
-
-    async def live_tokens(self) -> int:
-        return await self.session.scalar(text(LIVE_TOKENS)) or 0
-
-    async def gate(self, token: str) -> tuple[int, str | None]:
-        response = await self.call("GET", "/member-only", token)
-        return response.status_code, response.json().get("type")
-
-
-@pytest.fixture
-async def api(database: Database, db_session: AsyncSession) -> AsyncIterator[Api]:
-    app = create_app(make_auth_settings(database_url=database.url("carona_app")))
-
-    async def member_only(member: ApprovedUser) -> dict[str, str]:
-        return {"id": str(member.id)}
-
-    async def session() -> AsyncIterator[AsyncSession]:
-        yield db_session
-        await db_session.rollback()  # As in production: what was not committed is lost.
-
-    app.add_api_route("/api/v1/member-only", member_only)
-    app.dependency_overrides[get_session] = session
-    async with client_for(app) as client:
-        yield Api(app, client, db_session)
-
-
-def problem(response: httpx.Response) -> tuple[int, str]:
-    assert response.headers["content-type"] == "application/problem+json"
-    return response.status_code, response.json()["type"]
-
 
 # --- Gherkin: approval gate -------------------------------------------------------------
 
@@ -447,7 +331,10 @@ async def test_analytics_is_optional(api: Api) -> None:
     assert await api.gate(token) == (200, None)
 
 
-@pytest.mark.parametrize("status", [s for s in MemberStatus if s is not MemberStatus.PURGED])
+# For an account in deletion, see test_account_deletion.py.
+@pytest.mark.parametrize(
+    "status", sorted(set(MemberStatus) - {MemberStatus.PURGED, MemberStatus.DELETION_REQUESTED})
+)
 async def test_consents_work_in_any_status(api: Api, status: MemberStatus) -> None:
     session = await api.onboarded()
     member_id = str((await api.member(session)).id)
@@ -503,10 +390,10 @@ async def test_no_personal_data_in_logs_or_errors(
 # --- database guarantees ----------------------------------------------------------------
 
 
-@pytest.mark.parametrize("table", ["users", "identities", "consents", "refresh_tokens"])
-async def test_app_role_cannot_delete(db_session: AsyncSession, table: str) -> None:
+async def test_app_role_cannot_delete_members(db_session: AsyncSession) -> None:
+    """They become tombstones. The rows that a purge deletes are granted in migration 0005."""
     with pytest.raises(DBAPIError, match="permission denied"):
-        await db_session.execute(text(f"DELETE FROM {table}"))  # noqa: S608 -- literals (CS-004)
+        await db_session.execute(text("DELETE FROM users"))
 
 
 async def test_is_test_can_be_the_target_of_a_composite_foreign_key(

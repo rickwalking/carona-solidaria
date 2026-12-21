@@ -95,6 +95,21 @@ class IdempotencyRepository:
         )
         await self._session.commit()
 
+    async def list_answers(self, member_id: uuid.UUID) -> list[IdempotencyKey]:
+        return list(
+            await self._session.scalars(
+                select(IdempotencyKey)
+                .where(IdempotencyKey.user_id == member_id)
+                .order_by(IdempotencyKey.created_at)
+                .execution_options(populate_existing=True)
+            )
+        )
+
+    async def purge_member(self, member_id: uuid.UUID) -> None:
+        await self._session.execute(
+            delete(IdempotencyKey).where(IdempotencyKey.user_id == member_id)
+        )
+
     async def purge_expired(self) -> None:
         await self._session.execute(
             delete(IdempotencyKey).where(

@@ -12,5 +12,6 @@ export const MemberStatus = {
   approved: 'approved',
   rejected: 'rejected',
   suspended: 'suspended',
+  deletion_requested: 'deletion_requested',
   purged: 'purged',
 } as const;

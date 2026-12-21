@@ -5,8 +5,12 @@
  * OpenAPI spec version: 1
  */
 
+export * from './accountExport';
+export * from './accountExportOther';
 export * from './appConfigRead';
+export * from './appleNotificationCreate';
 export * from './appleSsoCreate';
+export * from './consentExport';
 export * from './consentKind';
 export * from './consentRead';
 export * from './consentUpdate';
@@ -16,16 +20,20 @@ export * from './eventPage';
 export * from './eventRead';
 export * from './googleSsoCreate';
 export * from './healthRead';
+export * from './identityExport';
 export * from './invalidParam';
 export * from './listEventsParams';
 export * from './memberRead';
 export * from './memberStatus';
+export * from './memberUpdate';
 export * from './onboardingConsent';
 export * from './onboardingCreate';
 export * from './platformVersions';
 export * from './problem';
+export * from './provider';
 export * from './readyRead';
 export * from './role';
+export * from './sessionExport';
 export * from './sessionRead';
 export * from './sessionRefresh';
 export * from './storeUrls';

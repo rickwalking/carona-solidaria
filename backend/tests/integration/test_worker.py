@@ -35,7 +35,7 @@ from tests.helpers.database import BACKEND, Database
 from tests.helpers.killer_worker import EXIT_CODE
 from tests.helpers.messages import DoSomething, SomethingHappened
 from tests.helpers.sentry import CapturingTransport
-from tests.helpers.settings import make_settings
+from tests.helpers.settings import make_settings, production_worker_values
 
 PHONE = "+5511912345678"
 type Sessions = async_sessionmaker[AsyncSession]
@@ -622,7 +622,7 @@ async def test_entry_point_exit_codes(database: Database, sessions: Sessions) ->
     # As in production, and with none of the API's settings.
     env = {
         "PATH": os.environ["PATH"],
-        "ENVIRONMENT": "production",
+        **{name.upper(): value for name, value in production_worker_values().items()},
         "DATABASE_URL": database.url("carona_app"),
     }
     async with python("-m", "app.worker", env=env) as first:

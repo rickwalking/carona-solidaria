@@ -9,6 +9,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import timedelta
 
+import httpx
 import sentry_sdk
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
@@ -16,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from app.core.db import create_engine, create_sessionmaker
 from app.core.logging import configure_logging
 from app.core.sentry import init_sentry
-from app.core.settings import ProcessSettings
+from app.core.settings import ProcessSettings, WorkerSettings
 from app.core.system.repository import SystemRepository
 from app.core.system.service import NotReadyError, check_ready
 from app.shared.queues import DEAD_LETTER_QUEUES
@@ -132,12 +133,11 @@ async def serve(
 async def run(
     settings: ProcessSettings,
     stop: asyncio.Event,
-    registry: Registry | None = None,
+    registry: Registry,
     timing: Timing | None = None,
 ) -> None:
     """Run until `stop` is set. Raises `AnotherWorkerError` if a worker already runs."""
     timing = timing or Timing()
-    registry = registry or build_registry()
     alerts = Alerts()
     register_maintenance(registry, alerts, timedelta(seconds=timing.maintenance))
     engine = create_engine(settings)
@@ -169,7 +169,7 @@ async def run(
 
 async def main() -> int:
     """Exit code: 0 when asked to stop, 1 when another worker is running or this one is stuck."""
-    settings = ProcessSettings()
+    settings = WorkerSettings()
     configure_logging(settings.log_level)
     init_sentry(settings)
     stop = asyncio.Event()
@@ -177,7 +177,8 @@ async def main() -> int:
     for signum in (signal.SIGINT, signal.SIGTERM):
         loop.add_signal_handler(signum, stop.set)
     try:
-        await run(settings, stop)
+        async with httpx.AsyncClient() as http:
+            await run(settings, stop, build_registry(settings, http))
     except AnotherWorkerError:
         logger.warning("another worker is running, exiting")
         return 1

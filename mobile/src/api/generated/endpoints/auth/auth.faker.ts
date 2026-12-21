@@ -33,11 +33,19 @@ export const getCompleteOnboardingResponseMock = (
       ]),
     }),
   ),
+  deletion_requested_at: faker.helpers.arrayElement([
+    faker.date.past().toISOString().slice(0, 19) + 'Z',
+    null,
+  ]),
   email: faker.helpers.arrayElement([faker.string.alpha({ length: { min: 10, max: 20 } }), null]),
   id: faker.string.uuid(),
   name: faker.helpers.arrayElement([faker.string.alpha({ length: { min: 10, max: 20 } }), null]),
   needs_onboarding: faker.datatype.boolean(),
   phone: faker.helpers.arrayElement([faker.string.alpha({ length: { min: 10, max: 20 } }), null]),
+  purge_due_at: faker.helpers.arrayElement([
+    faker.date.past().toISOString().slice(0, 19) + 'Z',
+    null,
+  ]),
   role: faker.helpers.arrayElement(Object.values(Role)),
   status: faker.helpers.arrayElement(Object.values(MemberStatus)),
   suspension_reason: faker.helpers.arrayElement([
