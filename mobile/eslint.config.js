@@ -22,12 +22,16 @@ const BOUNDARIES = {
     message: 'Only src/lib/session/tokens.ts touches secure storage.',
   },
   tokens: {
-    regex: '(^|/)session/tokens$|^\\./tokens$',
+    regex: '(^|/)session/(tokens|refresh)$',
     message: 'Only src/lib/session and src/api/client.ts read tokens.',
   },
   analytics: {
     regex: '^(@react-native-firebase|firebase)(/|$)',
     message: 'Only src/lib/analytics imports the analytics SDK; call its track() instead.',
+  },
+  transport: {
+    regex: '(^|/)api/transport$|^expo/fetch$',
+    message: 'Call the API through src/api/client.ts.',
   },
   sentry: {
     regex: '^@sentry/',
@@ -53,7 +57,7 @@ const UI_CODE = ['app/**/*.{ts,tsx}', 'src/features/**/*.{ts,tsx}', 'src/ui/**/*
 const ban = (message, ...selectors) => selectors.map((selector) => ({ selector, message }));
 
 const GUARDED =
-  '/(session\\u002F|\\.\\u002F)tokens$|^(@sentry|@react-native-firebase|expo-secure-store)/';
+  '/session\\u002F(tokens|refresh)$|^(@sentry|@react-native-firebase|expo-secure-store)/';
 
 /** Holes in `no-restricted-imports`: it does not see `require()`, `import()` or aliases. */
 const SOURCE_SYNTAX = [
@@ -61,6 +65,7 @@ const SOURCE_SYNTAX = [
     'Use a static import (import boundaries).',
     'ImportExpression',
     "CallExpression[callee.name='require']",
+    "CallExpression[callee.property.name='require']",
   ),
   ...ban(
     'Do not re-export a restricted module: it would open the boundary to everyone.',
@@ -68,6 +73,19 @@ const SOURCE_SYNTAX = [
     `ExportAllDeclaration[source.value=${GUARDED}]`,
   ),
 ];
+
+const GLOBAL_FETCH = ban(
+  'Call the API through src/api/client.ts.',
+  'MemberExpression[object.name=/^(globalThis|global|window)$/][property.name=/^(fetch|XMLHttpRequest|WebSocket)$/]',
+);
+SOURCE_SYNTAX.push(...GLOBAL_FETCH);
+
+const TOKEN_EXPORTS = ban(
+  'Tokens stay inside src/lib/session and src/api/client.ts.',
+  'ExportNamedDeclaration[source.value=/^\\.\\u002F(tokens|refresh)$/]',
+  'ExportAllDeclaration[source.value=/^\\.\\u002F(tokens|refresh)$/]',
+  'ExportSpecifier[local.name=/^(getTokens|saveTokens|rotateTokens|refreshAccessToken)$/]',
+);
 
 /**
  * `i18next/no-literal-string` sees only literals written inside JSX, and skips upper-case
@@ -87,15 +105,16 @@ const LITERAL_TEXT = ban(
   "Property[key.name='defaultValue'] > Literal",
 );
 
-const TEST_NAMES = '/^(it|test|describe)$/';
+const NOT_RUN = '/^(only|skip|todo|failing)$/';
 const TEST_SYNTAX = ban(
   'No skipped, focused or empty tests (CLAUDE.md rule 7).',
-  `MemberExpression[object.name=${TEST_NAMES}][property.name=/^(only|skip|todo|failing)$/]`,
-  'CallExpression[callee.name=/^(fit|fdescribe|xit|xtest|xdescribe)$/]',
-  'MemberExpression[object.name=/^(fit|fdescribe|xit|xtest|xdescribe)$/]',
+  `MemberExpression[property.name=${NOT_RUN}]`,
+  `MemberExpression[property.value=${NOT_RUN}]`,
+  `ObjectPattern > Property[key.name=${NOT_RUN}]`,
+  'Identifier[name=/^(fit|fdescribe|xit|xtest|xdescribe)$/]',
 );
 
-const ALL_CODE = ['secureStore', 'tokens', 'analytics', 'sentry', 'storage', 'routes'];
+const ALL_CODE = ['secureStore', 'tokens', 'transport', 'analytics', 'sentry', 'storage', 'routes'];
 
 function restrict(files, names, extraPatterns = []) {
   const patterns = [...names.map((name) => BOUNDARIES[name]), ...extraPatterns];
@@ -159,6 +178,10 @@ module.exports = defineConfig([
   },
   { files: ['src/**/*.{ts,tsx}'], rules: { 'no-restricted-syntax': ['error', ...SOURCE_SYNTAX] } },
   {
+    files: ['src/lib/session/**/*.{ts,tsx}', 'src/api/client.ts'],
+    rules: { 'no-restricted-syntax': ['error', ...SOURCE_SYNTAX, ...TOKEN_EXPORTS] },
+  },
+  {
     files: UI_CODE,
     rules: { 'no-restricted-syntax': ['error', ...SOURCE_SYNTAX, ...LITERAL_TEXT] },
   },
@@ -191,7 +214,10 @@ module.exports = defineConfig([
   restrict([`src/**/*.${CODE}`], [...ALL_CODE, 'featureInternals']),
   restrict([`src/{api,lib,ui,i18n}/**/*.${CODE}`], [...ALL_CODE, 'anyFeature']),
   restrict(['src/lib/**/*.ts', 'src/lib/**/*.tsx'], [...without('storage'), 'anyFeature']),
-  restrict([`src/lib/session/**/*.${CODE}`], [...without('storage', 'tokens'), 'anyFeature']),
+  restrict(
+    [`src/lib/session/**/*.${CODE}`],
+    [...without('storage', 'tokens', 'transport'), 'anyFeature'],
+  ),
   restrict(['src/lib/session/tokens.ts'], [...without('secureStore', 'tokens'), 'anyFeature']),
   restrict([`src/lib/analytics/**/*.${CODE}`], [...without('storage', 'analytics'), 'anyFeature']),
   restrict([`src/lib/sentry/**/*.${CODE}`], [...without('storage', 'sentry'), 'anyFeature']),

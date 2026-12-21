@@ -27,6 +27,7 @@ describe('scrubText', () => {
     '91234-5678',
   ])('removes the phone %s', (phone) => {
     expect(scrubText(`ligar para ${phone} agora`)).toBe('ligar para [redacted] agora');
+    expect(scrubText(`phone: ${phone}, x`)).toBe('phone=[redacted], x');
   });
 
   it.each(['maria.silva+x@igreja.org.br', 'maria%40igreja.org'])(
@@ -46,6 +47,8 @@ describe('scrubText', () => {
   it.each([
     '{"refresh_token":"opaque-abc"}',
     'refresh_token=opaque-abc',
+    'access_token: Bearer opaque-abc',
+    String.raw`{\"refresh_token\":\"opaque-abc\"}`,
     '{"lat":-23.55,"lng":-46.63}',
     'lat=-23.55 lng=-46.63',
     'homeLng: -46.63',
@@ -77,6 +80,12 @@ describe('scrubText', () => {
   ])('keeps %s', (text) => expect(scrubText(text)).toBe(text));
 });
 
+it('bounds long text without leaving half a phone at the cut', () => {
+  const scrubbed = scrubText(`${'a '.repeat(3_997)}11912345678 ${'b'.repeat(200_000)}`);
+  expect(scrubbed.length).toBeLessThan(8_100);
+  expect(scrubbed).not.toMatch(/\d/);
+});
+
 describe('events', () => {
   const personal = {
     message: `phone 11912345678 ${JWT}`,
@@ -85,7 +94,11 @@ describe('events', () => {
     request: { url: 'https://api.test/x?lat=-23.55052', headers: { Authorization: 'Bearer z' } },
     extra: {
       pickup_point: { lat: -23.55052, lng: -46.633308 },
-      nested: [{ latitude: -23.55052 }, { access_token: 'plain' }, { note: 'a@b.co' }],
+      nested: [
+        { latitude: -23.55052 },
+        { access_token: 'plain', clientSecret: 'plain' },
+        { note: 'a@b.co' },
+      ],
       phone: 11912345678,
       center: [-23.55052, -46.633308],
       origin_lat: -23.5,
@@ -94,7 +107,12 @@ describe('events', () => {
     },
     tags: { route: '/event/[id]' },
     contexts: {
-      device: { name: 'iPhone de Maria', model: 'iPhone16,1' },
+      device: {
+        name: 'iPhone de Maria',
+        model: 'iPhone16,1',
+        memory_size: 5905514496,
+        density: 2.625,
+      },
       os: { name: 'iOS', version: '18.1' },
       trace: { trace_id: '12345678901234567890123456789012', span_id: '1234567890123456' },
     },
@@ -107,7 +125,7 @@ describe('events', () => {
     ],
   };
   const forbidden =
-    /11912345678|eyJ|a@b\.co|1\.2\.3\.4|-23\.55|-46\.6|plain|Maria|Bearer z|"host"|lat=/;
+    /11912345678|eyJ|a@b\.co|1\.2\.3\.4|-23\.5|-46\.6|plain|Maria|Bearer z|"host"|lat=/;
 
   it('removes every kind of personal data and keeps what debugging needs', () => {
     const event: ErrorEvent = {
@@ -141,7 +159,7 @@ describe('events', () => {
       request: { url: 'https://api.test/x' },
       contexts: {
         os: { name: 'iOS' },
-        device: { model: 'iPhone16,1' },
+        device: { model: 'iPhone16,1', memory_size: 5905514496, density: 2.625 },
         trace: personal.contexts.trace,
       },
       exception: {

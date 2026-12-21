@@ -71,6 +71,11 @@ export async function getTokens(): Promise<SessionTokens | null> {
   return current ?? null;
 }
 
+/** False until storage answered: the session may exist although `getTokens()` gave null. */
+export function tokensKnown(): boolean {
+  return current !== undefined;
+}
+
 export function sessionEpoch(): number {
   return epoch;
 }

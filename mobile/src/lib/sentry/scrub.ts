@@ -2,17 +2,18 @@ import type { Breadcrumb, ErrorEvent, Event, TransactionEvent } from '@sentry/re
 
 const REDACTED = '[redacted]';
 const MAX_DEPTH = 12;
+const MAX_TEXT = 8_000;
 
 /** Values under these names are dropped whatever they look like. */
 const SENSITIVE_KEY =
-  /^((?:.*_)?(?:lat|lng|lon)|.*latitude|.*longitude|coords?|coordinates?|.*_?point|phone.*|.*phone|tel|whatsapp|e?mail|.*_email|name|first_?name|last_?name|full_?name|display_?name|birth.*|address|.*token.*|jwt|authorization|cookies?|set-cookie|password|secret|nonce|query(_?string)?|http\.query|search|body|http\.fragment)$/i;
+  /^((?:.*_)?(?:lat|lng|lon)|.*latitude|.*longitude|coords?|coordinates?|.*_?point|phone.*|.*phone|tel|whatsapp|e?mail|.*_email|name|first_?name|last_?name|full_?name|display_?name|birth.*|address|.*token.*|jwt|authorization|cookies?|set-cookie|password|.*secret|nonce|query(_?string)?|http\.query|search|body|http\.fragment)$/i;
 
 const CAMEL_COORDINATE_KEY = /[a-z](Lat|Lng|Lon)$/;
 
 const isSensitiveKey = (key: string) => SENSITIVE_KEY.test(key) || CAMEL_COORDINATE_KEY.test(key);
 
 /** `name: value` or `name=value` inside text, for example serialised JSON or a form body. */
-const VALUE = String.raw`["']?\s*[:=]\s*(?:"[^"]*"|'[^']*'|[^\s,;&}\]]+)`;
+const VALUE = String.raw`\\?["']?\s*[:=]\s*(?:\[redacted\]|\\?"[^"]*"|'[^']*'|[^\s,;&}\]]+)`;
 
 /** Parts of an event that are identifiers of the build or of the event, never of a person. */
 const STRUCTURAL_KEYS = new Set([
@@ -29,14 +30,6 @@ const STRUCTURAL_KEYS = new Set([
 ]);
 
 const TEXT_RULES: readonly (readonly [RegExp, string])[] = [
-  [
-    new RegExp(
-      String.raw`\b((?:\w*_)?(?:lat|lng|lon)|\w*(?:latitude|longitude|token|password|secret|phone|email))${VALUE}`,
-      'gi',
-    ),
-    `$1=${REDACTED}`,
-  ],
-  [new RegExp(String.raw`\b(\w*[a-z](?:Lat|Lng|Lon))${VALUE}`, 'g'), `$1=${REDACTED}`],
   // Tokens: JWTs, then anything after "Bearer".
   [/\beyJ[\w-]+\.[\w-]+(?:\.[\w-]*)?/g, REDACTED],
   [/\bBearer\s+[^\s"',]+/gi, `Bearer ${REDACTED}`],
@@ -52,16 +45,33 @@ const TEXT_RULES: readonly (readonly [RegExp, string])[] = [
   [/\+\d[\d\s().-]{6,}\d/g, REDACTED],
   [/(?<![\w])(?:55[\s.-]?)?\(?\d{2}\)?[\s.-]?(?:9[\s.-]?)?\d{4}[\s.-]?\d{4}(?![\w])/g, REDACTED],
   [/(?<![\w])9[\s.-]?\d{4}[\s.-]\d{4}(?![\w])/g, REDACTED],
+  // Named values last: the rules above need the text around a value to be intact.
+  [
+    new RegExp(
+      String.raw`\b((?:\w*_)?(?:lat|lng|lon)|\w*(?:latitude|longitude|token|password|secret|phone|email))${VALUE}`,
+      'gi',
+    ),
+    `$1=${REDACTED}`,
+  ],
+  [new RegExp(String.raw`\b(\w*[a-z](?:Lat|Lng|Lon))${VALUE}`, 'g'), `$1=${REDACTED}`],
 ];
 
 export function scrubText(text: string): string {
-  return TEXT_RULES.reduce((result, [pattern, by]) => result.replace(pattern, by), text);
+  // Bounds the work. The cut drops the last word, which could be half of a phone.
+  const bounded =
+    text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT).replace(/\S*$/, '')}[cut]` : text;
+  return TEXT_RULES.reduce((result, [pattern, by]) => result.replace(pattern, by), bounded);
 }
 
-function scrubValue(value: unknown, depth: number, seen: WeakSet<object>): unknown {
+function scrubValue(
+  value: unknown,
+  depth: number,
+  seen: WeakSet<object>,
+  keepNumbers: boolean,
+): unknown {
   if (typeof value === 'string') return scrubText(value);
   // A position or a phone can also travel as a bare number.
-  if (typeof value === 'number') {
+  if (typeof value === 'number' && !keepNumbers) {
     return scrubText(String(value)) === String(value) ? value : REDACTED;
   }
   if (typeof value !== 'object' || value === null) return value;
@@ -69,19 +79,21 @@ function scrubValue(value: unknown, depth: number, seen: WeakSet<object>): unkno
   if (depth >= MAX_DEPTH || seen.has(value)) return REDACTED;
   seen.add(value);
   const scrubbed = Array.isArray(value)
-    ? value.map((item) => scrubValue(item, depth + 1, seen))
+    ? value.map((item) => scrubValue(item, depth + 1, seen, keepNumbers))
     : Object.fromEntries(
         Object.entries(value).map(([key, item]) => [
           scrubText(key),
-          isSensitiveKey(key) && item != null ? REDACTED : scrubValue(item, depth + 1, seen),
+          isSensitiveKey(key) && item != null
+            ? REDACTED
+            : scrubValue(item, depth + 1, seen, keepNumbers),
         ]),
       );
   seen.delete(value);
   return scrubbed;
 }
 
-export function scrubData<T>(value: T): T {
-  return scrubValue(value, 0, new WeakSet()) as T;
+export function scrubData<T>(value: T, options: { keepNumbers?: boolean } = {}): T {
+  return scrubValue(value, 0, new WeakSet(), options.keepNumbers ?? false) as T;
 }
 
 /** Route names only: `/event/123?x=1` becomes `/event/[id]`. */
@@ -123,6 +135,8 @@ export function scrubBreadcrumb(breadcrumb: Breadcrumb): Breadcrumb | null {
   return base;
 }
 
+const SDK_CONTEXTS = new Set(['device', 'app', 'os']);
+
 function scrubEvent<T extends Event>(event: T): T {
   const { user: _user, server_name: _host, request, breadcrumbs, contexts, ...rest } = event;
   const result: Record<string, unknown> = {};
@@ -138,7 +152,13 @@ function scrubEvent<T extends Event>(event: T): T {
   if (contexts) {
     const { trace, ...others } = contexts;
     // `device.name` ("Fulano's iPhone") goes with the sensitive keys; OS and app names stay.
-    const scrubbed = scrubData(others) as Record<string, Record<string, unknown> | undefined>;
+    const scrubbed = Object.fromEntries(
+      Object.entries(others).map(([key, value]) => [
+        key,
+        // Memory, battery and screen numbers come from the SDK and look like phones.
+        scrubData(value, { keepNumbers: SDK_CONTEXTS.has(key) }),
+      ]),
+    ) as Record<string, Record<string, unknown> | undefined>;
     for (const key of ['os', 'app', 'runtime', 'browser', 'culture']) {
       const name = (others as Record<string, Record<string, unknown> | undefined>)[key]?.name;
       if (typeof name === 'string' && scrubbed[key]) scrubbed[key].name = scrubText(name);

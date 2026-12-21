@@ -1,10 +1,11 @@
-import { act, screen, waitFor } from '@testing-library/react-native';
+import { act, screen } from '@testing-library/react-native';
+import * as SecureStore from 'expo-secure-store';
 import { renderRouter } from 'expo-router/testing-library';
 import { http } from 'msw';
 import { AppState, type AppStateStatus } from 'react-native';
 
 import { apiFetch } from '@/api/client';
-import { saveTokens } from '@/lib/session/tokens';
+import { resetTokenMemory, saveTokens } from '@/lib/session/tokens';
 
 import { setMockSession } from '../support/env';
 import { meHandler, problem, server, url } from '../support/server';
@@ -77,20 +78,40 @@ it('returns to sign-in with the reason when the session expires', async () => {
   expect(screen.getByRole('alert')).toHaveTextContent(/Sua sessão terminou/);
 });
 
-it('lands an approval when the app returns to the foreground', async () => {
+describe('returning to the foreground', () => {
   const listeners: ((state: AppStateStatus) => void)[] = [];
-  jest.spyOn(AppState, 'addEventListener').mockImplementation((_type, listener) => {
-    listeners.push(listener as (state: AppStateStatus) => void);
-    return { remove: () => undefined } as ReturnType<typeof AppState.addEventListener>;
-  });
-  await saveTokens({ access: 'a', refresh: 'r' });
-  server.use(meHandler('pending'));
-  await open();
-  await heading('Cadastro enviado');
+  const foreground = () => act(async () => listeners.forEach((listener) => listener('active')));
 
-  server.use(meHandler('approved'));
-  await act(async () => listeners.forEach((listener) => listener('active')));
-  await waitFor(() => expect(screen.getByRole('header', { name: 'Eventos' })).toBeOnTheScreen());
+  beforeEach(async () => {
+    listeners.length = 0;
+    jest.spyOn(AppState, 'addEventListener').mockImplementation((_type, listener) => {
+      listeners.push(listener as (state: AppStateStatus) => void);
+      return { remove: () => undefined } as ReturnType<typeof AppState.addEventListener>;
+    });
+    await saveTokens({ access: 'a', refresh: 'r' });
+  });
+
+  it('lands an approval', async () => {
+    server.use(meHandler('pending'));
+    await open();
+    await heading('Cadastro enviado');
+    server.use(meHandler('approved'));
+    await foreground();
+    expect(await heading('Eventos')).toBeOnTheScreen();
+  });
+
+  it('recovers a session the keychain could not give at start', async () => {
+    resetTokenMemory();
+    jest
+      .mocked(SecureStore.getItemAsync)
+      .mockRejectedValueOnce(new Error('locked'))
+      .mockRejectedValueOnce(new Error('locked'));
+    server.use(meHandler('approved'));
+    await open();
+    await heading('Entrar');
+    await foreground();
+    expect(await heading('Eventos')).toBeOnTheScreen();
+  });
 });
 
 it('reaches the update screen from any state', async () => {

@@ -77,6 +77,9 @@ const FEATURE = 'src/features/events/x.tsx';
 const RESTRICTED = [
   'expo-secure-store',
   '@/lib/session/tokens',
+  '@/lib/session/refresh',
+  '@/api/transport',
+  'expo/fetch',
   '@sentry/react-native',
   '@react-native-firebase/analytics',
   '@react-native-async-storage/async-storage',
@@ -106,6 +109,12 @@ VIOLATIONS.push(
   ['tests/x.test.ts', "it.skip.each([1])('x', () => undefined);", SYNTAX],
   ['tests/x.test.ts', "xit('x', () => undefined);", SYNTAX],
   ['tests/x.test.ts', "it.todo('x');", SYNTAX],
+  ['tests/x.test.ts', "it.concurrent.only('x', async () => undefined);", SYNTAX],
+  ['tests/x.test.ts', "describe['skip']('x', () => undefined);", SYNTAX],
+  ['tests/x.test.ts', 'const { only } = it;\nonly();', SYNTAX],
+  [FEATURE, "export const x = () => globalThis.fetch('/x');", SYNTAX],
+  [FEATURE, "export const x = module.require('expo-secure-store');", SYNTAX],
+  ['src/lib/session/x.ts', "import { getTokens } from './tokens';\nexport { getTokens };", SYNTAX],
 );
 
 const ALLOWED: [file: string, code: string][] = [

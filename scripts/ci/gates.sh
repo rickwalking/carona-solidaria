@@ -271,9 +271,12 @@ mobile_static() {
 }
 
 assert_mobile_tests_collected() {
-  # Every committed file that looks like a test must be run by jest.
+  # Everything in mobile/tests must be run by jest, except its setup and support files, and
+  # so must anything that looks like a test elsewhere. A misnamed test fails here.
   local expected collected missing
-  expected="$(tracked_files mobile | grep -E '(\.(test|spec)\.[cm]?[jt]sx?$|/__tests__/)' | sort -u || true)"
+  expected="$(tracked_files mobile |
+    grep -E '^mobile/tests/|\.(test|spec)\.[cm]?[jt]sx?$|/__tests__/' |
+    grep -v -E '^mobile/tests/(setup\.ts$|support/)' | sort -u || true)"
   [[ -n "${expected}" ]] || fail "mobile/ has no tests"
   collected="$(npx --no-install jest --ci --listTests | sed "s|^${REPO_ROOT}/||" | sort -u)"
   missing="$(comm -23 <(echo "${expected}") <(echo "${collected}"))"

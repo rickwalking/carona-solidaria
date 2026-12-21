@@ -156,6 +156,41 @@ describe('session handling', () => {
     await expect(getTokens()).resolves.toMatchObject({ access: 'other-member' });
   });
 
+  it('gives each session its own refresh', async () => {
+    await signIn();
+    const refreshes: unknown[] = [];
+    server.use(
+      http.get(url(EVENTS), ({ request }) =>
+        bearer(request) === 'b-new' ? HttpResponse.json({ ok: true }) : unauthorized(),
+      ),
+      http.post(REFRESH, async ({ request }) => {
+        const { refresh_token: token } = (await request.json()) as { refresh_token: string };
+        refreshes.push(token);
+        await delay(token === 'b' ? 150 : 60);
+        return HttpResponse.json({ access_token: `${token}-new`, refresh_token: `${token}-2` });
+      }),
+    );
+    const old = expect(apiFetch(EVENTS)).rejects.toMatchObject({ status: 401 });
+    await delay(25);
+    await signOut('user');
+    await saveTokens({ access: 'b-old', refresh: 'b' });
+    const first = apiFetch(EVENTS);
+    await old;
+    await delay(20);
+    // The old refresh has ended; this one must still join the refresh of the new session.
+    await expect(Promise.all([first, apiFetch(EVENTS)])).resolves.toHaveLength(2);
+    expect(refreshes).toEqual(['old-refresh', 'b']);
+  });
+
+  it('writes the rotated tokens again when the first write fails', async () => {
+    await signIn();
+    expiredAccess();
+    jest.mocked(SecureStore.setItemAsync).mockRejectedValueOnce(new Error('keystore'));
+    await apiFetch(EVENTS);
+    resetTokenMemory();
+    await expect(getTokens()).resolves.toEqual({ access: 'new-access', refresh: 'new-refresh' });
+  });
+
   it('continues with the new token when it cannot be stored', async () => {
     await signIn();
     expiredAccess();

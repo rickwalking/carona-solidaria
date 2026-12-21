@@ -53,6 +53,7 @@ it('reuses the key across automatic retries', async () => {
 
 it.each([
   new NetworkError('timeout'),
+  new ApiProblem(408, 'unknown', undefined, undefined, []),
   new ApiProblem(201, 'unknown', undefined, undefined, []),
   new ApiProblem(502, 'unknown', undefined, undefined, []),
 ])('reuses the key when the user tries again after %s', async (error) => {

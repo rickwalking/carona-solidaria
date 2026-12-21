@@ -154,6 +154,8 @@ it.each([1, 2])('does not come back after a sign-out whose delete failed %i time
   }
   await signOut('user');
   expect(state().status).toBe('anonymous');
+  // Deleted on the second try, or overwritten when that fails too.
+  await expect(SecureStore.getItemAsync('session.v1')).resolves.toBe(n === 1 ? null : '');
   resetTokenMemory();
   await expect(getTokens()).resolves.toBeNull();
 });
