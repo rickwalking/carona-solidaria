@@ -27,7 +27,7 @@ stories:
     status: backlog
     tier: T3
     epic: CS-000
-    depends-on: [CS-002, CS-003]
+    depends-on: [CS-002]
   CS-005:
     title: "Event delivery: pgmq, worker, DLQ, periodic tasks"
     status: backlog
@@ -75,10 +75,70 @@ stories:
     status: backlog
     tier: T1
     epic: CS-000
-    depends-on: [CS-008]
+    depends-on: [CS-008, CS-018]
   CS-013:
     title: "Deploy to cx43, backups and restore"
     status: backlog
     tier: T2
     epic: CS-000
     depends-on: [CS-002]
+  CS-014:
+    title: "Mobile design system, config and app shell"
+    status: backlog
+    tier: T2
+    epic: CS-000
+    depends-on: [CS-003, CS-002]
+  CS-015:
+    title: "Mobile sign-in, onboarding and account status"
+    status: backlog
+    tier: T3
+    epic: CS-000
+    depends-on: [CS-014, CS-004, CS-011]
+  CS-016:
+    title: "Mobile events tab and event detail"
+    status: backlog
+    tier: T2
+    epic: CS-000
+    depends-on: [CS-014, CS-007]
+  CS-017:
+    title: "Mobile home area and finding/booking a ride (passenger)"
+    status: backlog
+    tier: T3
+    epic: CS-000
+    depends-on: [CS-016, CS-008]
+  CS-018:
+    title: "Mobile offering and managing a ride (driver)"
+    status: backlog
+    tier: T2
+    epic: CS-000
+    depends-on: [CS-017]
+  CS-019:
+    title: "Mobile Minhas caronas tab and next-ride card"
+    status: backlog
+    tier: T2
+    epic: CS-000
+    depends-on: [CS-018]
+  CS-020:
+    title: "Mobile push notifications, Avisos inbox and deep links"
+    status: backlog
+    tier: T2
+    epic: CS-000
+    depends-on: [CS-014, CS-009]
+  CS-021:
+    title: "Mobile Perfil, privacy and account deletion"
+    status: backlog
+    tier: T2
+    epic: CS-000
+    depends-on: [CS-015, CS-011]
+  CS-022:
+    title: "Mobile safety UI: report, block, no-show"
+    status: backlog
+    tier: T2
+    epic: CS-000
+    depends-on: [CS-018, CS-010]
+  CS-023:
+    title: "Mobile release readiness"
+    status: backlog
+    tier: T2
+    epic: CS-000
+    depends-on: [CS-015, CS-016, CS-017, CS-018, CS-019, CS-020, CS-021, CS-022]
