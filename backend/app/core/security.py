@@ -1,7 +1,8 @@
 """HTTP security primitives. CS-004 builds the member dependencies on top of them."""
 
+from collections.abc import Mapping
 from http import HTTPStatus
-from typing import Annotated
+from typing import Annotated, ClassVar
 
 from fastapi import Depends
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -14,7 +15,7 @@ _bearer = HTTPBearer(auto_error=False)
 class NotAuthenticatedError(AppError):
     status = HTTPStatus.UNAUTHORIZED
     code = "not-authenticated"
-    headers = {"WWW-Authenticate": "Bearer"}  # noqa: RUF012 -- read-only constant (CS-002)
+    headers: ClassVar[Mapping[str, str] | None] = {"WWW-Authenticate": "Bearer"}
 
 
 async def get_bearer_token(

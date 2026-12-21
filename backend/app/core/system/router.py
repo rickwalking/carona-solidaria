@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, Request, Response
+from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_session
@@ -40,13 +40,11 @@ async def ready(session: Annotated[AsyncSession, Depends(get_session)]) -> Ready
     response_model=AppConfigRead,
     responses={304: {"description": "Not modified: `If-None-Match` has the current ETag"}},
 )
-async def config(
-    request: Request, if_none_match: Annotated[str | None, Header()] = None
-) -> Response:
+async def config(request: Request) -> Response:
     """Public app bootstrap config. Cacheable, no personal data."""
     body = build_app_config(request.app.state.settings).model_dump_json().encode()
     etag = compute_etag(body)
     headers = {"ETag": etag, "Cache-Control": CONFIG_CACHE_CONTROL}
-    if etag_matches(if_none_match, etag):
+    if etag_matches(request.headers.getlist("If-None-Match"), etag):
         return Response(status_code=304, headers=headers)
     return Response(body, media_type="application/json", headers=headers)

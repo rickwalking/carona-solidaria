@@ -28,13 +28,13 @@ _SECRETS = (
     # decimal precise enough to be a position.
     r"|\bPOINT\s*Z?\s*\([^)]*\)"
     r"|\b01010000[0-9A-F]{34,}\b"
-    r"|\b(?:lat|lng|lon|latitude|longitude)\b[\"']?\s*[=:]\s*[\"']?-?\d+(?:\.\d+)?"
-    r"|(?<![\w.])-?\d{1,3}\.\d+\s*[,;]\s*-?\d{1,3}\.\d+(?![\w.])"
+    r"|\b(?:\w+_)?(?:lat|lng|lon|latitude|longitude)\b[\"']?[\s=:]+[\"']?-?\d+(?:\.\d+)?"
+    r"|(?<![\w.])-?\d{1,3}\.\d+(?:\s*[,;]\s*|\s+)-?\d{1,3}\.\d+(?![\w.])"
     r"|(?<![\w.])-?\d{1,3}\.\d{4,}(?![\w.])"
     # Phones: international, then Brazilian with area code, then a bare mobile number.
     r"|(?<!\w)\+\d[\d\s().-]{6,17}\d(?!\w)"
-    r"|(?<![\w-])\(?\d{2}\)?[\s.-]?9?\d{4}[\s.-]?\d{4}(?![\w-])"
-    r"|(?<![\w-])9\d{4}[\s.-]?\d{4}(?![\w-])"
+    r"|(?<![\w-])\(?\d{2}\)?[\s.-]?(?:9[\s.-]?)?\d{4}[\s.-]?\d{4}(?![\w-])"
+    r"|(?<![\w-])9[\s.-]?\d{4}[\s.-]?\d{4}(?![\w-])"
     r"|(?<![\w-])55\d{10,11}(?![\w-])"
 )
 _PATTERN = re.compile(f"(?P<keep>{_KEEP})|(?:{_SECRETS})", re.IGNORECASE)
@@ -77,11 +77,15 @@ def scrub(value: Any) -> Any:
         return scrub_text(value)
     if isinstance(value, Mapping):
         return {
-            key: REDACTED
+            scrub(key): REDACTED
             if isinstance(key, str) and is_sensitive_key(key) and item is not None
             else scrub(item)
             for key, item in value.items()
         }
     if isinstance(value, list | tuple):
         return REDACTED if _is_position(value) else [scrub(item) for item in value]
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value if scrub_text(str(value)) == str(value) else REDACTED  # a phone
+    if isinstance(value, float) and abs(value) <= 180:
+        return value if scrub_text(str(value)) == str(value) else REDACTED  # a coordinate
     return value

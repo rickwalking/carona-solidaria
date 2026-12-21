@@ -69,9 +69,7 @@ def compute_etag(body: bytes) -> str:
     return f'"{hashlib.sha256(body).hexdigest()[:32]}"'
 
 
-def etag_matches(if_none_match: str | None, etag: str) -> bool:
-    """`If-None-Match` uses weak comparison and may list several tags (RFC 9110)."""
-    if if_none_match is None:
-        return False
-    candidates = {tag.strip().removeprefix("W/") for tag in if_none_match.split(",")}
+def etag_matches(if_none_match: list[str], etag: str) -> bool:
+    """Weak comparison over every tag of every `If-None-Match` line (RFC 9110)."""
+    candidates = {tag.strip().removeprefix("W/") for tag in ",".join(if_none_match).split(",")}
     return "*" in candidates or etag in candidates

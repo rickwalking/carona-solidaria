@@ -2,7 +2,7 @@
 
 import uuid
 
-from sqlalchemy import MetaData, func, insert, literal, select, text
+from sqlalchemy import Index, MetaData, func, insert, literal, select, text
 from sqlalchemy.ext.asyncio import AsyncConnection
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -18,6 +18,7 @@ class _LocalBase(DeclarativeBase):
 
 class Place(UUIDPrimaryKey, _LocalBase):
     __tablename__ = "planted_places"
+    __table_args__ = (Index(None, "position", postgresql_using="gist"),)
 
     position: Mapped[GeoPoint | None] = mapped_column(GeoPointType())
 

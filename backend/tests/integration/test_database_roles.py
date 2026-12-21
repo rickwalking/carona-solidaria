@@ -1,9 +1,12 @@
 """The app role has data access only, never DDL (foundation for the ADR 0011 grants)."""
 
+import asyncpg
 import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
+
+from tests.helpers.database import Database
 
 INSUFFICIENT_PRIVILEGE = "42501"
 
@@ -25,6 +28,7 @@ DDL = [
     "DROP TABLE pgmq.q_jobs",
     "SELECT pgmq.create('planted')",
     "SET ROLE carona_owner",
+    "SELECT lo_create(0)",
     "UPDATE public.alembic_version SET version_num = 'x'",
 ]
 
@@ -38,6 +42,13 @@ async def sqlstate(executor: AsyncSession | AsyncConnection, statement: str) -> 
 @pytest.mark.parametrize("statement", DDL)
 async def test_app_role_cannot_run_ddl(db_session: AsyncSession, statement: str) -> None:
     assert await sqlstate(db_session, statement) == INSUFFICIENT_PRIVILEGE
+
+
+@pytest.mark.parametrize("name", ["postgres", "template1"])
+async def test_app_role_cannot_enter_other_databases(database: Database, name: str) -> None:
+    dsn = database.dsn("carona_app").rpartition("/")[0]
+    with pytest.raises(asyncpg.InsufficientPrivilegeError):
+        await asyncpg.connect(f"{dsn}/{name}")
 
 
 async def test_roles_have_no_special_attributes(db_session: AsyncSession) -> None:

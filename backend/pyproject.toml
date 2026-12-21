@@ -59,8 +59,8 @@ files = ["app", "tests", "alembic"]
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-# asyncpg and docker ship no type information.
-module = ["asyncpg.*", "docker.*"]
+# asyncpg ships no type information.
+module = ["asyncpg.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
@@ -107,6 +107,8 @@ type = "forbidden"
 source_modules = ["app.modules.*.models"]
 forbidden_modules = [
     "app.core.db",
+    "app.core.system",
+    "app.worker",
     "app.modules.*.repository",
     "app.modules.*.service",
     "app.modules.*.deps",
@@ -134,7 +136,8 @@ type = "protected"
 protected_modules = ["app.modules.*.repository"]
 allowed_importers = ["app.modules.*.service", "app.modules.*.deps"]
 
-# A context exposes only `service` and `deps` to the others. `main` mounts routers and
+# A context exposes only `service` and `deps` to the others. A test makes sure that every
+# other module of a context is listed here. `main` mounts routers and
 # SQLAdmin views (CS-006) are declared over models.
 [[tool.importlinter.contracts]]
 name = "membership internals are private"
@@ -169,6 +172,7 @@ protected_modules = [
     "*.modules.caronas.events",
     "*.modules.caronas.schemas",
     "*.modules.caronas.router",
+    "*.modules.caronas.privacy",
 ]
 allowed_importers = ["*.modules.caronas", "*.admin", "app.main"]
 

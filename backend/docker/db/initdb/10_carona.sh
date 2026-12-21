@@ -24,6 +24,12 @@ CREATE EXTENSION postgis;
 CREATE EXTENSION btree_gist;
 CREATE EXTENSION pgmq;
 
+-- By default PUBLIC may create temporary tables in the maintenance databases, and large
+-- objects anywhere. (The app database itself is closed by the baseline migration.)
+REVOKE CONNECT, TEMPORARY ON DATABASE postgres, template1 FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION lo_create(oid), lo_creat(integer), lo_from_bytea(oid, bytea)
+  FROM PUBLIC;
+
 -- The owner creates queues and passes on to the app only what the app needs.
 GRANT USAGE, CREATE ON SCHEMA pgmq TO carona_owner WITH GRANT OPTION;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA pgmq

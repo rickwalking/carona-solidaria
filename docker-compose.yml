@@ -11,6 +11,10 @@ x-backend: &backend
       required: false
   environment: &app-env
     DATABASE_URL: postgresql+asyncpg://carona_app:${CARONA_APP_PASSWORD:-local-app}@db:5432/carona
+    # `.env` may set these for the other services. The API and the worker never get them.
+    POSTGRES_PASSWORD: ""
+    CARONA_OWNER_PASSWORD: ""
+    MIGRATION_DATABASE_URL: ""
 
 services:
   db:

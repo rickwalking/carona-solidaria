@@ -259,24 +259,6 @@
       "get": {
         "description": "Public app bootstrap config. Cacheable, no personal data.",
         "operationId": "getConfig",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "if-none-match",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "If-None-Match"
-            }
-          }
-        ],
         "responses": {
           "200": {
             "content": {
@@ -290,16 +272,6 @@
           },
           "304": {
             "description": "Not modified: `If-None-Match` has the current ETag"
-          },
-          "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Validation Error"
           }
         },
         "summary": "Config",

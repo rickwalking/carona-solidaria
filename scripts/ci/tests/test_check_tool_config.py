@@ -170,3 +170,29 @@ def test_required_import_contracts_cannot_be_dropped(
     code, err = run(backend, capsys)
     assert code == 1
     assert contract in err
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        (
+            'allowed_importers = ["*.modules.caronas"',
+            'allowed_importers = ["app", "*.modules.caronas"',
+        ),
+        ('    "*.modules.caronas.repository",\n', ""),
+        ('"app.core", "app.modules", "app.main"', '"app.modules", "app.main"'),
+        ('root_packages = ["app", "sqlalchemy"]', 'root_packages = ["app"]'),
+        ("include_external_packages = true", "include_external_packages = false"),
+    ],
+    ids=["wider-importers", "unprotected-module", "fewer-forbidden", "roots", "externals"],
+)
+def test_relaxed_import_contracts_are_rejected(
+    backend: Path, capsys: pytest.CaptureFixture[str], old: str, new: str
+) -> None:
+    config = backend / "pyproject.toml"
+    text = config.read_text()
+    assert old in text
+    config.write_text(text.replace(old, new, 1))
+    code, err = run(backend, capsys)
+    assert code == 1
+    assert "importlinter" in err or "import-linter" in err

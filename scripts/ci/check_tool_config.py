@@ -105,22 +105,150 @@ FIRST_PARTY = ("app", "tests")
 
 # --- pytest / coverage / import-linter --------------------------------------------------
 PYTEST_FORBIDDEN_KEYS = ("python_files", "python_classes", "python_functions", "norecursedirs")
-# Ratchet: contracts may be added here, never removed. What each one catches is tested in
+# Ratchet: contracts may be added here, never removed or relaxed. The full content is pinned:
+# a wider `allowed_importers` or a shorter `forbidden_modules` would silence a contract that
+# keeps its name. What each one catches is tested in
 # backend/tests/unit/test_import_contracts.py.
-IMPORTLINTER_REQUIRED_CONTRACTS = frozenset(
-    {
-        "app does not import test tooling",
-        "shared kernel imports no other layer",
-        "core does not import contexts",
-        "models do not reach the session, repositories or services",
-        "async session is imported only where sessions belong",
-        "repositories are used only by services and deps",
-        "membership internals are private",
-        "events internals are private",
-        "caronas internals are private",
-        "notifications internals are private",
-    }
-)
+IMPORTLINTER_ROOT_PACKAGES = {"app", "sqlalchemy"}
+IMPORTLINTER_REQUIRED_CONTRACTS: dict[str, dict[str, Any]] = {
+    "app does not import test tooling": {
+        "type": "forbidden",
+        "source_modules": [
+            "app",
+        ],
+        "forbidden_modules": [
+            "pytest",
+            "_pytest",
+        ],
+    },
+    "shared kernel imports no other layer": {
+        "type": "forbidden",
+        "source_modules": [
+            "app.shared",
+        ],
+        "forbidden_modules": [
+            "app.core",
+            "app.modules",
+            "app.main",
+            "app.serve",
+            "app.worker",
+        ],
+    },
+    "core does not import contexts": {
+        "type": "forbidden",
+        "source_modules": [
+            "app.core",
+        ],
+        "forbidden_modules": [
+            "app.modules",
+            "app.main",
+            "app.serve",
+            "app.worker",
+        ],
+    },
+    "models do not reach the session, repositories or services": {
+        "type": "forbidden",
+        "source_modules": [
+            "app.modules.*.models",
+        ],
+        "forbidden_modules": [
+            "app.core.db",
+            "app.core.system",
+            "app.worker",
+            "app.modules.*.repository",
+            "app.modules.*.service",
+            "app.modules.*.deps",
+            "app.modules.*.router",
+        ],
+    },
+    "async session is imported only where sessions belong": {
+        "type": "protected",
+        "protected_modules": [
+            "sqlalchemy.ext.asyncio",
+        ],
+        "allowed_importers": [
+            "sqlalchemy",
+            "app.core.db",
+            "app.core.system",
+            "app.worker",
+            "app.modules.*.repository",
+            "app.modules.*.service",
+            "app.modules.*.deps",
+            "app.modules.*.router",
+        ],
+    },
+    "repositories are used only by services and deps": {
+        "type": "protected",
+        "protected_modules": [
+            "app.modules.*.repository",
+        ],
+        "allowed_importers": [
+            "app.modules.*.service",
+            "app.modules.*.deps",
+        ],
+    },
+    "membership internals are private": {
+        "type": "protected",
+        "protected_modules": [
+            "*.modules.membership.models",
+            "*.modules.membership.repository",
+            "*.modules.membership.events",
+            "*.modules.membership.schemas",
+            "*.modules.membership.router",
+        ],
+        "allowed_importers": [
+            "*.modules.membership",
+            "*.admin",
+            "app.main",
+        ],
+    },
+    "events internals are private": {
+        "type": "protected",
+        "protected_modules": [
+            "*.modules.events.models",
+            "*.modules.events.repository",
+            "*.modules.events.events",
+            "*.modules.events.schemas",
+            "*.modules.events.router",
+        ],
+        "allowed_importers": [
+            "*.modules.events",
+            "*.admin",
+            "app.main",
+        ],
+    },
+    "caronas internals are private": {
+        "type": "protected",
+        "protected_modules": [
+            "*.modules.caronas.models",
+            "*.modules.caronas.repository",
+            "*.modules.caronas.events",
+            "*.modules.caronas.schemas",
+            "*.modules.caronas.router",
+            "*.modules.caronas.privacy",
+        ],
+        "allowed_importers": [
+            "*.modules.caronas",
+            "*.admin",
+            "app.main",
+        ],
+    },
+    "notifications internals are private": {
+        "type": "protected",
+        "protected_modules": [
+            "*.modules.notifications.models",
+            "*.modules.notifications.repository",
+            "*.modules.notifications.events",
+            "*.modules.notifications.schemas",
+            "*.modules.notifications.router",
+        ],
+        "allowed_importers": [
+            "*.modules.notifications",
+            "*.admin",
+            "app.main",
+        ],
+    },
+}
 IMPORTLINTER_ALLOWED_TOP_KEYS = frozenset(
     {"root_packages", "include_external_packages", "contracts"}
 )
@@ -233,9 +361,26 @@ def check_importlinter(tool: dict[str, Any]) -> list[str]:
     linter = table(tool, "importlinter")
     errors = unknown(set(linter), IMPORTLINTER_ALLOWED_TOP_KEYS, "[tool.importlinter]")
     contracts = linter.get("contracts", [])
-    missing = IMPORTLINTER_REQUIRED_CONTRACTS - {c.get("name") for c in contracts}
-    if missing:
-        errors.append(f"[tool.importlinter] required contracts missing: {sorted(missing)}")
+    if set(linter.get("root_packages", [])) != IMPORTLINTER_ROOT_PACKAGES:
+        errors.append(
+            f"[tool.importlinter] root_packages must be {sorted(IMPORTLINTER_ROOT_PACKAGES)}"
+        )
+    if linter.get("include_external_packages") is not True:
+        errors.append("[tool.importlinter] include_external_packages must be true")
+    by_name = {c.get("name"): c for c in contracts}
+    for name, pinned in IMPORTLINTER_REQUIRED_CONTRACTS.items():
+        if name not in by_name:
+            errors.append(f"[tool.importlinter] required contract missing: {name!r}")
+            continue
+        for key, expected in pinned.items():
+            actual = by_name[name].get(key)
+            same = (
+                sorted(actual) == sorted(expected)
+                if isinstance(actual, list)
+                else actual == expected
+            )
+            if not same:
+                errors.append(f"import-linter contract {name!r} differs from the policy in `{key}`")
     for contract in contracts:
         bad = sorted(IMPORTLINTER_FORBIDDEN_CONTRACT_KEYS & set(contract))
         if bad:

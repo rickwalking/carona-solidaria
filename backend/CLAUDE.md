@@ -43,7 +43,7 @@ Adds to the root `CLAUDE.md` (the 13 rules apply here unchanged). Plan: sections
   `GRANT` the app role exactly what it needs, and `GRANT EXECUTE` on functions it calls.
   Extensions need a superuser, so they go in `docker/db/initdb`.
 - `alembic/env.py` imports every `app/modules/*/models.py`, so autogenerate sees new tables.
-- A `GeoPoint` passed to a spatial function needs its type: `literal(p, GeoPointType())`.
+- `GeoPointType` creates no index; declare the GiST `Index` on the model. A `GeoPoint` passed to a spatial function needs its type: `literal(p, GeoPointType())`.
 
 ## API
 

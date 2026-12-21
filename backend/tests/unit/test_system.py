@@ -76,6 +76,10 @@ async def test_config_etag_revalidation() -> None:
         assert (cached.status_code, cached.content) == (304, b"")
         assert cached.headers["etag"] == etag
 
+    async with client_for(create_app(make_settings())) as client:
+        lines = [("If-None-Match", '"other"'), ("If-None-Match", etag)]
+        assert (await client.get("/api/v1/config", headers=lines)).status_code == 304
+
     changed = await get_config({"If-None-Match": etag}, church_name="Outra Igreja")
     assert changed.status_code == 200
     assert changed.headers["etag"] != etag

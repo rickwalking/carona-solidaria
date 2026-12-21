@@ -1,6 +1,7 @@
 import json
 import logging
 import uuid
+from collections.abc import AsyncIterator
 from http import HTTPStatus
 
 import pytest
@@ -38,11 +39,11 @@ async def create(body: Body) -> None:
 
 
 async def broken_stream() -> StreamingResponse:
-    async def chunks() -> object:
+    async def chunks() -> AsyncIterator[bytes]:
         yield b"partial"
         raise RuntimeError("late failure")
 
-    return StreamingResponse(chunks())  # type: ignore[arg-type]  # typed as object (CS-002)
+    return StreamingResponse(chunks())
 
 
 async def token(value: str = Depends(get_bearer_token)) -> str:

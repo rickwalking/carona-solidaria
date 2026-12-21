@@ -1,6 +1,7 @@
 """Structural approval-gate test (epic AC-3)."""
 
 from collections.abc import Callable
+from pathlib import Path
 
 import pytest
 from fastapi import APIRouter, Depends, FastAPI, WebSocket
@@ -8,7 +9,7 @@ from starlette.responses import PlainTextResponse
 from starlette.routing import Mount, Route
 
 from app.main import create_app
-from tests.helpers.route_gate import GATE, PUBLIC_ROUTES, ungated_routes
+from tests.helpers.route_gate import FRONTEND, GATE, PUBLIC_ROUTES, ungated_routes
 
 
 def test_every_route_is_gated_or_allowlisted() -> None:
@@ -47,6 +48,12 @@ def _nested(app: FastAPI) -> None:
     app.include_router(outer, prefix="/api/v1")
 
 
+def _nested_frontend(app: FastAPI) -> None:
+    router = APIRouter()
+    router.frontend("/planted", directory=Path(__file__).parent)
+    app.include_router(router, prefix="/api/v1")
+
+
 PLANTED: dict[str, tuple[Callable[[FastAPI], object], tuple[str, str]]] = {
     "direct": (lambda app: app.add_api_route("/planted", _endpoint), ("GET", "/planted")),
     "nested-router": (_nested, ("GET", "/api/v1/outer/planted")),
@@ -72,6 +79,11 @@ PLANTED: dict[str, tuple[Callable[[FastAPI], object], tuple[str, str]]] = {
         lambda app: app.router.routes.append(Route("/planted", _plain)),
         ("*", "/planted"),
     ),
+    "frontend": (
+        lambda app: app.frontend("/planted", directory=Path(__file__).parent),
+        FRONTEND,
+    ),
+    "nested-frontend": (_nested_frontend, FRONTEND),
     "mount": (
         lambda app: app.router.routes.append(Mount("/planted", app=FastAPI())),
         ("*", "/planted"),

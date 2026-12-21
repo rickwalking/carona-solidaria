@@ -1,11 +1,14 @@
 """Alembic round trip on a new database: upgrade, check, downgrade -1, upgrade."""
 
 import asyncio
+import shutil
+from pathlib import Path
 
 import asyncpg
 
 from alembic import command
-from tests.helpers.database import Database
+from tests.helpers.database import BACKEND, Database
+from tests.integration.test_geo import Place
 
 SNAPSHOT = """
 SELECT 'queue ' || queue_name FROM pgmq.meta
@@ -48,3 +51,23 @@ def test_round_trip(empty_database: Database) -> None:
     command.upgrade(config, "head")
     command.check(config)
     assert snapshot(empty_database) == upgraded
+
+
+def test_autogenerate_handles_geo_point_columns(empty_database: Database, tmp_path: Path) -> None:
+    """A generated migration for a spatial table runs as written, both ways."""
+    config = empty_database.alembic_config()
+    scripts = tmp_path / "alembic"
+    shutil.copytree(BACKEND / "alembic", scripts, ignore=shutil.ignore_patterns("__pycache__"))
+    config.set_main_option("script_location", str(scripts))
+    config.attributes["metadata"] = Place.metadata
+    command.upgrade(config, "head")
+
+    command.revision(config, "add places", autogenerate=True)
+    (generated,) = scripts.glob("versions/*_add_places.py")
+    assert "GeoPointType()" in generated.read_text()
+
+    command.upgrade(config, "head")
+    command.check(config)
+    command.downgrade(config, "-1")
+    command.upgrade(config, "head")
+    command.check(config)

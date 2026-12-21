@@ -1,8 +1,10 @@
 """Plants violations in a copy of `app` and runs import-linter on it (epic AC-4)."""
 
+import ast
 import shutil
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -25,6 +27,7 @@ def backend(tmp_path: Path) -> Path:
             "__init__": "",
             "models": "from app.shared.orm import Base\n",
             "events": "",
+            "privacy": "",
             "schemas": "",
             "repository": f"{ASYNC_SESSION}{prefix} import models\n",
             "service": f"{ASYNC_SESSION}{prefix} import repository\n",
@@ -89,6 +92,17 @@ def test_allowed_imports_pass(backend: Path) -> None:
         ),
         (
             "modules/caronas/models.py",
+            "from app.core.system.repository import AsyncSession\n",
+            "models do not reach the session, repositories or services",
+        ),
+        ("shared/clock.py", "import pytest\n", "app does not import test tooling"),
+        (
+            "modules/events/service.py",
+            "from app.modules.caronas import privacy\n",
+            "caronas internals are private",
+        ),
+        (
+            "modules/caronas/models.py",
             "from app.core.db import get_session\n",
             "models do not reach the session, repositories or services",
         ),
@@ -123,8 +137,47 @@ def test_planted_violation_breaks_its_contract(
     assert f"{contract} BROKEN" in output
 
 
-def test_every_context_has_a_privacy_contract() -> None:
-    config = (BACKEND / "pyproject.toml").read_text()
-    for package in (BACKEND / "app/modules").iterdir():
-        if (package / "__init__.py").exists():
-            assert f'name = "{package.name} internals are private"' in config
+def unprotected(backend: Path) -> set[str]:
+    """What the contracts cannot see: modules nobody listed, and re-exports by packages."""
+    config = tomllib.loads((backend / "pyproject.toml").read_text())
+    protected = {
+        module.removeprefix("*.modules.")
+        for contract in config["tool"]["importlinter"]["contracts"]
+        for module in contract.get("protected_modules", [])
+    }
+    problems: set[str] = set()
+    for package in (backend / "app/modules").iterdir():
+        if not package.is_dir() or package.name == "__pycache__":
+            continue
+        for module in package.iterdir():
+            name = f"{package.name}.{module.stem}"
+            if module.name == "__init__.py":
+                nodes = ast.walk(ast.parse(module.read_text()))
+                if any(isinstance(node, ast.Import | ast.ImportFrom) for node in nodes):
+                    problems.add(f"{name} imports")
+            elif module.stem not in {"service", "deps", "__pycache__"} and name not in protected:
+                problems.add(name)
+    return problems
+
+
+def test_every_context_module_is_public_or_protected() -> None:
+    assert unprotected(BACKEND) == set()
+
+
+def test_unlisted_modules_and_reexports_are_reported(tmp_path: Path) -> None:
+    shutil.copy(BACKEND / "pyproject.toml", tmp_path)
+    for name, source in {
+        "membership/__init__.py": "from app.modules.membership.models import Member\n",
+        "membership/models.py": "",
+        "events/__init__.py": "",
+        "events/helpers.py": "",
+        "gifts/models.py": "",
+    }.items():
+        module = tmp_path / "app/modules" / name
+        module.parent.mkdir(parents=True, exist_ok=True)
+        module.write_text(source)
+    assert unprotected(tmp_path) == {
+        "membership.__init__ imports",
+        "events.helpers",
+        "gifts.models",
+    }
