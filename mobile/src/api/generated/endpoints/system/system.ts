@@ -320,7 +320,7 @@ export const getGetReadyUrl = () => {
 };
 
 /**
- * The database is reachable and the pgmq queues exist.
+ * The database is reachable, the pgmq queues exist and the worker is alive.
  * @summary Ready
  */
 export const getReady = async (options?: Parameters<typeof apiFetch>[1]): Promise<ReadyRead> => {
@@ -364,7 +364,7 @@ export type GetReadyQueryResult = NonNullable<Awaited<ReturnType<typeof getReady
 export type GetReadyQueryError = ErrorType<Problem>;
 
 /**
- * The database is reachable and the pgmq queues exist.
+ * The database is reachable, the pgmq queues exist and the worker is alive.
  * @summary Ready
  */
 export function useGetReady<
@@ -388,7 +388,7 @@ export function useGetReady<
   queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getReady>>, TError>;
 };
 /**
- * The database is reachable and the pgmq queues exist.
+ * The database is reachable, the pgmq queues exist and the worker is alive.
  * @summary Ready
  */
 export function useGetReady<
@@ -412,7 +412,7 @@ export function useGetReady<
   queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getReady>>, TError>;
 };
 /**
- * The database is reachable and the pgmq queues exist.
+ * The database is reachable, the pgmq queues exist and the worker is alive.
  * @summary Ready
  */
 export function useGetReady<
@@ -428,7 +428,7 @@ export function useGetReady<
   queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getReady>>, TError>;
 };
 /**
- * The database is reachable and the pgmq queues exist.
+ * The database is reachable, the pgmq queues exist and the worker is alive.
  * @summary Ready
  */
 export function useGetReady<

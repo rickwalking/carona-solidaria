@@ -38,8 +38,11 @@ Chosen option: pgmq 1.13.x, built from source in our DB image, with one worker.
   transaction before commit. An event exists only if some context reacts to it (DDD-4 catalog).
 - **Payloads are IDs and enums only:** never names, phones, free text or coordinates. Handlers
   load current state, so a purged member yields a no-op.
-- **Worker** (`python -m app.worker`, same image): reads with `vt=60s, qty=10`, dispatches
-  sequentially, deletes on success. On failure it sets the visibility timeout with backoff
+- **Worker** (`python -m app.worker`, same image): reads with `vt=60s, qty=1`, dispatches
+  sequentially, deletes on success. (Changed from `qty=10` in CS-005: a read counts as a delivery,
+  so with a batch one message that kills the process would also push the untried messages behind
+  it past the DLQ limit, and their visibility timeout would run while they wait.)
+  On failure it sets the visibility timeout with backoff
   (30 s, 2 min, 10 min, 30 min). Long handlers heartbeat the timeout (+60 s past 30 s); a 5 min
   hard timeout counts as a failure.
 - **Single worker:** Compose `replicas: 1` plus a startup `pg_try_advisory_lock`; a second

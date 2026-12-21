@@ -1,45 +1,20 @@
 """What really leaves the process: events are captured at the Sentry transport."""
 
 import json
-from collections.abc import Iterator
-from typing import Any
+import logging
+import uuid
 
 import pytest
 import sentry_sdk
 from fastapi import FastAPI
-from sentry_sdk.envelope import Envelope
-from sentry_sdk.transport import Transport
 
 from app.core import sentry
 from app.main import create_app
 from tests.helpers.http import client_for
+from tests.helpers.sentry import CapturingTransport
 from tests.helpers.settings import make_settings
 
-DSN = "https://key@sentry.test/1"
 CANARIES = ("912345678", "maria@example.com", "23.5505", "46.6333", "top-secret", "Maria")
-
-
-class CapturingTransport(Transport):
-    def __init__(self) -> None:
-        super().__init__()
-        self.events: list[dict[str, Any]] = []
-
-    def capture_envelope(self, envelope: Envelope) -> None:
-        self.events += [i.payload.json for i in envelope.items if i.payload.json is not None]
-
-
-@pytest.fixture
-def transport(monkeypatch: pytest.MonkeyPatch) -> Iterator[CapturingTransport]:
-    capturing = CapturingTransport()
-    real_init = sentry_sdk.init
-
-    def init(**options: Any) -> None:
-        real_init(**options, transport=capturing)
-
-    monkeypatch.setattr(sentry_sdk, "init", init)
-    sentry.init_sentry(make_settings(sentry_dsn=DSN))
-    yield capturing
-    real_init()
 
 
 def _failing_app() -> FastAPI:
@@ -76,6 +51,19 @@ async def test_request_failure_reaches_sentry_once_without_personal_data(
     assert event["request"] == {"method": "POST"}
     assert event["transaction"] == "/boom/{offer_id}"
     assert event["exception"]["values"][-1]["type"] == "RuntimeError"
+
+
+def test_exception_messages_are_dropped(transport: CapturingTransport) -> None:
+    canary = str(uuid.uuid7())  # The scrubber keeps UUIDs, so it cannot be what removes it.
+    try:
+        raise ValueError(canary)
+    except ValueError:
+        logging.getLogger("test").exception("task failed")
+    (event,) = transport.events
+    (error,) = event["exception"]["values"]
+    assert (error["type"], error["value"]) == ("ValueError", "")
+    assert error["stacktrace"]["frames"]
+    assert canary not in json.dumps(event)
 
 
 def test_context_set_by_code_is_scrubbed(transport: CapturingTransport) -> None:

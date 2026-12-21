@@ -65,6 +65,11 @@ services:
   worker:
     <<: *backend
     command: ["python", "-m", "app.worker"]
+    # One worker only (ADR 0008). A second one exits by itself: it cannot get the lock.
+    deploy:
+      replicas: 1
+    # It exits with 1 when the lock is taken or when it is stuck.
+    restart: on-failure
     depends_on:
       migrate:
         condition: service_completed_successfully

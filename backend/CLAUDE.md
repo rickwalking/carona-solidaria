@@ -43,7 +43,7 @@ Adds to the root `CLAUDE.md` (the 13 rules apply here unchanged). Plan: sections
   `GRANT` the app role exactly what it needs, and `GRANT EXECUTE` on functions it calls.
   Extensions that need a superuser go in `docker/db/initdb`; trusted ones (`citext`) are
   created by the migration that needs them, so existing databases get them too.
-- `alembic/env.py` imports every `app/modules/*/models.py`, so autogenerate sees new tables.
+- `alembic/env.py` imports every `app/modules/*/models.py` and `app/core/system/models.py`, so autogenerate sees new tables.
 - `GeoPointType` creates no index; declare the GiST `Index` on the model. A `GeoPoint` passed to a spatial function needs its type: `literal(p, GeoPointType())`.
 
 ## API
@@ -69,6 +69,43 @@ Adds to the root `CLAUDE.md` (the 13 rules apply here unchanged). Plan: sections
 - The scrubber errs on the safe side: it also redacts 10+ digit integers and floats with 4+
   decimals. Log timestamps as ISO strings and round durations.
 - Domain event / pgmq payloads carry IDs and enums only; handlers reload current state.
+
+## Publishing and handling events (`app/shared/events.py`, `app/worker`; ADR 0008)
+
+```python
+# modules/caronas/events.py
+class BookingAccepted(DomainEvent):  # or Job, for work to run later
+    booking_id: uuid.UUID  # only uuid.UUID, StrEnum, or either one `| None`
+
+
+# modules/caronas/models.py: the aggregate, `class RideOffer(RecordsEvents, ...)`, records it
+self.record_event(BookingAccepted(booking_id=booking.id))
+
+# modules/caronas/service.py: publish in the same transaction, before the commit
+await publish(self._session, offer.pull_events())
+await self._session.commit()
+
+
+# modules/notifications/service.py
+async def on_booking_accepted(session: AsyncSession, event: BookingAccepted) -> None: ...
+
+
+# app/worker/subscriptions.py: the only place that registers handlers and periodic tasks
+registry.subscribe(caronas.BookingAccepted, notifications.on_booking_accepted)
+registry.every(timedelta(minutes=5), "expire-pending-bookings", caronas.expire_pending)
+```
+
+- `events.py` is private to its context: re-export the event from `service.py` (`__all__`).
+- **Handlers must be idempotent**, keyed on `event.event_id`: if one handler of an event fails,
+  all of them run again. Periodic tasks too: each also runs when the worker starts.
+- Handlers and tasks get their own session. The worker commits it when they return; they may
+  also commit earlier. They have 5 minutes, and must not block the event loop or swallow
+  `CancelledError`: work that does not end when cancelled makes the worker exit.
+- A type without a handler is retried and then dead-lettered, so register the handler in the
+  release that starts publishing. New fields must be optional: old messages may be queued.
+- Retries wait 30 s, 2 min, 10 min, 30 min, 30 min; the 6th read moves the message to the DLQ,
+  with the body unchanged and `last_error`, `handler`, `failed_at` in the headers.
+- An `ERROR` log record is a Sentry event. For a condition that lasts, use `Alerts`.
 
 ## Tests
 

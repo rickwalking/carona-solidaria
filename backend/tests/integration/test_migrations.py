@@ -8,6 +8,7 @@ import asyncpg
 from sqlalchemy import MetaData
 
 from alembic import command
+from app.core.system.models import WorkerHeartbeat
 from app.modules.membership.models import Member
 from app.shared.orm import NAMING_CONVENTION
 from tests.helpers.database import BACKEND, Database
@@ -50,6 +51,7 @@ def test_round_trip(empty_database: Database) -> None:
     assert queues(upgraded) == {"domain_events", "domain_events_dlq", "jobs", "jobs_dlq"}
 
     command.downgrade(config, "-1")
+    assert snapshot(empty_database) != upgraded
     command.upgrade(config, "head")
     command.check(config)
     assert snapshot(empty_database) == upgraded
@@ -73,10 +75,11 @@ def test_autogenerate_handles_geo_point_columns(empty_database: Database, tmp_pa
     shutil.copytree(BACKEND / "alembic", scripts, ignore=shutil.ignore_patterns("__pycache__"))
     config.set_main_option("script_location", str(scripts))
     config.attributes["metadata"] = metadata = MetaData(naming_convention=NAMING_CONVENTION)
-    for table in (
+    for table in {
         *Member.metadata.tables.values(),
+        *WorkerHeartbeat.metadata.tables.values(),
         Place.metadata.tables[Place.__tablename__],
-    ):
+    }:
         table.to_metadata(metadata)
     command.upgrade(config, "head")
 

@@ -1121,7 +1121,7 @@
     },
     "/ready": {
       "get": {
-        "description": "The database is reachable and the pgmq queues exist.",
+        "description": "The database is reachable, the pgmq queues exist and the worker is alive.",
         "operationId": "getReady",
         "responses": {
           "200": {
@@ -1142,7 +1142,7 @@
                 }
               }
             },
-            "description": "Database unreachable or pgmq queues missing"
+            "description": "Database unreachable, pgmq queues missing or worker stale"
           }
         },
         "summary": "Ready",

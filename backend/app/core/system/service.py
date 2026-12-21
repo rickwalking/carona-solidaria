@@ -3,6 +3,7 @@
 import asyncio
 import hashlib
 import logging
+from collections.abc import Awaitable
 from http import HTTPStatus
 from typing import Protocol
 
@@ -14,11 +15,16 @@ from app.core.system.schemas import AppConfigRead, PlatformVersions, StoreUrls
 from app.shared.queues import Queue
 
 READY_TIMEOUT_SECONDS = 3
+WORKER_STALE_SECONDS = 120
 logger = logging.getLogger(__name__)
 
 
 class QueueCatalog(Protocol):
     async def queue_names(self) -> set[str]: ...
+
+
+class WorkerMonitor(Protocol):
+    async def worker_heartbeat_age(self) -> float | None: ...
 
 
 class NotReadyError(AppError):
@@ -33,17 +39,38 @@ class QueuesMissingError(NotReadyError):
     code = "queues-missing"
 
 
-async def check_ready(catalog: QueueCatalog) -> None:
-    """Raise `NotReadyError` unless the database answers and every pgmq queue exists."""
+class WorkerStaleError(NotReadyError):
+    code = "worker-stale"
+
+
+async def _answer[T](query: Awaitable[T]) -> T:
     try:
         async with asyncio.timeout(READY_TIMEOUT_SECONDS):
-            existing = await catalog.queue_names()
+            return await query
     except (SQLAlchemyError, OSError) as exc:  # OSError includes TimeoutError
         logger.warning("readiness check failed", extra={"error": type(exc).__name__})
         raise DatabaseUnavailableError from exc
+
+
+async def check_ready(catalog: QueueCatalog) -> None:
+    """Raise `NotReadyError` unless the database answers and every pgmq queue exists."""
+    existing = await _answer(catalog.queue_names())
     if missing := set(Queue) - existing:
         logger.warning("pgmq queues are missing", extra={"queues": sorted(missing)})
         raise QueuesMissingError
+
+
+async def check_worker(monitor: WorkerMonitor) -> None:
+    """Raise `WorkerStaleError` unless the worker's heartbeat is recent.
+
+    Separate from `check_ready`, which the worker itself waits for before its first beat.
+    """
+    age = await _answer(monitor.worker_heartbeat_age())
+    if age is None or age > WORKER_STALE_SECONDS:
+        logger.warning(
+            "worker heartbeat is stale", extra={"age_seconds": None if age is None else round(age)}
+        )
+        raise WorkerStaleError
 
 
 def build_app_config(settings: Settings) -> AppConfigRead:

@@ -52,7 +52,7 @@ export const GetHealthResponse = zod.object({
 });
 
 /**
- * The database is reachable and the pgmq queues exist.
+ * The database is reachable, the pgmq queues exist and the worker is alive.
  * @summary Ready
  */
 export const GetReadyResponse = zod.object({
