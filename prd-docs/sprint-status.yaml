@@ -24,7 +24,7 @@ stories:
     depends-on: [CS-001]
   CS-004:
     title: "Membership: SSO, onboarding, tokens, approval gate"
-    status: backlog
+    status: review
     tier: T3
     epic: CS-000
     depends-on: [CS-002]

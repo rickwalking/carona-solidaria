@@ -4,9 +4,9 @@ FastAPI service and worker for Carona Solidária. See `CLAUDE.md` for the rules.
 
 | Path          | What                                                                    |
 | ------------- | ----------------------------------------------------------------------- |
-| `app/core`    | Settings, database session, errors, logging, Sentry, `/health`, `/ready`, `/config` |
+| `app/core`    | Settings, database session, errors, logging, Sentry, sign-in providers, access tokens, rate limit, `/health`, `/ready`, `/config` |
 | `app/shared`  | Shared kernel: ids, clock, `GeoPoint`, ORM base, queue names            |
-| `app/modules` | Bounded contexts (from CS-004 on)                                       |
+| `app/modules` | Bounded contexts. `membership`: sign-in, sessions, onboarding, consents, the approval gate |
 | `alembic/`    | Migrations, run as the `carona_owner` role                              |
 | `docker/db`   | Database image: PostgreSQL 18, PostGIS, pgmq, btree_gist, and the roles |
 

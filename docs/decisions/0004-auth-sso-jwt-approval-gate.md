@@ -75,8 +75,13 @@ and `get_approved_user` on every member route checked by a structural test.
 
 ### Neutral
 
-- The JWT signing algorithm and key storage details are not fixed by the plan; CS-004 decides
-  them within the `kid` rotation constraint.
+- The plan leaves the JWT signing algorithm and key storage to CS-004. Decided there: HS256,
+  because the API both signs and verifies, with keys in `JWT_SIGNING_KEYS` (by `kid`; the first
+  signs, all verify). Apple refresh tokens are encrypted with Fernet keys
+  (`APPLE_TOKEN_ENCRYPTION_KEYS`, rotated the same way).
+- The apps send the raw nonce and give the provider its SHA-256 in lowercase hex.
+- For Google the platform comes from the signed `azp`/`aud` claims, never from the request, so
+  a caller cannot opt out of the iOS nonce rule.
 
 ## Confirmation
 

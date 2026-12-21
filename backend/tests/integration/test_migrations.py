@@ -5,8 +5,11 @@ import shutil
 from pathlib import Path
 
 import asyncpg
+from sqlalchemy import MetaData
 
 from alembic import command
+from app.modules.membership.models import Member
+from app.shared.orm import NAMING_CONVENTION
 from tests.helpers.database import BACKEND, Database
 from tests.integration.test_geo import Place
 
@@ -16,6 +19,9 @@ UNION ALL SELECT 'relation ' || oid::regclass || ' ' || coalesce(relacl::text, '
   FROM pg_class WHERE relnamespace IN ('public'::regnamespace, 'pgmq'::regnamespace)
 UNION ALL SELECT 'schema ' || nspname || ' ' || coalesce(nspacl::text, '')
   FROM pg_namespace WHERE nspname IN ('public', 'pgmq')
+UNION ALL SELECT 'type ' || oid::regtype FROM pg_type
+  WHERE typnamespace = 'public'::regnamespace AND typtype = 'e'
+UNION ALL SELECT 'extension ' || extname FROM pg_extension
 UNION ALL SELECT 'default ' || defaclacl::text FROM pg_default_acl
 """
 
@@ -44,8 +50,15 @@ def test_round_trip(empty_database: Database) -> None:
     assert queues(upgraded) == {"domain_events", "domain_events_dlq", "jobs", "jobs_dlq"}
 
     command.downgrade(config, "-1")
+    command.upgrade(config, "head")
+    command.check(config)
+    assert snapshot(empty_database) == upgraded
+
+    command.downgrade(config, "base")
     downgraded = snapshot(empty_database)
     assert queues(downgraded) == set()
+    assert not any(item.startswith("type ") for item in downgraded)
+    assert "extension citext" not in downgraded
     assert not any("carona_app" in item for item in downgraded)
 
     command.upgrade(config, "head")
@@ -59,7 +72,12 @@ def test_autogenerate_handles_geo_point_columns(empty_database: Database, tmp_pa
     scripts = tmp_path / "alembic"
     shutil.copytree(BACKEND / "alembic", scripts, ignore=shutil.ignore_patterns("__pycache__"))
     config.set_main_option("script_location", str(scripts))
-    config.attributes["metadata"] = Place.metadata
+    config.attributes["metadata"] = metadata = MetaData(naming_convention=NAMING_CONVENTION)
+    for table in (
+        *Member.metadata.tables.values(),
+        Place.metadata.tables[Place.__tablename__],
+    ):
+        table.to_metadata(metadata)
     command.upgrade(config, "head")
 
     command.revision(config, "add places", autogenerate=True)
