@@ -24,13 +24,13 @@ stories:
     depends-on: [CS-001]
   CS-004:
     title: "Membership: SSO, onboarding, tokens, approval gate"
-    status: review
+    status: done
     tier: T3
     epic: CS-000
     depends-on: [CS-002]
   CS-005:
     title: "Event delivery: pgmq, worker, DLQ, periodic tasks"
-    status: review
+    status: done
     tier: T3
     epic: CS-000
     depends-on: [CS-002]
@@ -42,7 +42,7 @@ stories:
     depends-on: [CS-004, CS-005]
   CS-007:
     title: "Events context and mobile events tab"
-    status: backlog
+    status: in-progress
     tier: T2
     epic: CS-000
     depends-on: [CS-004]

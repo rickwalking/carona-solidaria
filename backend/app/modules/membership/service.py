@@ -246,6 +246,11 @@ class MembershipService:
         member.suspend(reason)
         await self._repository.revoke_all_families(member.id, now)
 
+    async def require_coordinator(self, member_id: uuid.UUID) -> None:
+        """For coordinator actions of other contexts. The member stays locked until the
+        transaction ends, so lock the event first (plan section 4, lock order)."""
+        (await self._lock(member_id)).check_is_coordinator()
+
     # --- helpers ------------------------------------------------------------------------
 
     async def _lock(self, member_id: uuid.UUID) -> Member:

@@ -14,6 +14,7 @@ from app.core.request_context import RequestContextMiddleware
 from app.core.settings import Settings
 from app.core.system.router import probes
 from app.core.system.router import router as system_router
+from app.modules.events.router import router as events_router
 from app.modules.membership.router import auth, me
 
 API_PREFIX = "/api/v1"
@@ -26,7 +27,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.settings = settings or Settings()
-        engine = create_engine(app.state.settings)
+        engine = app.state.engine = create_engine(app.state.settings)
         app.state.sessionmaker = create_sessionmaker(engine)
         async with httpx.AsyncClient() as http:
             app.state.auth = build_auth(app.state.settings, http)
@@ -48,4 +49,5 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(system_router, prefix=API_PREFIX)
     app.include_router(auth, prefix=API_PREFIX)
     app.include_router(me, prefix=API_PREFIX)
+    app.include_router(events_router, prefix=API_PREFIX)
     return app

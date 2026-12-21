@@ -57,6 +57,9 @@ Adds to the root `CLAUDE.md` (the 13 rules apply here unchanged). Plan: sections
   any route outside the allowlist that does not. The allowlist (`PUBLIC_ROUTES` in
   `tests/helpers/route_gate.py`) holds exact routes that exist; plan section 7 names the
   only ones that may be added without an ADR.
+- Every member mutation uses `route_class=IdempotentRoute` and `Depends(guard_mutation)`; a
+  structural test fails without them. See "Member mutations" below.
+- Lists return `Page[T]` with an opaque `Cursor` (`app/core/pagination.py`).
 - Raise an `AppError` subclass (`status`, `code`) from services; never `HTTPException` with
   text. Document it in the route with `problem_doc(...)`.
 
@@ -106,6 +109,28 @@ registry.every(timedelta(minutes=5), "expire-pending-bookings", caronas.expire_p
 - Retries wait 30 s, 2 min, 10 min, 30 min, 30 min; the 6th read moves the message to the DLQ,
   with the body unchanged and `last_error`, `handler`, `failed_at` in the headers.
 - An `ERROR` log record is a Sentry event. For a condition that lasts, use `Alerts`.
+
+## Member mutations (`app/core/system/idempotency.py`, `membership/deps.py`)
+
+```python
+router = APIRouter(prefix="/offers", route_class=IdempotentRoute)
+
+
+@router.post("", dependencies=[Depends(guard_mutation)])  # gate, 60/min per member, key
+```
+
+- With an `Idempotency-Key`, the key, the change and the answer commit in one transaction:
+  `commit()` in a service only releases a savepoint. Do no slow or external work in there.
+- A repetition waits up to 5 s for the first request, then gets its answer (`Idempotency-Replayed`).
+  Still running → 503 `request-in-progress`; same key, other request → 422
+  `idempotency-key-reused`. The app keeps its key on a 5xx and drops it on a 4xx.
+- Only success is stored, for 24 h. An error frees the key; a crash also undoes the change.
+- The key's foreign key holds `FOR KEY SHARE` on the member. Lock members with `FOR NO KEY UPDATE`
+  (as `lock_member` does), never `FOR UPDATE`, or two members blocking each other can deadlock.
+- `/auth` and `/me` do not use it: their answers hold tokens or profile data, which must not be
+  stored, and their mutations are safe to repeat or have their own reuse rule. They ignore the
+  header. `limit_mutations` alone fits a `/me` mutation.
+- Ride mutations call `EventsService.require_open(event_id, is_test=member.is_test)` first.
 
 ## Tests
 

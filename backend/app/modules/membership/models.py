@@ -266,8 +266,7 @@ class Member(UUIDPrimaryKey, Base):
     ) -> None:
         if by.id == self.id:
             raise SelfApprovalError
-        if by.role is Role.MEMBER or by.status is not MemberStatus.APPROVED:
-            raise NotACoordinatorError
+        by.check_is_coordinator()
         if self.status is not expected or not self.is_onboarded:
             raise InvalidMemberTransitionError
         for kind in REQUIRED_CONSENTS:
@@ -275,6 +274,10 @@ class Member(UUIDPrimaryKey, Base):
             if active is None or active.version != current_versions[kind]:
                 raise ConsentRequiredError
         self.status = MemberStatus.APPROVED
+
+    def check_is_coordinator(self) -> None:
+        if self.role is Role.MEMBER or self.status is not MemberStatus.APPROVED:
+            raise NotACoordinatorError
 
     def suspend(self, reason: SuspensionReason) -> None:
         if self.status is not MemberStatus.APPROVED:
