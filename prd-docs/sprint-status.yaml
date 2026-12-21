@@ -84,7 +84,7 @@ stories:
     depends-on: [CS-002]
   CS-014:
     title: "Mobile design system, config and app shell"
-    status: backlog
+    status: in-progress
     tier: T2
     epic: CS-000
     depends-on: [CS-003, CS-002]
@@ -113,7 +113,7 @@ stories:
     epic: CS-000
     depends-on: [CS-017]
   CS-019:
-    title: "Mobile Minhas caronas tab and next-ride card"
+    title: "Mobile Minhas caronas tab and next ride"
     status: backlog
     tier: T2
     epic: CS-000
