@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from app.core.settings import DevotionalPlacement, MigrationSettings, Settings
+from app.core.settings import DevotionalPlacement, MigrationSettings, ProcessSettings, Settings
 from tests.helpers.settings import make_settings
 
 REPO = Path(__file__).resolve().parents[3]
@@ -61,6 +61,17 @@ def test_production_requires_signing_keys() -> None:
     with pytest.raises(ValidationError, match="jwt_signing_keys is required"):
         make_settings(environment="production")
     make_settings(environment="production", jwt_signing_keys={"k1": "x" * 32})
+
+
+def test_worker_settings_hold_none_of_the_api_secrets() -> None:
+    # Exact on purpose: a new required field here can stop the worker from starting.
+    assert set(ProcessSettings.model_fields) == {
+        "environment",
+        "log_level",
+        "release",
+        "database_url",
+        "sentry_dsn",
+    }
 
 
 def test_short_signing_keys_are_rejected_without_echoing_them() -> None:

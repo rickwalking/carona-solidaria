@@ -10,12 +10,12 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 
-from app.core.settings import Settings
+from app.core.settings import ProcessSettings
 
 CONNECT_TIMEOUT_SECONDS = 5
 
 
-def create_engine(settings: Settings) -> AsyncEngine:
+def create_engine(settings: ProcessSettings) -> AsyncEngine:
     """Build the engine. It connects lazily, so the app starts while the DB is down."""
     return create_async_engine(
         str(settings.database_url),

@@ -120,6 +120,22 @@ async def test_not_ready_when_the_database_hangs(monkeypatch: pytest.MonkeyPatch
         await service.check_ready(FakeCatalog(set(Queue), delay=5))
 
 
+class FakeMonitor:
+    def __init__(self, age: float | None) -> None:
+        self.age = age
+
+    async def worker_heartbeat_age(self) -> float | None:
+        return self.age
+
+
+async def test_worker_is_alive_up_to_two_minutes_after_a_beat() -> None:
+    await service.check_worker(FakeMonitor(0))
+    await service.check_worker(FakeMonitor(120))
+    for age in (120.1, None):
+        with pytest.raises(service.WorkerStaleError):
+            await service.check_worker(FakeMonitor(age))
+
+
 async def test_ready_endpoint_reports_an_unreachable_database() -> None:
     async with client_for(create_app(make_settings())) as client:
         response = await client.get("/ready")

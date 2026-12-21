@@ -59,8 +59,9 @@ class _EnvSettings(BaseSettings):
     )
 
 
-class Settings(_EnvSettings):
-    """API and worker settings. Church identity has no default (CLAUDE.md rule 12)."""
+class ProcessSettings(_EnvSettings):
+    """What the API and the worker both need. The worker reads only these, so it starts
+    without the API's secrets. Add a field here when a handler or a task needs it."""
 
     environment: Literal["local", "test", "production"]
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
@@ -68,6 +69,10 @@ class Settings(_EnvSettings):
     # The application role: DML only, no DDL.
     database_url: AsyncpgDsn
     sentry_dsn: HttpUrl | None = None
+
+
+class Settings(ProcessSettings):
+    """API settings. Church identity has no default (CLAUDE.md rule 12)."""
 
     church_name: NonBlank
     church_accent_color: HexColor

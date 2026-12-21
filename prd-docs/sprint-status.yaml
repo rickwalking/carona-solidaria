@@ -30,7 +30,7 @@ stories:
     depends-on: [CS-002]
   CS-005:
     title: "Event delivery: pgmq, worker, DLQ, periodic tasks"
-    status: backlog
+    status: review
     tier: T3
     epic: CS-000
     depends-on: [CS-002]

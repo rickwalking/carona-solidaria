@@ -6,7 +6,7 @@ import sentry_sdk
 from sentry_sdk.types import Event, Hint
 
 from app.core.scrub import scrub
-from app.core.settings import Settings
+from app.core.settings import ProcessSettings
 
 _REQUEST_FIELDS = ("method",)
 
@@ -21,13 +21,19 @@ def before_send(event: Event, _hint: Hint) -> Event:
     request = data.get("request")
     if isinstance(request, dict):
         data["request"] = {k: request[k] for k in _REQUEST_FIELDS if k in request}
+    # Database and validation errors embed the offending values, names included. The type and
+    # the stack stay.
+    exception = data.get("exception")
+    if isinstance(exception, dict):
+        for item in exception.get("values") or ():
+            item["value"] = ""
     user = data.pop("user", None)
     if isinstance(user, dict) and "id" in user:
         data["user"] = {"id": user["id"]}
     return cast("Event", data)
 
 
-def init_sentry(settings: Settings) -> None:
+def init_sentry(settings: ProcessSettings) -> None:
     if settings.sentry_dsn is None:
         return
     # Stay on sentry-sdk 2.x: 3.x removed `send_default_pii` and collects user info, bodies

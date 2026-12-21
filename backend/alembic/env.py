@@ -10,6 +10,7 @@ from geoalchemy2 import alembic_helpers
 from sqlalchemy import Connection, pool
 from sqlalchemy.ext.asyncio import create_async_engine
 
+import app.core.system.models
 import app.modules
 from alembic import context
 from app.core.settings import MigrationSettings
