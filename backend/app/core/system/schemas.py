@@ -8,11 +8,11 @@ from app.core.settings import DevotionalVerse
 
 
 class HealthRead(BaseModel):
-    status: Literal["ok"] = "ok"
+    status: Literal["ok"]
 
 
 class ReadyRead(BaseModel):
-    status: Literal["ready"] = "ready"
+    status: Literal["ready"]
 
 
 class PlatformVersions(BaseModel):

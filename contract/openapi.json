@@ -95,11 +95,13 @@
         "properties": {
           "status": {
             "const": "ok",
-            "default": "ok",
             "title": "Status",
             "type": "string"
           }
         },
+        "required": [
+          "status"
+        ],
         "title": "HealthRead",
         "type": "object"
       },
@@ -202,11 +204,13 @@
         "properties": {
           "status": {
             "const": "ready",
-            "default": "ready",
             "title": "Status",
             "type": "string"
           }
         },
+        "required": [
+          "status"
+        ],
         "title": "ReadyRead",
         "type": "object"
       },

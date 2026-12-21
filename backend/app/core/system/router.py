@@ -20,7 +20,7 @@ router = APIRouter(tags=["system"])
 @probes.get("/health", operation_id="getHealth")
 async def health() -> HealthRead:
     """The process is up. Does not touch the database."""
-    return HealthRead()
+    return HealthRead(status="ok")
 
 
 @probes.get(
@@ -31,7 +31,7 @@ async def health() -> HealthRead:
 async def ready(session: Annotated[AsyncSession, Depends(get_session)]) -> ReadyRead:
     """The database is reachable and the pgmq queues exist."""
     await check_ready(SystemRepository(session))
-    return ReadyRead()
+    return ReadyRead(status="ready")
 
 
 @router.get(
