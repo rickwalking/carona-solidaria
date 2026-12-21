@@ -65,6 +65,8 @@ Adds to the root `CLAUDE.md` (the 13 rules apply here unchanged). Plan: sections
   names or tokens. Sentry: `send_default_pii=False` plus the `before_send` scrubber.
   Stay on sentry-sdk 2.x: 3.x removed that option and collects personal data by default.
 - Pass IDs through `extra={...}`. Exception messages are never logged, only types and stack.
+- The scrubber errs on the safe side: it also redacts 10+ digit integers and floats with 4+
+  decimals. Log timestamps as ISO strings and round durations.
 - Domain event / pgmq payloads carry IDs and enums only; handlers reload current state.
 
 ## Tests
