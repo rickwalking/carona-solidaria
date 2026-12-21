@@ -1,0 +1,84 @@
+# Sprint status — Carona Solidária
+epics:
+  CS-000:
+    title: "Foundation (arch plan: _bmad-output/arch/CS-000.arch-plan.md)"
+    status: in-progress
+stories:
+  CS-001:
+    title: "Repo harness"
+    status: backlog
+    tier: T2
+    epic: CS-000
+    depends-on: []
+  CS-002:
+    title: "Backend skeleton and database foundation"
+    status: backlog
+    tier: T2
+    epic: CS-000
+    depends-on: [CS-001]
+  CS-003:
+    title: "Mobile skeleton"
+    status: backlog
+    tier: T2
+    epic: CS-000
+    depends-on: [CS-001]
+  CS-004:
+    title: "Membership: SSO, onboarding, tokens, approval gate"
+    status: backlog
+    tier: T3
+    epic: CS-000
+    depends-on: [CS-002, CS-003]
+  CS-005:
+    title: "Event delivery: pgmq, worker, DLQ, periodic tasks"
+    status: backlog
+    tier: T3
+    epic: CS-000
+    depends-on: [CS-002]
+  CS-006:
+    title: "Admin (SQLAdmin) for coordinators"
+    status: backlog
+    tier: T2
+    epic: CS-000
+    depends-on: [CS-004, CS-005]
+  CS-007:
+    title: "Events context and mobile events tab"
+    status: backlog
+    tier: T2
+    epic: CS-000
+    depends-on: [CS-004]
+  CS-008:
+    title: "Caronas core: offers, requests, bookings, nearby, privacy"
+    status: backlog
+    tier: T3
+    epic: CS-000
+    depends-on: [CS-007, CS-005]
+  CS-009:
+    title: "Notifications: devices, push state machine, inbox"
+    status: backlog
+    tier: T2
+    epic: CS-000
+    depends-on: [CS-005, CS-008]
+  CS-010:
+    title: "Safety: blocks, reports, moderation, no-shows"
+    status: backlog
+    tier: T2
+    epic: CS-000
+    depends-on: [CS-008]
+  CS-011:
+    title: "LGPD: deletion, export, purges, legal pages"
+    status: backlog
+    tier: T3
+    epic: CS-000
+    depends-on: [CS-004, CS-005]
+  CS-012:
+    title: "Repeat offer, return-trip polish, reminders"
+    status: backlog
+    tier: T1
+    epic: CS-000
+    depends-on: [CS-008]
+  CS-013:
+    title: "Deploy to cx43, backups and restore"
+    status: backlog
+    tier: T2
+    epic: CS-000
+    depends-on: [CS-002]
