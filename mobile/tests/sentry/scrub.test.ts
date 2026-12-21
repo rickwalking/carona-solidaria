@@ -47,6 +47,7 @@ describe('scrubText', () => {
   it.each([
     '{"refresh_token":"opaque-abc"}',
     'refresh_token=opaque-abc',
+    'refresh_token=opaque 11912345678-opaque'.replace(' ', '-'),
     'access_token: Bearer opaque-abc',
     String.raw`{\"refresh_token\":\"opaque-abc\"}`,
     '{"lat":-23.55,"lng":-46.63}',
@@ -81,9 +82,13 @@ describe('scrubText', () => {
 });
 
 it('bounds long text without leaving half a phone at the cut', () => {
-  const scrubbed = scrubText(`${'a '.repeat(3_997)}11912345678 ${'b'.repeat(200_000)}`);
-  expect(scrubbed.length).toBeLessThan(8_100);
-  expect(scrubbed).not.toMatch(/\d/);
+  for (const phone of ['11912345678', '11 91234 5678', '(11) 91234-5678']) {
+    for (let before = 3_990; before <= 4_000; before += 1) {
+      const scrubbed = scrubText(`${'a '.repeat(before)}${phone} ${'b'.repeat(200_000)}`);
+      expect(scrubbed.length).toBeLessThan(8_100);
+      expect(scrubbed).not.toMatch(/\d/);
+    }
+  }
 });
 
 describe('events', () => {

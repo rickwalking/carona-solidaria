@@ -30,7 +30,7 @@ const BOUNDARIES = {
     message: 'Only src/lib/analytics imports the analytics SDK; call its track() instead.',
   },
   transport: {
-    regex: '(^|/)api/transport$|^expo/fetch$',
+    regex: '(^|/)api/transport$|^\\./transport$|^expo/fetch$',
     message: 'Call the API through src/api/client.ts.',
   },
   sentry: {
@@ -77,6 +77,7 @@ const SOURCE_SYNTAX = [
 const GLOBAL_FETCH = ban(
   'Call the API through src/api/client.ts.',
   'MemberExpression[object.name=/^(globalThis|global|window)$/][property.name=/^(fetch|XMLHttpRequest|WebSocket)$/]',
+  'MemberExpression[object.name=/^(globalThis|global|window)$/][property.value=/^(fetch|XMLHttpRequest|WebSocket)$/]',
 );
 SOURCE_SYNTAX.push(...GLOBAL_FETCH);
 
@@ -221,7 +222,7 @@ module.exports = defineConfig([
   restrict(['src/lib/session/tokens.ts'], [...without('secureStore', 'tokens'), 'anyFeature']),
   restrict([`src/lib/analytics/**/*.${CODE}`], [...without('storage', 'analytics'), 'anyFeature']),
   restrict([`src/lib/sentry/**/*.${CODE}`], [...without('storage', 'sentry'), 'anyFeature']),
-  restrict(['src/api/client.ts'], [...without('tokens'), 'anyFeature']),
+  restrict(['src/api/client.ts'], [...without('tokens', 'transport'), 'anyFeature']),
   ...FEATURES.map((name) => {
     const others = FEATURES.filter((other) => other !== name).join('|');
     return restrict(

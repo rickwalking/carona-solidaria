@@ -13,7 +13,7 @@ const CAMEL_COORDINATE_KEY = /[a-z](Lat|Lng|Lon)$/;
 const isSensitiveKey = (key: string) => SENSITIVE_KEY.test(key) || CAMEL_COORDINATE_KEY.test(key);
 
 /** `name: value` or `name=value` inside text, for example serialised JSON or a form body. */
-const VALUE = String.raw`\\?["']?\s*[:=]\s*(?:\[redacted\]|\\?"[^"]*"|'[^']*'|[^\s,;&}\]]+)`;
+const VALUE = String.raw`\\?["']?\s*[:=]\s*(?:\\?"[^"]*"|'[^']*'|(?:\[redacted\]|[^\s,;&}\]])+)`;
 
 /** Parts of an event that are identifiers of the build or of the event, never of a person. */
 const STRUCTURAL_KEYS = new Set([
@@ -57,9 +57,15 @@ const TEXT_RULES: readonly (readonly [RegExp, string])[] = [
 ];
 
 export function scrubText(text: string): string {
-  // Bounds the work. The cut drops the last word, which could be half of a phone.
+  // Bounds the work. The cut drops the last word and any digits before it: they could be
+  // half of a phone.
   const bounded =
-    text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT).replace(/\S*$/, '')}[cut]` : text;
+    text.length > MAX_TEXT
+      ? `${text
+          .slice(0, MAX_TEXT)
+          .replace(/\S*$/, '')
+          .replace(/[\d\s().+-]*$/, ' ')}[cut]`
+      : text;
   return TEXT_RULES.reduce((result, [pattern, by]) => result.replace(pattern, by), bounded);
 }
 

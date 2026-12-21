@@ -113,6 +113,8 @@ VIOLATIONS.push(
   ['tests/x.test.ts', "describe['skip']('x', () => undefined);", SYNTAX],
   ['tests/x.test.ts', 'const { only } = it;\nonly();', SYNTAX],
   [FEATURE, "export const x = () => globalThis.fetch('/x');", SYNTAX],
+  [FEATURE, "export const x = () => globalThis['fetch']('/x');", SYNTAX],
+  ['src/api/x.ts', imports('./transport'), IMPORTS],
   [FEATURE, "export const x = module.require('expo-secure-store');", SYNTAX],
   ['src/lib/session/x.ts', "import { getTokens } from './tokens';\nexport { getTokens };", SYNTAX],
 );
