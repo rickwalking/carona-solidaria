@@ -10,11 +10,12 @@ from app.core.identity import SsoCredentials
 from app.core.rate_limit import (
     CLIENT_SESSION_LIMIT,
     DEVICE_RENEWAL_LIMIT,
+    MEMBER_MUTATION_LIMIT,
     SIGN_IN_LIMIT,
     limit_session_requests,
     limit_sign_in,
 )
-from app.modules.membership.deps import Account, CurrentUser, Membership
+from app.modules.membership.deps import Account, CurrentUser, Membership, limit_mutations
 from app.modules.membership.models import ConsentKind
 from app.modules.membership.schemas import (
     AccountExport,
@@ -39,6 +40,12 @@ PER_CLIENT = (
 SESSION_LIMITED: dict[int | str, dict[str, Any]] = {
     429: problem_doc(f"`rate-limited`: {PER_CLIENT}")
 }
+# For every mutation under `/me`.
+MUTATION = [Depends(limit_mutations)]
+MUTATION_LIMITED: dict[int | str, dict[str, Any]] = {
+    429: problem_doc(f"`rate-limited`: {MEMBER_MUTATION_LIMIT} mutations per minute per member")
+}
+
 
 auth = APIRouter(prefix="/auth", tags=["auth"])
 me = APIRouter(prefix="/me", tags=["me"], responses=UNAUTHENTICATED)
@@ -141,14 +148,21 @@ async def get_me(current: CurrentUser, membership: Membership) -> MemberRead:
 @me.patch(
     "",
     operation_id="updateMe",
-    responses={409: problem_doc("`not-onboarded` or `deletion-requested`")},
+    dependencies=MUTATION,
+    responses={409: problem_doc("`not-onboarded` or `deletion-requested`")} | MUTATION_LIMITED,
 )
 async def update_me(body: MemberUpdate, current: CurrentUser, membership: Membership) -> MemberRead:
     """Change the caller's name or phone."""
     return await membership.update_profile(current.id, body)
 
 
-@me.delete("", operation_id="deleteMe", status_code=HTTPStatus.NO_CONTENT)
+@me.delete(
+    "",
+    operation_id="deleteMe",
+    status_code=HTTPStatus.NO_CONTENT,
+    dependencies=MUTATION,
+    responses=MUTATION_LIMITED,
+)
 async def delete_me(current: CurrentUser, account: Account) -> None:
     """Delete the caller's account.
 
@@ -162,7 +176,9 @@ async def delete_me(current: CurrentUser, account: Account) -> None:
 @me.post(
     "/restore",
     operation_id="restoreMe",
-    responses={409: problem_doc("`deletion-not-requested` or `restore-window-closed`")},
+    dependencies=MUTATION,
+    responses={409: problem_doc("`deletion-not-requested` or `restore-window-closed`")}
+    | MUTATION_LIMITED,
 )
 async def restore_me(current: CurrentUser, account: Account) -> MemberRead:
     """Cancel the deletion. The account gets its earlier status back; cancelled rides do not
@@ -179,7 +195,9 @@ async def export_me(current: CurrentUser, account: Account) -> AccountExport:
 @me.put(
     "/consents/{kind}",
     operation_id="grantConsent",
-    responses={422: problem_doc("`validation-error` or `consent-version-outdated`")},
+    dependencies=MUTATION,
+    responses={422: problem_doc("`validation-error` or `consent-version-outdated`")}
+    | MUTATION_LIMITED,
 )
 async def grant_consent(
     kind: ConsentKind, body: ConsentUpdate, current: CurrentUser, membership: Membership
@@ -188,7 +206,13 @@ async def grant_consent(
     return await membership.grant_consent(current.id, kind, body.version)
 
 
-@me.delete("/consents/{kind}", operation_id="withdrawConsent", status_code=HTTPStatus.NO_CONTENT)
+@me.delete(
+    "/consents/{kind}",
+    operation_id="withdrawConsent",
+    status_code=HTTPStatus.NO_CONTENT,
+    dependencies=MUTATION,
+    responses=MUTATION_LIMITED,
+)
 async def withdraw_consent(kind: ConsentKind, current: CurrentUser, membership: Membership) -> None:
     """Withdraw one consent.
 

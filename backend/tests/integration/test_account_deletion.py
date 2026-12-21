@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.access_tokens import AccessClaims
 from app.core.identity import APPLE_REVOKE_URL, Provider
 from app.core.purge_ledger import DirectoryPurgeLedger, PurgeEntry, PurgeLedgerError
+from app.core.rate_limit import MEMBER_MUTATION_LIMIT
 from app.modules.membership.models import (
     DeletionStep,
     Identity,
@@ -238,6 +239,27 @@ async def test_own_account_routes_need_a_token(world: World) -> None:
     ):
         response = await world.api.call(method, path, None, {})
         assert problem(response) == (401, "not-authenticated"), path
+
+
+async def test_every_own_account_mutation_is_limited_per_member(world: World) -> None:
+    session = await world.api.onboarded()
+    member = await world.api.member(session)
+    limiter = world.api.app.state.auth.limits.mutation
+    for _ in range(MEMBER_MUTATION_LIMIT):
+        limiter.check(str(member.id))
+    paths = world.api.app.openapi()["paths"]
+    mutations = [
+        (method.upper(), path.removeprefix("/api/v1").replace("{kind}", "terms"))
+        for path, methods in paths.items()
+        if path.startswith("/api/v1/me")
+        for method in methods
+        if method != "get"
+    ]
+    assert len(mutations) >= 5
+    for method, path in mutations:
+        response = await world.api.call(method, path, session["access_token"], {})
+        assert problem(response) == (429, "rate-limited"), (method, path)
+    assert (await world.me(session))["status"] == "pending"
 
 
 # --- restore ----------------------------------------------------------------------------

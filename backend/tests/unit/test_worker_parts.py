@@ -35,12 +35,13 @@ def test_default_timing_follows_the_plan() -> None:
 async def test_the_application_registry_builds() -> None:
     async with httpx.AsyncClient() as http:
         registry = build_registry(make_worker_settings(), http)
-    assert [task.name for task in registry.tasks] == [
-        "run-deletion-steps",
-        "purge-accounts",
-        "forget-subject-hashes",
-        "delete-expired-sessions",
-    ]
+    assert {task.name: task.interval for task in registry.tasks} == {
+        "run-deletion-steps": timedelta(minutes=1),
+        "purge-accounts": timedelta(hours=1),
+        "forget-subject-hashes": timedelta(days=1),
+        "delete-expired-sessions": timedelta(hours=1),
+        "purge-idempotency-keys": timedelta(hours=1),
+    }
     job = ContinueDeletion(member_id=uuid.uuid7())
     message, subscriptions = registry.resolve(job.to_queue())
     assert message == job

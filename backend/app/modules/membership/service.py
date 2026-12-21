@@ -47,6 +47,7 @@ from app.modules.membership.models import (
     Identity,
     Member,
     MemberStatus,
+    NotACoordinatorError,
     PhoneNumber,
     RefreshToken,
     StepStatus,
@@ -326,6 +327,12 @@ class MembershipService:
         """The one path into `suspended`, whoever caused it."""
         member.suspend(reason)
         await self._repository.revoke_all_families(member.id, now)
+
+    async def require_coordinator(self, member_id: uuid.UUID, *, is_test: bool) -> None:
+        """For coordinator actions of other contexts, on data of one cohort. The member stays
+        locked until the transaction ends: lock the event first (plan section 4)."""
+        if not (await self._lock(member_id)).may_coordinate(is_test=is_test):
+            raise NotACoordinatorError
 
     # --- helpers ------------------------------------------------------------------------
 

@@ -5,11 +5,20 @@ from pathlib import Path
 
 import pytest
 from fastapi import APIRouter, Depends, FastAPI, WebSocket
+from fastapi.routing import APIRoute
 from starlette.responses import PlainTextResponse
 from starlette.routing import Mount, Route
 
+from app.core.system.idempotency import IdempotentRoute
 from app.main import create_app
-from tests.helpers.route_gate import FRONTEND, GATE, PUBLIC_ROUTES, ungated_routes
+from app.modules.membership.deps import get_approved_user, guard_mutation
+from tests.helpers.route_gate import (
+    FRONTEND,
+    GATE,
+    PUBLIC_ROUTES,
+    ungated_routes,
+    unguarded_mutations,
+)
 
 
 def test_every_route_is_gated_or_allowlisted() -> None:
@@ -110,4 +119,30 @@ def test_route_behind_the_gate_passes(nested: bool) -> None:
     router = APIRouter(dependencies=[Depends(wrapper if nested else gate)])
     router.add_api_route("/members-only", _endpoint)
     app.include_router(router, prefix="/api/v1")
+    assert ungated_routes(app) - PUBLIC_ROUTES == set()
+
+
+def test_every_member_mutation_is_guarded() -> None:
+    assert unguarded_mutations(create_app()) == set()
+
+
+@pytest.mark.parametrize(
+    ("route_class", "dependency", "method", "reported"),
+    [
+        (IdempotentRoute, guard_mutation, "POST", False),
+        (IdempotentRoute, get_approved_user, "POST", True),
+        (APIRoute, guard_mutation, "DELETE", True),
+        (APIRoute, get_approved_user, "GET", False),
+    ],
+)
+def test_planted_member_mutation(
+    route_class: type[APIRoute], dependency: Callable[..., object], method: str, reported: bool
+) -> None:
+    app = create_app()
+    router = APIRouter(route_class=route_class, dependencies=[Depends(dependency)])
+    router.add_api_route("/planted", _endpoint, methods=[method])
+    outer = APIRouter(prefix="/outer")
+    outer.include_router(router)
+    app.include_router(outer)
+    assert unguarded_mutations(app) == ({(method, "/outer/planted")} if reported else set())
     assert ungated_routes(app) - PUBLIC_ROUTES == set()

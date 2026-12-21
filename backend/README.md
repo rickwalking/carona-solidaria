@@ -4,10 +4,10 @@ FastAPI service and worker for Carona Solidária. See `CLAUDE.md` for the rules.
 
 | Path          | What                                                                    |
 | ------------- | ----------------------------------------------------------------------- |
-| `app/core`    | Settings, database session, errors, logging, Sentry, sign-in providers, access tokens, rate limit, purge ledger, `/health`, `/ready`, `/config` |
+| `app/core`    | Settings, database session, errors, logging, Sentry, sign-in providers, access tokens, rate limits, pagination, `Idempotency-Key`, purge ledger, `/health`, `/ready`, `/config` |
 | `app/shared`  | Shared kernel: ids, clock, `GeoPoint`, ORM base, queue names, events and `publish` |
 | `app/worker`  | Worker: queue consumer, dead letters, periodic tasks, heartbeat (`python -m app.worker`) |
-| `app/modules` | Bounded contexts. `membership`: sign-in, sessions, onboarding, consents, the approval gate, account deletion and export |
+| `app/modules` | Bounded contexts. `membership`: sign-in, sessions, onboarding, consents, the approval gate, account deletion and export. `events`: church events and the guard for rides |
 | `app/web`     | Public pages: `/privacy`, `/terms`, `/account-deletion`                  |
 | `app/cli.py`  | Maintenance commands: `python -m app.cli replay-purges`                 |
 | `alembic/`    | Migrations, run as the `carona_owner` role                              |

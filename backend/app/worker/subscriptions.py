@@ -7,6 +7,7 @@ import httpx
 from app.core.auth import build_apple
 from app.core.purge_ledger import build_purge_ledger
 from app.core.settings import WorkerSettings
+from app.core.system.idempotency import purge_idempotency_keys
 from app.modules.membership import service as membership
 from app.personal_data import build_holders
 from app.shared.clock import SystemClock
@@ -41,4 +42,5 @@ def build_registry(settings: WorkerSettings, http: httpx.AsyncClient) -> Registr
     registry.every(
         timedelta(hours=1), "delete-expired-sessions", deletion.delete_expired_refresh_tokens
     )
+    registry.every(timedelta(hours=1), "purge-idempotency-keys", purge_idempotency_keys)
     return registry

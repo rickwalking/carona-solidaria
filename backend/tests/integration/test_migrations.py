@@ -108,7 +108,7 @@ def test_existing_members_survive_0005_both_ways(empty_database: Database) -> No
         return asyncio.run(execute())
 
     config = empty_database.alembic_config()
-    command.upgrade(config, "0003")
+    command.upgrade(config, "0004")
     run(
         "INSERT INTO users (id, role, status, suspension_reason, created_at, updated_at) VALUES"
         " (gen_random_uuid(), 'member', 'pending', NULL, '2026-01-01', now()),"
@@ -129,7 +129,7 @@ def test_existing_members_survive_0005_both_ways(empty_database: Database) -> No
         "INSERT INTO users (id, role, status, pending_since, purged_at, created_at, updated_at)"
         " VALUES (gen_random_uuid(), 'member', 'purged', now(), now(), now(), '2026-02-01')"
     )
-    command.downgrade(config, "0003")
+    command.downgrade(config, "0004")
     assert run("SELECT status::text, suspension_reason::text FROM users ORDER BY 1") == [
         ("pending", None),
         ("purged", None),

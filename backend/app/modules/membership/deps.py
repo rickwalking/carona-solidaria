@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.db import get_session
 from app.core.errors import AppError
 from app.core.security import get_bearer_token
+from app.core.system.idempotency import reserve_key
 from app.modules.membership.models import ConsentRequiredError, MemberStatus
 from app.modules.membership.repository import MembershipRepository
 from app.modules.membership.service import AccountService, CurrentMember, MembershipService
@@ -61,3 +62,19 @@ async def get_approved_user(member: CurrentUser) -> CurrentMember:
 
 
 ApprovedUser = Annotated[CurrentMember, Depends(get_approved_user)]
+
+
+async def limit_mutations(request: Request, member: CurrentUser) -> None:
+    """60 mutations per minute per member, whatever their status."""
+    request.app.state.auth.limits.mutation.check(str(member.id))
+
+
+async def guard_mutation(
+    request: Request,
+    member: ApprovedUser,
+    session: Annotated[AsyncSession, Depends(get_session)],
+    _limit: Annotated[None, Depends(limit_mutations)],
+) -> None:
+    """Mandatory on every member mutation, on a router with `route_class=IdempotentRoute`:
+    the approval gate, then the rate limit, then the `Idempotency-Key`."""
+    await reserve_key(request, session, member.id)

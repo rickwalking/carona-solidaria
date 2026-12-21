@@ -9,7 +9,7 @@ from pathlib import Path
 
 import asyncpg
 import pytest
-from sqlalchemy import text
+from sqlalchemy import insert, text
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from alembic import command
@@ -17,9 +17,11 @@ from app import cli
 from app.core.db import create_engine, create_sessionmaker
 from app.core.logging import JsonFormatter
 from app.core.purge_ledger import DirectoryPurgeLedger
+from app.core.system.models import IdempotencyKey
 from app.main import create_app
 from app.modules.membership.models import MemberStatus
 from app.modules.membership.service import DeletionTasks
+from app.personal_data import build_holders
 from app.worker import subscriptions
 from tests.helpers.api import NO_CONTENT, ONBOARDING, Api
 from tests.helpers.database import DATABASE, Database
@@ -33,6 +35,7 @@ NAME, PHONE, EMAIL = "Canária da Silva", "+5511987650123", "maria@example.com"
 LAT, LNG = -23.561234, -46.655678
 BACKUP = "carona_backup"
 HOUR = timedelta(hours=1)
+HOLDERS = (*build_holders(), RIDES)
 
 
 async def search(database: Database, name: str = DATABASE) -> dict[str, set[str]]:
@@ -106,6 +109,15 @@ async def test_nothing_personal_survives_the_purge_or_a_restored_backup(
         member = await api.member(session)
         member.status = MemberStatus.APPROVED
         await add_ride(api.session, member.id, LAT, LNG)
+        await api.session.execute(
+            insert(IdempotencyKey).values(
+                user_id=member.id,
+                key="key-1",
+                request_hash=b"",
+                response_status=200,
+                response_body={"phone": PHONE},
+            )
+        )
         await api.session.commit()
         return session
 
@@ -113,10 +125,12 @@ async def test_nothing_personal_survives_the_purge_or_a_restored_backup(
         token = session["access_token"]
         exported = await api.call("GET", "/me/export", token)
         assert str(LAT) in exported.text
+        (answer,) = exported.json()["other"]["recent_requests"]["answers"]
+        assert (answer["status"], answer["body"]) == (200, {"phone": PHONE})
         assert (await api.call("DELETE", "/me", token)).status_code == NO_CONTENT
         # Apple stays down, so that the dead letters and Sentry get something too.
         api.providers.outage = unreachable
-        tasks = DeletionTasks((RIDES,), api.app.state.auth.apple, ledger, None, api.clock)
+        tasks = DeletionTasks(HOLDERS, api.app.state.auth.apple, ledger, None, api.clock)
         for hours in (0, 1, 3, 8, 15, 24, 40, 60):
             api.clock.current = started + hours * HOUR
             await tasks.run_due_steps(db)
@@ -124,7 +138,7 @@ async def test_nothing_personal_survives_the_purge_or_a_restored_backup(
         await tasks.purge_due_accounts(db)
 
     app = create_app(settings)
-    app.state.personal_data = (RIDES,)
+    app.state.personal_data = HOLDERS
     with everything_logged(caplog) as logs:
         async with sessions() as db, client_for(app) as client:
             api = Api(app, client, db)
@@ -132,11 +146,13 @@ async def test_nothing_personal_survives_the_purge_or_a_restored_backup(
             session = await sign_up(api)
         await engine.dispose()
         seeded = await search(migrated)
-        assert {"users", "identities", "planted_rides"} <= set(seeded), "the search works"
+        assert {"users", "identities", "planted_rides", "idempotency_keys"} <= set(seeded), (
+            "the search works"
+        )
         await back_up(migrated)
 
         app = create_app(settings)
-        app.state.personal_data = (RIDES,)
+        app.state.personal_data = HOLDERS
         async with sessions() as db, client_for(app) as client:
             api.app, api.client, api.session = app, client, db
             api.reset_limits()
@@ -149,7 +165,7 @@ async def test_nothing_personal_survives_the_purge_or_a_restored_backup(
 
         # The backup is from before the request, so it still has everything.
         assert await search(migrated, BACKUP) == seeded
-        monkeypatch.setattr(subscriptions, "build_holders", lambda: (RIDES,))
+        monkeypatch.setattr(subscriptions, "build_holders", lambda: HOLDERS)
         url = migrated.url("carona_app").replace(DATABASE, BACKUP)
         await cli.replay_purges(make_worker_settings(database_url=url, purge_ledger_dir=tmp_path))
         assert await search(migrated, BACKUP) == {}

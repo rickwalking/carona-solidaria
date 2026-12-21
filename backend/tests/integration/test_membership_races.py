@@ -87,9 +87,7 @@ async def server(database: Database, app_engine: AsyncEngine) -> AsyncIterator[S
     yield Server(app_engine, make_auth(FakeProviders()))
     owner = create_async_engine(database.url("carona_owner"))
     async with owner.begin() as connection:
-        await connection.execute(
-            text("TRUNCATE users, identities, consents, refresh_tokens, deletion_steps")
-        )
+        await connection.execute(text("TRUNCATE users CASCADE"))
         await connection.execute(text("DELETE FROM pgmq.q_jobs"))
     await owner.dispose()
 
