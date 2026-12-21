@@ -1,6 +1,9 @@
 import pytest
 
 from app.core.rate_limit import RateLimitedError, RateLimiter, client_key
+from app.main import create_app
+from tests.helpers.http import client_for
+from tests.helpers.providers import make_auth_settings
 
 
 class Time:
@@ -48,3 +51,16 @@ def test_idle_clients_are_forgotten() -> None:
 )
 def test_client_key(host: str | None, key: str) -> None:
     assert client_key(host) == key
+
+
+async def test_the_backstop_comes_before_the_database() -> None:
+    """Nothing listens at the test settings' database URL, so any query answers 500."""
+    app = create_app(make_auth_settings())
+    async with client_for(app) as client:
+        app.state.auth.limits.session = RateLimiter(limit=1)
+
+        async def renew() -> int:
+            body = {"refresh_token": "made-up"}
+            return (await client.post("/api/v1/auth/refresh", json=body)).status_code
+
+        assert [await renew(), await renew()] == [500, 429]

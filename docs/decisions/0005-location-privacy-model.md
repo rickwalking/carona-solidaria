@@ -59,7 +59,8 @@ Chosen option: fixed grid snapping, asymmetric reveal on acceptance, and time-bo
     member's own location.
 - **No logging:** client-sent `lat`/`lng` are neither stored nor logged; a log filter drops them.
   Push text never contains addresses, coordinates or phones (EC-N3).
-- **Short-window rate limits** (`/auth/*` 10/min per IP, mutations 60/min per user) are
+- **Short-window rate limits** (sign-in 10/min per IP, session renewal 5/min per
+  device with a 600/min per-IP backstop, mutations 60/min per user) are
   in-process, which assumes one API process. If the API scales out, moving them to Postgres
   is a recorded follow-up of this ADR.
 

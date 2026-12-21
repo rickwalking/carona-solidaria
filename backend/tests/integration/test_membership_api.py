@@ -14,7 +14,9 @@ from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_session
+from app.core.identity import Provider, SsoCredentials
 from app.core.logging import JsonFormatter
+from app.core.rate_limit import CLIENT_SESSION_LIMIT, DEVICE_RENEWAL_LIMIT
 from app.main import create_app
 from app.modules.membership.deps import ApprovedUser
 from app.modules.membership.models import (
@@ -85,6 +87,16 @@ class Api:
         assert response.status_code == 200, response.text
         session: dict[str, Any] = response.json()
         return session
+
+    async def device(self, number: int) -> str:
+        """The refresh token of a new device, signed in without going through the limit."""
+        credentials = SsoCredentials(sign(google_claims(sub=f"device-{number}")))
+        session = await self.service.sign_in(Provider.GOOGLE, credentials)
+        self.session.expunge_all()  # Keeps the shared session small, so many devices stay fast.
+        return session.refresh_token
+
+    async def renew(self, refresh_token: str) -> httpx.Response:
+        return await self.call("POST", "/auth/refresh", body={"refresh_token": refresh_token})
 
     async def onboarded(self, **claims: Any) -> dict[str, Any]:
         session = await self.sign_in(**claims)
@@ -230,23 +242,70 @@ async def test_provider_outage(api: Api) -> None:
     assert problem(response) == (503, "provider-unavailable")
 
 
-async def test_auth_routes_share_ten_requests_a_minute(api: Api) -> None:
-    paths = ["/auth/refresh", "/auth/sso", "/auth/logout", "/auth/onboarding"] * 3
-    responses = [await api.call("POST", path, body={}) for path in paths]
-    assert [r.status_code for r in responses[:10]].count(429) == 0
+async def test_sign_in_allows_ten_requests_a_minute(api: Api) -> None:
+    responses = [await api.call("POST", "/auth/sso", body={}) for _ in range(11)]
+    assert [r.status_code for r in responses[:10]] == [422] * 10
     assert problem(responses[10]) == (429, "rate-limited")
     assert responses[10].headers["retry-after"] == "60"
-    assert (await api.call("GET", "/me")).status_code == 401  # Not an /auth route.
+    # The other routes do not share that counter.
+    for path in ("/auth/refresh", "/auth/logout", "/auth/onboarding"):
+        assert (await api.call("POST", path, body={})).status_code in (401, 422)
 
 
 async def test_each_client_address_has_its_own_limit(api: Api) -> None:
     async def status(address: str) -> int:
         transport = httpx.ASGITransport(app=api.app, client=(address, 1234))
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-            return (await client.post("/api/v1/auth/refresh", json={})).status_code
+            return (await client.post("/api/v1/auth/sso", json={})).status_code
 
     assert [await status("203.0.113.1") for _ in range(11)] == [422] * 10 + [429]
     assert await status("203.0.113.2") == 422
+
+
+async def test_a_hundred_devices_behind_one_address_renew_together(api: Api) -> None:
+    tokens = [await api.device(number) for number in range(100)]
+    responses = [await api.renew(token) for token in tokens]
+    assert {response.status_code for response in responses} == {200}
+
+
+async def test_one_device_in_a_loop_is_limited_and_keeps_its_session(api: Api) -> None:
+    looping, other = await api.device(1), await api.device(2)
+    for _ in range(DEVICE_RENEWAL_LIMIT):
+        response = await api.renew(looping)  # A new token each time, the same device.
+        assert response.status_code == 200
+        looping = response.json()["refresh_token"]
+    for _ in range(3):
+        limited = await api.renew(looping)
+        assert problem(limited) == (429, "rate-limited")
+        assert limited.headers["retry-after"] == "60"
+    assert (await api.renew(other)).status_code == 200
+
+    # The refused token was neither used nor revoked.
+    api.reset_limits()
+    assert (await api.renew(looping)).status_code == 200
+
+
+async def test_a_limited_device_does_not_hide_the_reuse_of_a_token(api: Api) -> None:
+    """Else a thief could keep the device at its limit and never be noticed."""
+    old = current = await api.device(1)
+    for _ in range(DEVICE_RENEWAL_LIMIT):
+        current = (await api.renew(current)).json()["refresh_token"]
+    assert (await api.renew(current)).status_code == 429
+    assert problem(await api.renew(old)) == (401, "invalid-refresh-token")
+    assert await api.live_tokens() == 0
+    assert problem(await api.renew(current)) == (401, "invalid-refresh-token")
+
+
+async def test_made_up_tokens_hit_the_backstop_and_sign_in_still_works(api: Api) -> None:
+    device = await api.device(1)
+    codes = [(await api.renew(f"made-up-{n}")).status_code for n in range(CLIENT_SESSION_LIMIT)]
+    assert set(codes) == {401}
+    assert problem(await api.renew("made-up")) == (429, "rate-limited")
+    assert problem(await api.renew(device)) == (429, "rate-limited")
+    await api.sign_in()
+
+    api.reset_limits()
+    assert (await api.renew(device)).status_code == 200
 
 
 # --- sessions ---------------------------------------------------------------------------

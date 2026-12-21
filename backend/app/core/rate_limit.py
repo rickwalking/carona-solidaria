@@ -4,6 +4,7 @@ import ipaddress
 import time
 from collections import deque
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
 from http import HTTPStatus
 from typing import ClassVar
 
@@ -11,8 +12,15 @@ from fastapi import Request
 
 from app.core.errors import AppError
 
-AUTH_LIMIT = 10
 WINDOW_SECONDS = 60
+# Sign-in, per client address.
+SIGN_IN_LIMIT = 10
+# Renewals, per device. The app renews about every 15 minutes, so only a loop gets here.
+DEVICE_RENEWAL_LIMIT = 5
+# Renewal, onboarding and sign-out together, per client address: a backstop. A few hundred
+# members can share the church's address and open the app in the same minute, so this
+# leaves each of 300 members two requests.
+CLIENT_SESSION_LIMIT = 600
 
 
 class RateLimitedError(AppError):
@@ -26,7 +34,7 @@ class RateLimiter:
 
     def __init__(
         self,
-        limit: int = AUTH_LIMIT,
+        limit: int,
         window: float = WINDOW_SECONDS,
         now: Callable[[], float] = time.monotonic,
     ) -> None:
@@ -61,6 +69,25 @@ def client_key(host: str | None) -> str:
     return str(address)
 
 
-async def limit_auth_requests(request: Request) -> None:
-    limiter: RateLimiter = request.app.state.auth.limiter
-    limiter.check(client_key(request.client.host if request.client else None))
+@dataclass
+class AuthLimits:
+    """Separate counters, so using one up never blocks another."""
+
+    sign_in: RateLimiter = field(default_factory=lambda: RateLimiter(SIGN_IN_LIMIT))
+    session: RateLimiter = field(default_factory=lambda: RateLimiter(CLIENT_SESSION_LIMIT))
+    device: RateLimiter = field(default_factory=lambda: RateLimiter(DEVICE_RENEWAL_LIMIT))
+
+
+def _client(request: Request) -> str:
+    return client_key(request.client.host if request.client else None)
+
+
+async def limit_sign_in(request: Request) -> None:
+    limits: AuthLimits = request.app.state.auth.limits
+    limits.sign_in.check(_client(request))
+
+
+async def limit_session_requests(request: Request) -> None:
+    """Runs as a route dependency, before anything touches the database."""
+    limits: AuthLimits = request.app.state.auth.limits
+    limits.session.check(_client(request))
