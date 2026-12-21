@@ -10,6 +10,7 @@ import events from './pt-BR/events.json';
 import inbox from './pt-BR/inbox.json';
 import profile from './pt-BR/profile.json';
 import rides from './pt-BR/rides.json';
+import ui from './pt-BR/ui.json';
 
 /** One file per feature. The church name and verses are interpolated, never written here. */
 export const resources = {
@@ -22,6 +23,7 @@ export const resources = {
   inbox,
   profile,
   rides,
+  ui,
 } as const;
 
 export const i18n = createInstance();

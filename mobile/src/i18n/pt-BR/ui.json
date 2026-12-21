@@ -1,0 +1,82 @@
+{
+  "direction": {
+    "to_event": "Ida",
+    "from_event": "Volta",
+    "round_trip": "Ida e volta"
+  },
+  "directionHelp": {
+    "to_event": "para o evento",
+    "from_event": "do evento para casa",
+    "round_trip": "os dois trajetos"
+  },
+  "directionSpoken": {
+    "to_event": "ida",
+    "from_event": "volta",
+    "round_trip": "ida e volta"
+  },
+  "back": "Voltar",
+  "more": "Mais opções",
+  "sending": "Enviando",
+  "retry": "Tentar de novo",
+  "readAll": "Ler completo",
+  "loading": {
+    "generic": "Carregando",
+    "events": "Carregando eventos",
+    "rides": "Carregando caronas"
+  },
+  "you": "Você",
+  "position": "{{index}} de {{total}}",
+  "pair": {
+    "confirmed": "Confirmada",
+    "spoken": {
+      "asked": "Sua metade espera a outra. Aguardando motorista.",
+      "invited": "A metade de {{name}} espera a sua. Convite de {{name}}.",
+      "about_to_confirm": "Sua metade e a metade de {{name}}, ainda separadas.",
+      "confirmed": "Sua metade e a metade de {{name}} formam uma figura. Carona confirmada.",
+      "finished": "Carona concluída.",
+      "cancelled": "Sua metade e a metade de {{name}}, separadas. Carona cancelada."
+    }
+  },
+  "car": {
+    "theirs": "Carro de {{name}}, {{direction}}. {{seats}}",
+    "theirsWithYou": "Carro de {{name}}, {{direction}}. {{yours}} {{seats}}",
+    "yours": "Seu carro, {{direction}}. {{seats}}",
+    "yourSeat_one": "Seu lugar é na frente.",
+    "yourSeat_other": "{{count}} lugares para você.",
+    "taken": "{{taken}} de {{offered}} lugares ocupados."
+  },
+  "free_zero": "Nenhum lugar livre.",
+  "free_one": "{{count}} lugar livre.",
+  "free_other": "{{count}} lugares livres.",
+  "ride": {
+    "leaves": "Sai às {{time}}",
+    "afterEvent": "Após o encontro",
+    "seats_zero": "Sem lugares",
+    "seats_one": "{{count}} lugar",
+    "seats_other": "{{count}} lugares",
+    "distance": "a ~{{km}} km de você",
+    "spokenLeaves": "sai às {{time}}",
+    "spokenAfterEvent": "sai após o encontro",
+    "spokenSeats_zero": "sem lugares",
+    "spokenSeats_one": "{{count}} lugar livre",
+    "spokenSeats_other": "{{count}} lugares livres",
+    "spokenDistance_zero": "a menos de 1 quilômetro de você",
+    "spokenDistance_one": "a cerca de {{count}} quilômetro de você",
+    "spokenDistance_other": "a cerca de {{count}} quilômetros de você"
+  },
+  "event": {
+    "youRide": "Você vai de carona",
+    "youDrive": "Você oferece carona"
+  },
+  "counter": {
+    "less": "Diminuir",
+    "more": "Aumentar",
+    "minimum": "{{value}}. Mínimo.",
+    "maximum": "{{value}}. Máximo."
+  },
+  "map": {
+    "yourRegion": "Sua região",
+    "spokenRegion": "{{name}}, região {{distance}}"
+  },
+  "consent": { "optional": "Opcional" }
+}
