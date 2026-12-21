@@ -7,7 +7,13 @@ from fastapi import APIRouter, Depends, Response
 
 from app.core.errors import problem_doc
 from app.core.identity import SsoCredentials
-from app.core.rate_limit import limit_auth_requests
+from app.core.rate_limit import (
+    CLIENT_SESSION_LIMIT,
+    DEVICE_RENEWAL_LIMIT,
+    SIGN_IN_LIMIT,
+    limit_session_requests,
+    limit_sign_in,
+)
 from app.modules.membership.deps import CurrentUser, Membership
 from app.modules.membership.models import ConsentKind
 from app.modules.membership.schemas import (
@@ -23,12 +29,15 @@ from app.modules.membership.schemas import (
 
 UNAUTHENTICATED: dict[int | str, dict[str, Any]] = {401: problem_doc("`not-authenticated`")}
 
-auth = APIRouter(
-    prefix="/auth",
-    tags=["auth"],
-    dependencies=[Depends(limit_auth_requests)],
-    responses={429: problem_doc("`rate-limited`: 10 requests per minute per client")},
+PER_CLIENT = (
+    f"{CLIENT_SESSION_LIMIT} requests per minute per client address, shared by refresh,"
+    " onboarding and logout"
 )
+SESSION_LIMITED: dict[int | str, dict[str, Any]] = {
+    429: problem_doc(f"`rate-limited`: {PER_CLIENT}")
+}
+
+auth = APIRouter(prefix="/auth", tags=["auth"])
 me = APIRouter(prefix="/me", tags=["me"], responses=UNAUTHENTICATED)
 
 
@@ -39,8 +48,9 @@ def _no_store(response: Response) -> None:
 @auth.post(
     "/sso",
     operation_id="signInWithSso",
-    dependencies=[Depends(_no_store)],
+    dependencies=[Depends(limit_sign_in), Depends(_no_store)],
     responses={
+        429: problem_doc(f"`rate-limited`: {SIGN_IN_LIMIT} requests per minute per client address"),
         401: problem_doc("`invalid-id-token` or `invalid-authorization-code`"),
         503: problem_doc("`provider-unavailable`"),
     },
@@ -54,8 +64,14 @@ async def sign_in(body: SsoCreate, membership: Membership) -> SessionRead:
 @auth.post(
     "/refresh",
     operation_id="refreshSession",
-    dependencies=[Depends(_no_store)],
-    responses={401: problem_doc("`invalid-refresh-token`: sign in again")},
+    dependencies=[Depends(limit_session_requests), Depends(_no_store)],
+    responses={
+        401: problem_doc("`invalid-refresh-token`: sign in again"),
+        429: problem_doc(
+            f"`rate-limited`: {DEVICE_RENEWAL_LIMIT} renewals per minute per device, or"
+            f" {PER_CLIENT}. The refresh token stays valid: retry later"
+        ),
+    },
 )
 async def refresh(body: SessionRefresh, membership: Membership) -> SessionRead:
     """Trade the refresh token for a new session. Reusing one revokes its whole family."""
@@ -66,7 +82,8 @@ async def refresh(body: SessionRefresh, membership: Membership) -> SessionRead:
     "/logout",
     operation_id="signOut",
     status_code=HTTPStatus.NO_CONTENT,
-    responses=UNAUTHENTICATED,
+    dependencies=[Depends(limit_session_requests)],
+    responses={**UNAUTHENTICATED, **SESSION_LIMITED},
 )
 async def sign_out(current: CurrentUser, membership: Membership) -> None:
     """Revoke this device's refresh-token family."""
@@ -76,8 +93,10 @@ async def sign_out(current: CurrentUser, membership: Membership) -> None:
 @auth.post(
     "/onboarding",
     operation_id="completeOnboarding",
+    dependencies=[Depends(limit_session_requests)],
     responses={
         **UNAUTHENTICATED,
+        **SESSION_LIMITED,
         409: problem_doc("`already-onboarded`"),
         422: problem_doc(
             "`validation-error`, `age-below-minimum`, `consents-missing` or"

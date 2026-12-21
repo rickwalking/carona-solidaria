@@ -15,7 +15,7 @@ from app.core.identity import (
     IdentityProvider,
     Provider,
 )
-from app.core.rate_limit import RateLimiter
+from app.core.rate_limit import AuthLimits
 from app.core.settings import Settings
 from app.shared.clock import Clock, SystemClock
 
@@ -28,7 +28,7 @@ class AuthComponents:
     providers: Mapping[Provider, IdentityProvider]
     access_tokens: AccessTokens
     clock: Clock
-    limiter: RateLimiter = field(default_factory=RateLimiter)
+    limits: AuthLimits = field(default_factory=AuthLimits)
 
 
 def build_auth(

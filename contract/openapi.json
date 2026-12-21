@@ -680,7 +680,7 @@
                 }
               }
             },
-            "description": "`rate-limited`: 10 requests per minute per client"
+            "description": "`rate-limited`: 600 requests per minute per client address, shared by refresh, onboarding and logout"
           }
         },
         "security": [
@@ -757,7 +757,7 @@
                 }
               }
             },
-            "description": "`rate-limited`: 10 requests per minute per client"
+            "description": "`rate-limited`: 600 requests per minute per client address, shared by refresh, onboarding and logout"
           }
         },
         "security": [
@@ -824,7 +824,7 @@
                 }
               }
             },
-            "description": "`rate-limited`: 10 requests per minute per client"
+            "description": "`rate-limited`: 5 renewals per minute per device, or 600 requests per minute per client address, shared by refresh, onboarding and logout. The refresh token stays valid: retry later"
           }
         },
         "summary": "Refresh",
@@ -901,7 +901,7 @@
                 }
               }
             },
-            "description": "`rate-limited`: 10 requests per minute per client"
+            "description": "`rate-limited`: 10 requests per minute per client address"
           },
           "503": {
             "content": {

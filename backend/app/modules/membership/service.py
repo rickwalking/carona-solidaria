@@ -110,12 +110,18 @@ class MembershipService:
         return session
 
     async def refresh(self, refresh_token: str) -> SessionRead:
-        """Rotate. A token that was already used revokes its whole family."""
+        """Rotate. A token that was already used revokes its whole family; one refused by
+        the device limit stays valid."""
         now = self._auth.clock.now()
         token_hash = hash_token(refresh_token)
         found = await self._repository.find_refresh_token(token_hash)
         if found is None:
             raise InvalidRefreshTokenError
+        if found.revoked_at is None:
+            # Per device: the family outlives every rotation, and only a token we issued
+            # leads to one. A used token skips the limit, or a thief who keeps the device
+            # at its limit would hide the reuse.
+            self._auth.limits.device.check(str(found.family_id))
         member = await self._lock(found.user_id)
         # Read again under the lock: a concurrent request may have used it meanwhile.
         token = await self._repository.find_refresh_token(token_hash)
