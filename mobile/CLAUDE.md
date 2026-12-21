@@ -21,7 +21,7 @@ Plan of the mobile app: `_bmad-output/arch/CS-003.arch-plan.md`; screens and cop
 - Add or update packages with `npx expo install` so versions match the SDK. Stay on MSW 2.x
   (3.x fails under Expo's `fetch` in jest), ESLint 9 (10 crashes `eslint-config-expo` 58) and
   TypeScript 6.0 (`typescript-eslint` limit).
-- `overrides` in `package.json` hold patched transitive packages (`@grpc/grpc-js`, `plist`)
+- `overrides` in `package.json` hold patched transitive packages (`@grpc/grpc-js`, `parse5`, `plist`)
   that `npm audit` requires, and keep `react-dom` on the React version. Drop each one when
   its parent package ships the fix.
 - Tests live in `tests/`, never under `app/` (Expo Router would make them routes).
