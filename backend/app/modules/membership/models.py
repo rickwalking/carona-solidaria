@@ -266,7 +266,7 @@ class Member(UUIDPrimaryKey, Base):
     ) -> None:
         if by.id == self.id:
             raise SelfApprovalError
-        if by.role is Role.MEMBER or by.status is not MemberStatus.APPROVED:
+        if not by.is_coordinator:
             raise NotACoordinatorError
         if self.status is not expected or not self.is_onboarded:
             raise InvalidMemberTransitionError
@@ -275,6 +275,16 @@ class Member(UUIDPrimaryKey, Base):
             if active is None or active.version != current_versions[kind]:
                 raise ConsentRequiredError
         self.status = MemberStatus.APPROVED
+
+    @property
+    def is_coordinator(self) -> bool:
+        return self.role is not Role.MEMBER and self.status is MemberStatus.APPROVED
+
+    def may_coordinate(self, *, is_test: bool) -> bool:
+        """Coordinators act on their own cohort. Admins also manage test data, but a test
+        account never touches real data, whatever its role."""
+        own_cohort = self.is_test == is_test
+        return self.is_coordinator and (own_cohort or (is_test and self.role is Role.ADMIN))
 
     def suspend(self, reason: SuspensionReason) -> None:
         if self.status is not MemberStatus.APPROVED:

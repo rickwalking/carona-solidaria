@@ -11,7 +11,10 @@ from fastapi import FastAPI
 from fastapi.dependencies.models import Dependant
 from fastapi.routing import APIRoute, iter_route_contexts
 
+from app.core.system.idempotency import SAFE_METHODS, IdempotentRoute
+
 GATE = ("app.modules.membership.deps", "get_approved_user")
+MUTATION_GUARD = ("app.modules.membership.deps", "guard_mutation")
 
 # Reported when any static frontend is mounted, at any depth.
 FRONTEND = ("*", "<frontend>")
@@ -42,9 +45,9 @@ def _calls(dependant: Dependant) -> Iterator[object]:
         yield from _calls(child)
 
 
-def _is_gated(dependant: Dependant) -> bool:
+def _depends_on(dependant: Dependant, target: tuple[str, str]) -> bool:
     return any(
-        (getattr(call, "__module__", None), getattr(call, "__qualname__", None)) == GATE
+        (getattr(call, "__module__", None), getattr(call, "__qualname__", None)) == target
         for call in _calls(dependant)
     )
 
@@ -60,6 +63,21 @@ def ungated_routes(app: FastAPI) -> set[tuple[str, str]]:
         path = route.path or repr(route.original_route)
         if not isinstance(route.original_route, APIRoute):
             ungated.add(("*", path))
-        elif not _is_gated(route.dependant):
+        elif not _depends_on(route.dependant, GATE):
             ungated |= {(method, path) for method in route.methods or {"*"}}
     return ungated
+
+
+def unguarded_mutations(app: FastAPI) -> set[tuple[str, str]]:
+    """Member mutations without the rate limit or the `Idempotency-Key` support (plan
+    section 6). Routes that `ungated_routes` reports are its business, not repeated here."""
+    unguarded: set[tuple[str, str]] = set()
+    for route in iter_route_contexts(app.routes):
+        original = route.original_route
+        if not isinstance(original, APIRoute) or not _depends_on(route.dependant, GATE):
+            continue
+        if not isinstance(original, IdempotentRoute) or not _depends_on(
+            route.dependant, MUTATION_GUARD
+        ):
+            unguarded |= {(m, route.path or "") for m in (route.methods or {"*"}) - SAFE_METHODS}
+    return unguarded
