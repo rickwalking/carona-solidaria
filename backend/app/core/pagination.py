@@ -3,7 +3,7 @@
 import base64
 import uuid
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from http import HTTPStatus
 from typing import Annotated
 
@@ -37,12 +37,12 @@ class Cursor:
     def decode(cls, value: str) -> Cursor:
         try:
             at, _, item_id = base64.urlsafe_b64decode(value).decode().partition("|")
-            cursor = cls(datetime.fromisoformat(at), uuid.UUID(item_id))
-        except ValueError as exc:
+            instant = datetime.fromisoformat(at)
+            if instant.tzinfo is None:
+                raise InvalidCursorError
+            return cls(instant.astimezone(UTC), uuid.UUID(item_id))
+        except (ValueError, OverflowError) as exc:
             raise InvalidCursorError from exc
-        if cursor.at.tzinfo is None:
-            raise InvalidCursorError
-        return cursor
 
 
 class Page[T](BaseModel):

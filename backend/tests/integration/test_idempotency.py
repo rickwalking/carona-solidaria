@@ -45,6 +45,7 @@ AGE = "UPDATE idempotency_keys SET created_at = now() - interval '{}'"
 class Ending(StrEnum):
     SUCCESS = "success"
     REFUSED = "refused"
+    UNAVAILABLE = "unavailable"
     CRASH = "crash"
 
 
@@ -56,6 +57,11 @@ class ThingCreate(BaseModel):
 class RefusedError(AppError):
     status = HTTPStatus.CONFLICT
     code = "refused"
+
+
+class UnavailableError(AppError):
+    status = HTTPStatus.SERVICE_UNAVAILABLE
+    code = "unavailable"
 
 
 router = APIRouter(
@@ -70,6 +76,8 @@ async def create_thing(body: ThingCreate, member: ApprovedUser, events: Events) 
     created = await events.create(event_data(now, title=body.title), by=member.id)
     if body.ending is Ending.REFUSED:
         raise RefusedError
+    if body.ending is Ending.UNAVAILABLE:
+        raise UnavailableError
     if body.ending is Ending.CRASH:
         raise RuntimeError("after the commit")
     return {"id": str(created.id)}
@@ -188,10 +196,15 @@ async def test_invalid_input_frees_the_key(things: Things) -> None:
     assert await things.scalar(KEYS) == 0
 
 
-async def test_a_crash_undoes_everything(things: Things) -> None:
-    """The app retries a 5xx with the same key, so nothing may be left of the first try."""
-    crashed = await things.send("key-1", json={"ending": "crash"})
-    assert problem(crashed) == (500, "internal-error")
+@pytest.mark.parametrize(
+    ("ending", "expected"),
+    [("crash", (500, "internal-error")), ("unavailable", (503, "unavailable"))],
+)
+async def test_a_5xx_undoes_everything(
+    things: Things, ending: str, expected: tuple[int, str]
+) -> None:
+    """The app retries it with the same key, so nothing may be left of the first try."""
+    assert problem(await things.send("key-1", json={"ending": ending})) == expected
     assert (await things.scalar(EVENTS), await things.scalar(KEYS)) == (0, 0)
 
 

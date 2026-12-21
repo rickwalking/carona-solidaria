@@ -92,7 +92,7 @@ class FakeCoordinators:
     def __init__(self, calls: list[str]) -> None:
         self.calls, self.refuse = calls, False
 
-    async def require_coordinator(self, member_id: uuid.UUID) -> None:
+    async def require_coordinator(self, member_id: uuid.UUID, *, is_test: bool) -> None:
         self.calls.append("lock member")
         if self.refuse:
             raise NotACoordinatorError

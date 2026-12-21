@@ -17,7 +17,13 @@ from app.main import create_app
 from app.modules.events.models import ChurchEvent
 from app.modules.events.repository import EventsRepository
 from app.modules.events.service import EventNotFoundError, EventsService
-from app.modules.membership.models import Member, MemberStatus, NotACoordinatorError, Role
+from app.modules.membership.models import (
+    Member,
+    MemberStatus,
+    NotACoordinatorError,
+    Role,
+    SuspensionReason,
+)
 from app.modules.membership.repository import MembershipRepository
 from app.modules.membership.service import MembershipService
 from tests.helpers.clock import FakeClock
@@ -176,25 +182,57 @@ async def test_cancelling_emits_event_cancelled(api: Api) -> None:
     assert message["data"]["church_event_id"] == str(event.id)
 
 
+async def test_edited_event_is_what_members_see(api: Api) -> None:
+    now = api.clock.now()
+    event = api.event()
+    await api.add(event)
+    data = event_data(now, title="Vigília", starts_at=now + HOUR, ends_at=now + 3 * HOUR)
+    await api.events.update(event.id, data, by=api.coordinator.id)
+    api.session.expunge_all()  # Read it back from the database.
+    detail = (await api.get(f"/events/{event.id}", await api.member())).json()
+    assert detail["title"] == "Vigília"
+    assert detail["starts_at"] == data.starts_at.isoformat().replace("+00:00", "Z")
+
+
 @pytest.mark.parametrize(
-    ("role", "status", "allowed"),
+    ("role", "status", "of_test_cohort", "manages_real", "manages_test"),
     [
-        (Role.COORDINATOR, MemberStatus.APPROVED, True),
-        (Role.ADMIN, MemberStatus.APPROVED, True),
-        (Role.MEMBER, MemberStatus.APPROVED, False),
-        (Role.COORDINATOR, MemberStatus.PENDING, False),
+        (Role.COORDINATOR, MemberStatus.APPROVED, False, True, False),
+        (Role.ADMIN, MemberStatus.APPROVED, False, True, True),
+        (Role.COORDINATOR, MemberStatus.APPROVED, True, False, True),
+        (Role.ADMIN, MemberStatus.APPROVED, True, False, True),
+        (Role.MEMBER, MemberStatus.APPROVED, False, False, False),
+        (Role.COORDINATOR, MemberStatus.SUSPENDED, False, False, False),
     ],
 )
-async def test_only_approved_coordinators_manage_events(
-    api: Api, role: Role, status: MemberStatus, allowed: bool
+async def test_who_manages_events(
+    api: Api,
+    role: Role,
+    status: MemberStatus,
+    of_test_cohort: bool,
+    manages_real: bool,
+    manages_test: bool,
 ) -> None:
     caller = make_member(api.clock.now(), status, role)
+    caller.is_test = of_test_cohort
+    if status is MemberStatus.SUSPENDED:
+        caller.suspension_reason = SuspensionReason.COORDINATOR
     await api.add(caller)
-    if allowed:
-        await api.events.create(event_data(api.clock.now()), by=caller.id)
-    else:
-        with pytest.raises(NotACoordinatorError):
-            await api.events.create(event_data(api.clock.now()), by=caller.id)
+    for is_test, allowed in ((False, manages_real), (True, manages_test)):
+        event = api.event(is_test=is_test)
+        await api.add(event)
+        data = event_data(api.clock.now(), is_test=is_test)
+        for act in (
+            lambda data=data: api.events.create(data, by=caller.id),
+            lambda event=event, data=data: api.events.update(event.id, data, by=caller.id),
+            lambda event=event: api.events.cancel(event.id, by=caller.id),
+        ):
+            if allowed:
+                await act()
+            else:
+                with pytest.raises(NotACoordinatorError):
+                    await act()
+        assert event.is_active is not allowed
 
 
 async def test_database_refuses_an_event_that_ends_before_it_starts(api: Api) -> None:

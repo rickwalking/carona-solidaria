@@ -124,7 +124,7 @@ router = APIRouter(prefix="/offers", route_class=IdempotentRoute)
 - A repetition waits up to 5 s for the first request, then gets its answer (`Idempotency-Replayed`).
   Still running → 503 `request-in-progress`; same key, other request → 422
   `idempotency-key-reused`. The app keeps its key on a 5xx and drops it on a 4xx.
-- Only success is stored, for 24 h. An error frees the key; a crash also undoes the change.
+- Only success is stored, for 24 h. An error frees the key; a 5xx also undoes the change.
 - The key's foreign key holds `FOR KEY SHARE` on the member. Lock members with `FOR NO KEY UPDATE`
   (as `lock_member` does), never `FOR UPDATE`, or two members blocking each other can deadlock.
 - `/auth` and `/me` do not use it: their answers hold tokens or profile data, which must not be

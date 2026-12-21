@@ -111,10 +111,20 @@ async def reserve_key(request: Request, session: AsyncSession, member_id: uuid.U
     request.state.reservations.append(_Reservation(repository, member_id, key))
 
 
+def _is_outcome_unknown(error: AppError | HTTPException | RequestValidationError) -> bool:
+    """The app repeats a 5xx with the same key, so it must leave nothing behind."""
+    if isinstance(error, AppError):
+        return error.status >= HTTPStatus.INTERNAL_SERVER_ERROR
+    if isinstance(error, HTTPException):
+        return error.status_code >= HTTPStatus.INTERNAL_SERVER_ERROR
+    return False
+
+
 class IdempotentRoute(APIRoute):
     """Answers a repeated `Idempotency-Key` with the first answer.
 
-    Only success is stored. An error frees the key, so a retry runs again.
+    Only success is stored. An error frees the key, so a retry runs again; a 5xx also undoes
+    what the service committed.
     """
 
     def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
@@ -131,7 +141,9 @@ class IdempotentRoute(APIRoute):
                 response = await handle(request)
             except _AlreadyAnsweredError as answered:
                 return answered.response()
-            except AppError, HTTPException, RequestValidationError:
+            except (AppError, HTTPException, RequestValidationError) as error:
+                if _is_outcome_unknown(error):
+                    raise
                 # The service decided: what it committed before raising stays.
                 for reservation in reservations:
                     await reservation.release()

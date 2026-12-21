@@ -57,7 +57,7 @@ class Repository(Protocol):
 class Coordinators(Protocol):
     """The part of `MembershipService` that this context needs, on the same session."""
 
-    async def require_coordinator(self, member_id: uuid.UUID) -> None: ...
+    async def require_coordinator(self, member_id: uuid.UUID, *, is_test: bool) -> None: ...
 
 
 class EventsService:
@@ -103,7 +103,7 @@ class EventsService:
     # --- coordinator actions (the admin console, CS-006, calls them) --------------------
 
     async def create(self, data: EventCreate, by: uuid.UUID) -> EventRead:
-        await self._coordinators.require_coordinator(by)
+        await self._coordinators.require_coordinator(by, is_test=data.is_test)
         event = ChurchEvent(id=new_id(), is_active=True, is_test=data.is_test, created_by=by)
         event.schedule(data.starts_at, data.ends_at, self._clock.now())
         self._describe(event, data)
@@ -132,9 +132,10 @@ class EventsService:
 
     async def _lock(self, event_id: uuid.UUID, by: uuid.UUID) -> ChurchEvent:
         event = await self._repository.lock(event_id)
-        await self._coordinators.require_coordinator(by)  # Locks the member, so after the event.
         if event is None:
             raise EventNotFoundError
+        # Locks the member, so it comes after the event.
+        await self._coordinators.require_coordinator(by, is_test=event.is_test)
         return event
 
     @staticmethod
