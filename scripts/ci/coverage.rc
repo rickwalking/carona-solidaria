@@ -6,5 +6,8 @@ source = app
 branch = true
 
 [report]
+# Count modules in directories without __init__.py too (check_tool_config.py also
+# rejects such directories under app/).
+include_namespace_packages = true
 show_missing = true
 skip_covered = false

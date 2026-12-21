@@ -24,8 +24,9 @@ rules and never relax them.
 (`.github/workflows/{backend,mobile,contract,secrets}.yml`) calls the same script. A gate
 that reports NOT ACTIVE has no subject yet (staged activation, for example mobile gates
 before `mobile/package.json` exists); it turns on by itself when the subject lands. The
-story that activates a gate adds its key to `scripts/ci/active-gates` in the same PR; from
-then on the gate failing to find its subject is an error, not NOT ACTIVE. Thresholds, test
+story that activates a gate must add its key to `scripts/ci/active-gates` in the same PR
+(an active gate missing from the list fails); from then on the gate failing to find its
+subject is an error, not NOT ACTIVE. Thresholds, test
 paths and coverage settings live in `scripts/ci/` (not in package config) and only rise.
 
 ## The 13 rules

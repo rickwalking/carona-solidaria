@@ -64,9 +64,14 @@ dimensions:
 integrity_patterns:
 - nosonar
 - istanbul ignore|c8 ignore|coverage:ignore
-- 'pragma: no cover'
-- 'type: ?ignore'
-- noqa
+- (?i)pragma[:\s]*no\s*cover
+- '(?i)type:\s*ignore'
+- '(?i)mypy:\s*(ignore|disable|allow)'
+- (?i)nosec
+- pytest_runtest_|pytest_ignore_collect|pytest_pycollect|pytest_plugins
+- \.outcome\s*=
+- extend-per-file-ignores|^\s*extend\s*=
+- (?i)noqa
 - eslint-disable
 - '@ts-ignore|@ts-nocheck|@ts-expect-error'
 - pytest\.mark\.skip|pytest\.skip\(|pytest\.mark\.xfail
@@ -76,7 +81,8 @@ integrity_patterns:
 - --no-cov
 - omit\s*=
 - exclude_(also|lines)
-- ignore_errors
+- (?i)ignore[-_]errors
+- (?i)disable[-_]error[-_]code
 - per-file-ignores
 - coveragePathIgnorePatterns|collectCoverageFrom
 - --deselect|--ignore=

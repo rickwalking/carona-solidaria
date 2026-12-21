@@ -1,23 +1,33 @@
-"""Policy check for backend tool configuration (run by scripts/ci/gates.sh).
+"""Policy check for the backend tool configuration and sources (run by scripts/ci/gates.sh).
 
-The gates read ruff, mypy, pytest and import-linter settings from backend/pyproject.toml.
-This check makes sure that file can only make them stricter, never narrow what they
-look at. It fails on:
+The gates read ruff, mypy, pytest and import-linter settings from backend/pyproject.toml,
+and pytest loads conftest.py files from the tests. This check makes sure the policed
+package can only make the tools stricter, never narrow what they look at or rewrite
+their results. Settings are checked against allowlists, so an unknown key fails until a
+reviewed edit of this file accepts it. It fails on:
 
 - config files that override pyproject.toml (ruff.toml, mypy.ini, setup.cfg, ...);
-- ruff excludes or ignored rules, a select list missing a required rule family, or
-  per-file ignores beyond the allowed set;
-- mypy without strict, with excludes, ignored errors or disabled error codes, or with
-  overrides that do more than ignore missing imports of third-party packages;
-- pytest collection-narrowing settings (the gates override them; keeping them out makes
-  plain local runs collect the same tests) and any [tool.coverage] section (coverage
-  settings live in scripts/ci/coverage.rc).
+- ruff keys outside the allowlist (excludes, ignores, `extend`, extra per-file ignores),
+  or a select list missing a required rule family;
+- mypy without strict, keys outside the allowlist, relaxed checks, `files` that do not
+  include app and tests, or overrides that do more than ignore missing third-party imports;
+- pytest collection settings, pytest plugin entry points, and a [tool.coverage] section;
+- import-linter: a required contract missing, or ignore/indirect-import escape hatches;
+- conftest.py or test code that implements pytest hooks able to hide or rewrite test
+  results, or loads plugins through `pytest_plugins`;
+- inline suppressions (`type: ignore`, `noqa`, `pragma: no cover`, `# mypy:` file
+  comments) without a linked reason on the same line (CLAUDE.md rule 7);
+- a directory under app/ holding Python files without an __init__.py (coverage would
+  not see untested modules in it);
+- a Python file under tests/ that pytest would not collect and that is not a conftest,
+  __init__ or a helper module (e.g. `foo_test.py`, which would silently never run).
 
 Usage: python check_tool_config.py <backend dir>
 """
 
 from __future__ import annotations
 
+import re
 import sys
 import tomllib
 from pathlib import Path
@@ -36,34 +46,87 @@ OVERRIDING_FILES = (
     ".importlinter",
 )
 
+# --- ruff -------------------------------------------------------------------------------
 RUFF_REQUIRED_SELECT = frozenset(
     {"E", "W", "F", "I", "B", "UP", "N", "S", "SIM", "RUF", "ASYNC", "PT", "C4", "DTZ", "T20"}
 )
-RUFF_FORBIDDEN_KEYS = ("exclude", "extend-exclude", "include", "extend-include")
-RUFF_LINT_FORBIDDEN_KEYS = ("ignore", "extend-ignore", "exclude")
+RUFF_ALLOWED_KEYS = frozenset(
+    {"target-version", "line-length", "indent-width", "src", "lint", "format", "preview"}
+)
+RUFF_LINT_ALLOWED_KEYS = frozenset(
+    {"select", "extend-select", "per-file-ignores", "preview", "task-tags"}
+)
+RUFF_FORMAT_ALLOWED_KEYS = frozenset(
+    {
+        "quote-style",
+        "indent-style",
+        "line-ending",
+        "skip-magic-trailing-comma",
+        "docstring-code-format",
+        "docstring-code-line-length",
+        "preview",
+    }
+)
+# Plugin settings tables under [tool.ruff.lint] (flake8-tidy-imports, isort, ...) are
+# allowed, but none of their keys may ignore, exclude or allow anything.
+RUFF_PLUGIN_FORBIDDEN_KEY = re.compile(r"ignore|exclude|allow|extend")
+# (per-file-ignores itself is policed against RUFF_ALLOWED_PER_FILE_IGNORES below.)
 # Ratchet: entries may be removed, never added or widened.
 RUFF_ALLOWED_PER_FILE_IGNORES = {"tests/**": frozenset({"S101"})}
 
-MYPY_FORBIDDEN_KEYS = (
-    "exclude",
-    "ignore_errors",
-    "disable_error_code",
-    "follow_imports",
-    "ignore_missing_imports",
-    "allow_untyped_defs",
-    "allow_untyped_calls",
-    "allow_incomplete_defs",
-    "allow_untyped_decorators",
-    "allow_any_generics",
-    "implicit_reexport",
-    "implicit_optional",
+# --- mypy -------------------------------------------------------------------------------
+MYPY_ALLOWED_KEYS = frozenset(
+    {
+        "python_version",
+        "strict",
+        "files",
+        "plugins",
+        "overrides",
+        "mypy_path",
+        "explicit_package_bases",
+        "enable_error_code",
+        "extra_checks",
+        "pretty",
+        "show_error_codes",
+        "show_column_numbers",
+        "show_error_context",
+        "cache_dir",
+    }
 )
-MYPY_REQUIRED_FILES = ["app", "tests"]
+# Any of these may be set, but only to true (they only make mypy stricter).
+MYPY_STRICTNESS_PREFIXES = ("warn_", "disallow_", "strict_", "check_", "no_implicit_")
+MYPY_REQUIRED_FILES = frozenset({"app", "tests"})
 MYPY_OVERRIDE_ALLOWED_KEYS = frozenset({"module", "ignore_missing_imports"})
 FIRST_PARTY = ("app", "tests")
 
-# The gates override these with -o; kept out so plain local runs collect the same tests.
+# --- pytest / coverage / import-linter --------------------------------------------------
 PYTEST_FORBIDDEN_KEYS = ("python_files", "python_classes", "python_functions", "norecursedirs")
+# Ratchet: contracts may be added here (CS-002 adds the bounded-context contracts), never
+# removed.
+IMPORTLINTER_REQUIRED_CONTRACTS = frozenset({"app does not import test tooling"})
+IMPORTLINTER_ALLOWED_TOP_KEYS = frozenset(
+    {"root_packages", "include_external_packages", "contracts"}
+)
+IMPORTLINTER_FORBIDDEN_CONTRACT_KEYS = frozenset(
+    {"ignore_imports", "allow_indirect_imports", "unmatched_ignore_imports_alerting"}
+)
+
+# --- sources ----------------------------------------------------------------------------
+# Hooks that can deselect, skip or rewrite test results.
+RESULT_HOOK = re.compile(
+    r"def\s+pytest_(runtest_\w+|pycollect_\w+|ignore_collect|collection\w*|collect_file"
+    r"|make_collect_report|itemcollected|deselected|report_\w+|terminal_summary"
+    r"|sessionfinish|exception_interact)\b"
+)
+RESULT_REWRITE = re.compile(r"\.(outcome|longrepr|passed|failed|skipped)\s*=(?!=)")
+PLUGIN_LOAD = re.compile(r"^\s*pytest_plugins\s*=", re.MULTILINE)
+SUPPRESSION = re.compile(
+    r"#\s*(type:\s*ignore|noqa|pragma[:\s]*no\s*cover|mypy:\s*\S|nosec|ruff:\s*noqa)",
+    re.IGNORECASE,
+)
+LINKED_REASON = re.compile(r"\b(CS-\d+|ADR[- ]?\d{4})\b|https?://|#\d+\b")
+TEST_SUPPORT_DIRS = frozenset({"helpers", "fixtures", "factories", "support"})
+SKIP_DIRS = frozenset({".venv", "node_modules", ".mypy_cache", ".ruff_cache", ".pytest_cache"})
 
 
 def table(data: dict[str, Any], *path: str) -> dict[str, Any]:
@@ -73,43 +136,55 @@ def table(data: dict[str, Any], *path: str) -> dict[str, Any]:
     return node if isinstance(node, dict) else {}
 
 
+def unknown(keys: set[str], allowed: frozenset[str], where: str) -> list[str]:
+    return [f"{where} key `{k}` is not allowed" for k in sorted(keys - allowed)]
+
+
 def check_ruff(tool: dict[str, Any]) -> list[str]:
-    errors: list[str] = []
     ruff = table(tool, "ruff")
     lint = table(ruff, "lint")
-    errors += [f"[tool.ruff] must not set `{k}`" for k in RUFF_FORBIDDEN_KEYS if k in ruff]
-    errors += [
-        f"[tool.ruff.lint] must not set `{k}`" for k in RUFF_LINT_FORBIDDEN_KEYS if k in lint
-    ]
+    errors = unknown(set(ruff), RUFF_ALLOWED_KEYS, "[tool.ruff]")
+    errors += unknown(set(table(ruff, "format")), RUFF_FORMAT_ALLOWED_KEYS, "[tool.ruff.format]")
+    for key, value in lint.items():
+        if key == "per-file-ignores":
+            continue
+        if isinstance(value, dict) and RUFF_PLUGIN_FORBIDDEN_KEY.search(key):
+            errors.append(f"[tool.ruff.lint] key `{key}` is not allowed")
+        elif isinstance(value, dict):
+            errors += [
+                f"[tool.ruff.lint.{key}] key `{sub}` is not allowed"
+                for sub in value
+                if RUFF_PLUGIN_FORBIDDEN_KEY.search(sub)
+            ]
+        elif key not in RUFF_LINT_ALLOWED_KEYS:
+            errors.append(f"[tool.ruff.lint] key `{key}` is not allowed")
     missing = RUFF_REQUIRED_SELECT - set(lint.get("select", []))
     if missing:
         errors.append(f"[tool.ruff.lint] select is missing {sorted(missing)}")
     for pattern, codes in table(lint, "per-file-ignores").items():
-        allowed = RUFF_ALLOWED_PER_FILE_IGNORES.get(pattern, frozenset())
-        extra = set(codes) - allowed
+        extra = set(codes) - RUFF_ALLOWED_PER_FILE_IGNORES.get(pattern, frozenset())
         if extra:
             errors.append(f"[tool.ruff.lint.per-file-ignores] {pattern!r} adds {sorted(extra)}")
     return errors
 
 
 def check_mypy(tool: dict[str, Any]) -> list[str]:
-    errors: list[str] = []
     mypy = table(tool, "mypy")
+    errors: list[str] = []
     if mypy.get("strict") is not True:
         errors.append("[tool.mypy] must set `strict = true`")
-    if mypy.get("files") != MYPY_REQUIRED_FILES:
-        errors.append(f"[tool.mypy] files must be {MYPY_REQUIRED_FILES}")
-    errors += [f"[tool.mypy] must not set `{k}`" for k in MYPY_FORBIDDEN_KEYS if k in mypy]
-    errors += [
-        f"[tool.mypy] must not relax `{k}`"
-        for k, v in mypy.items()
-        if k.startswith(("warn_", "strict_", "disallow_", "check_")) and v is False
-    ]
+    if not set(mypy.get("files", [])) >= MYPY_REQUIRED_FILES:
+        errors.append(f"[tool.mypy] files must include {sorted(MYPY_REQUIRED_FILES)}")
+    for key, value in mypy.items():
+        if key.startswith(MYPY_STRICTNESS_PREFIXES):
+            if value is not True:
+                errors.append(f"[tool.mypy] `{key}` may only be set to true")
+        elif key not in MYPY_ALLOWED_KEYS:
+            errors.append(f"[tool.mypy] key `{key}` is not allowed")
     for override in mypy.get("overrides", []):
-        extra = set(override) - MYPY_OVERRIDE_ALLOWED_KEYS
         modules = override.get("module", [])
         modules = [modules] if isinstance(modules, str) else modules
-        if extra:
+        if set(override) - MYPY_OVERRIDE_ALLOWED_KEYS:
             errors.append(f"[[tool.mypy.overrides]] {modules} may only set ignore_missing_imports")
         first_party = [m for m in modules if m.split(".")[0] in FIRST_PARTY]
         if first_party:
@@ -117,7 +192,7 @@ def check_mypy(tool: dict[str, Any]) -> list[str]:
     return errors
 
 
-def check_pytest_and_coverage(tool: dict[str, Any]) -> list[str]:
+def check_pytest_coverage_plugins(project: dict[str, Any], tool: dict[str, Any]) -> list[str]:
     ini = table(tool, "pytest", "ini_options")
     errors = [
         f"[tool.pytest.ini_options] must not set `{k}` (the gates own it)"
@@ -125,9 +200,61 @@ def check_pytest_and_coverage(tool: dict[str, Any]) -> list[str]:
         if k in ini
     ]
     if "coverage" in tool:
-        errors.append(
-            "[tool.coverage] is not allowed; coverage settings live in scripts/ci/coverage.rc"
-        )
+        errors.append("[tool.coverage] is not allowed; settings live in scripts/ci/coverage.rc")
+    if "pytest11" in table(project, "entry-points"):
+        errors.append("[project.entry-points.pytest11] (a pytest plugin) is not allowed")
+    return errors
+
+
+def check_importlinter(tool: dict[str, Any]) -> list[str]:
+    linter = table(tool, "importlinter")
+    errors = unknown(set(linter), IMPORTLINTER_ALLOWED_TOP_KEYS, "[tool.importlinter]")
+    contracts = linter.get("contracts", [])
+    missing = IMPORTLINTER_REQUIRED_CONTRACTS - {c.get("name") for c in contracts}
+    if missing:
+        errors.append(f"[tool.importlinter] required contracts missing: {sorted(missing)}")
+    for contract in contracts:
+        bad = sorted(IMPORTLINTER_FORBIDDEN_CONTRACT_KEYS & set(contract))
+        if bad:
+            errors.append(f"import-linter contract {contract.get('name')!r} sets {bad}")
+    return errors
+
+
+def python_files(backend: Path) -> list[Path]:
+    return sorted(
+        p for p in backend.rglob("*.py") if not SKIP_DIRS & set(p.relative_to(backend).parts)
+    )
+
+
+def check_sources(backend: Path) -> list[str]:
+    errors: list[str] = []
+    files = python_files(backend)
+    for path in files:
+        rel = path.relative_to(backend)
+        text = path.read_text(encoding="utf-8")
+        if rel.parts[0] == "tests" or rel.name == "conftest.py":
+            if RESULT_HOOK.search(text):
+                errors.append(f"{rel}: implements a pytest hook that can hide or rewrite results")
+            if RESULT_REWRITE.search(text):
+                errors.append(f"{rel}: assigns to a test report outcome")
+            if PLUGIN_LOAD.search(text):
+                errors.append(f"{rel}: loads pytest plugins through `pytest_plugins`")
+        for number, line in enumerate(text.splitlines(), start=1):
+            if SUPPRESSION.search(line) and not LINKED_REASON.search(line):
+                errors.append(f"{rel}:{number}: suppression without a linked reason (rule 7)")
+    for path in files:
+        rel = path.relative_to(backend)
+        if rel.parts[0] != "tests" or TEST_SUPPORT_DIRS & set(rel.parts[1:-1]):
+            continue
+        if not (rel.name.startswith("test_") or rel.name in {"conftest.py", "__init__.py"}):
+            errors.append(
+                f"{rel}: not collected by pytest; name it test_*.py or move it under a "
+                f"{'/'.join(sorted(TEST_SUPPORT_DIRS))} directory"
+            )
+    app = backend / "app"
+    for directory in sorted({p.parent for p in files if app in p.parents or p.parent == app}):
+        if not (directory / "__init__.py").exists():
+            errors.append(f"{directory.relative_to(backend)}/ has Python files but no __init__.py")
     return errors
 
 
@@ -135,14 +262,17 @@ def main(argv: list[str]) -> int:
     if len(argv) != 2:
         sys.stderr.write(__doc__ or "")
         return 2
-    backend = Path(argv[1])
+    backend = Path(argv[1]).resolve()
     errors = [
         f"{name} overrides pyproject.toml tool settings; not allowed"
         for name in OVERRIDING_FILES
         if (backend / name).exists()
     ]
-    tool = table(tomllib.loads((backend / "pyproject.toml").read_text()), "tool")
-    errors += check_ruff(tool) + check_mypy(tool) + check_pytest_and_coverage(tool)
+    pyproject = tomllib.loads((backend / "pyproject.toml").read_text(encoding="utf-8"))
+    tool = table(pyproject, "tool")
+    errors += check_ruff(tool) + check_mypy(tool) + check_importlinter(tool)
+    errors += check_pytest_coverage_plugins(table(pyproject, "project"), tool)
+    errors += check_sources(backend)
     for error in errors:
         sys.stderr.write(f"check_tool_config: {error}\n")
     if not errors:

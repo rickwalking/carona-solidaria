@@ -68,8 +68,17 @@ Adds to the root `CLAUDE.md` (the 13 rules apply here unchanged). Plan: sections
 - The gates run every test under `tests/` with their own pytest collection flags and
   coverage settings (`scripts/ci/coverage.rc`, statement + branch). Every committed
   `test_*.py` must be collected, or the gate fails.
-- `scripts/ci/check_tool_config.py` enforces that `pyproject.toml` only tightens the tools:
-  no ruff excludes or ignored rules, mypy stays `strict` over `app` and `tests` (overrides
-  may only ignore missing imports of third-party packages), no pytest collection settings,
-  no `[tool.coverage]`, and no `ruff.toml`/`mypy.ini`/`setup.cfg`-style override files.
+- `scripts/ci/check_tool_config.py` enforces that `pyproject.toml` only tightens the tools.
+  Settings are allowlisted: no ruff excludes, ignores or `extend`; mypy stays `strict` with
+  `files` including `app` and `tests` (overrides may only ignore missing imports of
+  third-party packages); no pytest collection settings or plugin entry points; no
+  `[tool.coverage]`; import-linter contracts may only be added; no override files
+  (`ruff.toml`, `mypy.ini`, `setup.cfg`, ...).
+- It also scans the sources: conftest/test code must not implement pytest hooks that can
+  deselect or rewrite results, nor load plugins via `pytest_plugins`; every inline
+  suppression (`type: ignore`, `noqa`, `pragma: no cover`, `# mypy:`) needs a linked
+  reason on the same line (`CS-###`, `ADR-####`, an issue `#123` or a URL); every directory
+  under `app/` needs an `__init__.py`; Python files under `tests/` are `test_*.py`,
+  `conftest.py`, `__init__.py`, or live under `helpers/`, `fixtures/`, `factories/` or
+  `support/`.
 - No `pytest.skip`/`xfail` without a linked reason; `xfail_strict` is on.

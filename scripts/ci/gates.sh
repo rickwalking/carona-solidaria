@@ -18,9 +18,11 @@
 # around a gate:
 #   1. Subjects are detected broadly (by content, not one filename), and a half-present
 #      subject fails (e.g. mobile files without package.json, a FastAPI app outside
-#      app/main.py, Alembic config without the migration round-trip test).
-#   2. scripts/ci/active-gates lists every gate already activated; a listed gate that
-#      reports NOT ACTIVE fails.
+#      app/main.py, Alembic config without the migration round-trip test, a mobile app
+#      without an orval config).
+#   2. scripts/ci/active-gates lists every gate already activated: a listed gate that
+#      reports NOT ACTIVE fails, and a gate that runs without being listed fails too (so
+#      the activating story must record it).
 #   3. Thresholds, test paths and coverage settings live here and in
 #      scripts/ci/coverage.rc, not in the packages they police. They may only rise.
 set -euo pipefail
@@ -80,6 +82,12 @@ is_activated() {
   grep -qxF -- "$1" <(sed -e 's/#.*//' -e 's/[[:space:]]*$//' "${ACTIVE_GATES}")
 }
 
+require_listed() {
+  # require_listed <key> <name>: an active gate must be recorded in scripts/ci/active-gates.
+  is_activated "$1" ||
+    fail "$2 is active: add \`$1\` to scripts/ci/active-gates in this change (see the file header)"
+}
+
 inactive() {
   # inactive <key> <name> <reason>: record a gate that has no subject yet, unless the
   # gate was already activated (listed in scripts/ci/active-gates), which fails.
@@ -93,8 +101,15 @@ inactive() {
 }
 
 tracked_files() {
-  # Files git would commit under a path (tracked or untracked, not ignored).
-  git -C "${REPO_ROOT}" ls-files --cached --others --exclude-standard -- "$@"
+  # Files git would commit under a path (tracked or untracked, not ignored) that exist in
+  # the working tree. A git failure aborts the gate (no silent empty list).
+  local listed f
+  listed="$(git -C "${REPO_ROOT}" ls-files --cached --others --exclude-standard -- "$@")" ||
+    fail "git ls-files failed"
+  while IFS= read -r f; do
+    [[ -n "${f}" && -e "${REPO_ROOT}/${f}" ]] && echo "${f}"
+  done <<<"${listed}"
+  return 0
 }
 
 # ---------------------------------------------------------------- backend
@@ -109,7 +124,9 @@ backend_static() {
   step "backend: tool config policy" uv run --locked python "${REPO_ROOT}/scripts/ci/check_tool_config.py" .
   step "backend: ruff check" uv run --locked ruff check .
   step "backend: ruff format --check" uv run --locked ruff format --check .
-  step "backend: mypy --strict" uv run --locked mypy --strict app tests
+  # Targets come from [tool.mypy] files, which check_tool_config.py requires to include
+  # app and tests (it may grow, e.g. to alembic/).
+  step "backend: mypy --strict" uv run --locked mypy --strict
   step "backend: import-linter" uv run --locked lint-imports
 }
 
@@ -163,11 +180,25 @@ backend_full() {
   backend_static
 
   if migrations_configured; then
+    require_listed migrations "backend: migration round trip"
     [[ -f "${BACKEND}/${MIGRATION_TEST}" ]] ||
       fail "Alembic is configured but backend/${MIGRATION_TEST} (the migration round trip) is missing"
   else
     inactive migrations "backend: migration round trip" "no Alembic config in backend/ yet; CS-002 adds it"
   fi
+
+  # Placement rules for the 100% coverage targets (checked before running tests).
+  local approval
+  find_backend_python 'def[[:space:]]+get_approved_user\b'
+  approval="$(grep -vxF backend/app/modules/membership/deps.py <<<"${MATCHES}" || true)"
+  [[ -z "${approval}" ]] ||
+    fail "get_approved_user must live in backend/app/modules/membership/deps.py (found in ${approval//$'\n'/ })"
+
+  local privacy
+  privacy="$(tracked_files backend/app | grep -E '(^|/)privacy(\.py$|/)' |
+    grep -vxF backend/app/modules/caronas/privacy.py || true)"
+  [[ -z "${privacy}" ]] ||
+    fail "location privacy code must live in backend/app/modules/caronas/privacy.py (found ${privacy//$'\n'/ })"
 
   # Every test under backend/tests (unit + integration) in one run, with coverage.
   step "backend: every test file is collected" assert_all_tests_collected tests
@@ -175,12 +206,6 @@ backend_full() {
     -m pytest "${PYTEST_FLAGS[@]}" tests
   step "backend: coverage >= ${BACKEND_COVERAGE_MIN}%" uv run --locked coverage report \
     --rcfile="${COVERAGE_RC}" --fail-under="${BACKEND_COVERAGE_MIN}"
-
-  local approval
-  find_backend_python 'def[[:space:]]+get_approved_user\b'
-  approval="$(grep -vxF backend/app/modules/membership/deps.py <<<"${MATCHES}" || true)"
-  [[ -z "${approval}" ]] ||
-    fail "get_approved_user must live in backend/app/modules/membership/deps.py (found in ${approval//$'\n'/ })"
 
   local entry key rest context file
   for entry in "${BACKEND_FULL_COVERAGE[@]}"; do
@@ -194,6 +219,7 @@ backend_full() {
     fi
     [[ -f "${BACKEND}/${file}" ]] ||
       fail "backend/${context} exists but backend/${file} (100% coverage target) does not"
+    require_listed "${key}" "backend: coverage 100% on ${file}"
     step "backend: coverage 100% on ${file}" uv run --locked coverage report \
       --rcfile="${COVERAGE_RC}" --include="${file}" --fail-under=100
   done
@@ -236,11 +262,16 @@ mobile_static() {
   step "mobile: prettier --check" npx --no-install prettier --check .
 }
 
+mobile_activate() {
+  require_listed mobile "mobile gates"
+}
+
 mobile_fast() {
   if ! mobile_present; then
     inactive mobile "mobile: tsc, eslint, prettier, jest" "no mobile/package.json yet; CS-003 activates them"
     return 0
   fi
+  mobile_activate
   mobile_install
   mobile_static
   step "mobile: jest" npx --no-install jest --ci
@@ -252,6 +283,7 @@ mobile_full() {
       "no mobile/package.json yet; CS-003 activates them"
     return 0
   fi
+  mobile_activate
   mobile_install
   mobile_static
   # Coverage scope is set here: every app/ and src/ source file counts, generated client
@@ -279,6 +311,19 @@ contract_full() {
       fail "contract/openapi.json exists but backend/app/main.py (its generator) does not"
     inactive contract "contract: OpenAPI + client drift" "no backend app yet; CS-002 activates it"
     return 0
+  fi
+  require_listed contract "contract: OpenAPI + client drift"
+  find_backend_python 'FastAPI\('
+  apps="$(grep -vxF backend/app/main.py <<<"${MATCHES}" | grep '^backend/app/' || true)"
+  [[ -z "${apps}" ]] || fail "FastAPI apps must be built only in backend/app/main.py (found ${apps//$'\n'/ })"
+  # Once the mobile app exists, its generated client is part of the contract.
+  local orval
+  orval="$(compgen -G "${MOBILE}/orval.config.*" || true)"
+  if [[ -f "${MOBILE}/package.json" && -z "${orval}" ]]; then
+    fail "mobile/package.json exists but no mobile/orval.config.* generates the API client"
+  fi
+  if [[ -d "${MOBILE}/src/api/generated" && -z "${orval}" ]]; then
+    fail "mobile/src/api/generated exists without a mobile/orval.config.*"
   fi
   step "contract: regenerate (make contract)" "${REPO_ROOT}/scripts/contract.sh"
   local -a paths=(contract)
@@ -318,6 +363,8 @@ MODE="${1:-}"
 AREA="${2:-all}"
 
 [[ -f "${ACTIVE_GATES}" ]] || fail "scripts/ci/active-gates is missing"
+git -C "${REPO_ROOT}" rev-parse --is-inside-work-tree >/dev/null 2>&1 ||
+  fail "must run inside a git work tree (subject detection reads the git index)"
 
 case "${MODE}:${AREA}" in
   fast:all) backend_fast; mobile_fast ;;

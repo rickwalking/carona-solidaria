@@ -50,12 +50,15 @@ Chosen options: real database image, structural tests, a coverage ratchet, E2E p
 - **Mobile:** jest-expo + React Native Testing Library for hooks, components and session
   logic; the mutator refresh flow with MSW; `tsc --noEmit` on the generated client.
 - **Security:** gitleaks, pip-audit, bandit rules via ruff `S`, npm audit (high and above).
-- **Coverage** (statement + branch, the stricter reading of the plan's "lines"): backend 85%; 100% on the Caronas privacy code (grid and reveal, in
-  `app/modules/caronas/privacy.py`) and on the Membership approval gate (`get_approved_user`,
-  in `app/modules/membership/deps.py`); mobile 70%. Ratchet up-or-hold only. `gates.sh` holds
-  the thresholds and fails if a context directory exists without its 100% target file.
-  Coverage settings come from `scripts/ci/coverage.rc` and pytest runs with `-o addopts=`, so
-  package config cannot shrink the measured set or deselect tests.
+- **Coverage:** backend 85% (statement + branch, the stricter reading of the plan's
+  "lines"); 100% on the Caronas privacy code (grid and reveal, in
+  `app/modules/caronas/privacy.py`) and on the Membership approval gate
+  (`get_approved_user`, in `app/modules/membership/deps.py`); mobile 70% lines (jest).
+  Ratchet up-or-hold only. `gates.sh` holds the thresholds and fails if a context
+  directory exists without its 100% target file. Coverage settings come from
+  `scripts/ci/coverage.rc`; pytest runs with gate-owned collection flags, every committed
+  test file must be collected, and `scripts/ci/check_tool_config.py` rejects package
+  config or conftest hooks that would shrink the measured set or rewrite results.
 - **Migration round trip in CI:** it runs as `tests/integration/test_migrations.py` against
   our DB image through testcontainers, the same way locally and in CI (GitHub runners have
   Docker). This replaces the separate CI service container the plan mentions in §7: one path
@@ -90,8 +93,9 @@ Chosen options: real database image, structural tests, a coverage ratchet, E2E p
 - `gates.sh full` runs integration tests on the DB image, the migration round trip and the
   coverage thresholds (epic AC-2); `fast` runs unit tests.
 - The structural route test fails CI on an ungated route (epic AC-3).
-- QA reproduces the gates before a story is accepted; the ratchet values live in
-  `_bmad/harness.yaml`.
+- QA reproduces the gates before a story is accepted. The threshold values live in
+  `scripts/ci/gates.sh` and the coverage settings in `scripts/ci/coverage.rc`;
+  `_bmad/harness.yaml` declares the ratchet policy (up-or-hold) and the integrity patterns.
 
 ## Links
 
