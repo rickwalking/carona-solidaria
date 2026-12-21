@@ -1,15 +1,18 @@
 """Settings read from the environment. Every variable is documented in `.env.example`."""
 
 from enum import StrEnum
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
 from pydantic import (
     AnyUrl,
     BaseModel,
+    Field,
     HttpUrl,
     PostgresDsn,
+    SecretStr,
     StringConstraints,
     UrlConstraints,
+    model_validator,
 )
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -19,6 +22,21 @@ HexColor = Annotated[str, StringConstraints(pattern=r"^#[0-9A-Fa-f]{6}$")]
 AsyncpgDsn = Annotated[PostgresDsn, UrlConstraints(allowed_schemes=["postgresql+asyncpg"])]
 # A link the app can open as is: a mailbox, a phone or a page (for example wa.me).
 ContactUrl = Annotated[AnyUrl, UrlConstraints(allowed_schemes=["mailto", "tel", "https"])]
+# HS256 needs a key at least as long as its hash.
+SigningKey = Annotated[SecretStr, Field(min_length=32)]
+ConsentVersion = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=32)
+]
+
+
+class ConsentVersions(BaseModel):
+    """Current version of each consent text. Members accept these exact versions."""
+
+    terms: ConsentVersion = "1"
+    privacy: ConsentVersion = "1"
+    location: ConsentVersion = "1"
+    church_membership: ConsentVersion = "1"
+    analytics: ConsentVersion = "1"
 
 
 class DevotionalPlacement(StrEnum):
@@ -63,6 +81,41 @@ class Settings(_EnvSettings):
     # Unset until the app is published in each store.
     store_url_ios: HttpUrl | None = None
     store_url_android: HttpUrl | None = None
+
+    # Access-token keys by `kid`. The first one signs, all of them verify (rotation).
+    jwt_signing_keys: dict[NonBlank, SigningKey] = Field(default_factory=dict)
+    consent_versions: ConsentVersions = ConsentVersions()
+
+    # Google sign-in. Android has one client id per signing certificate.
+    google_web_client_id: NonBlank | None = None
+    google_ios_client_id: NonBlank | None = None
+    google_android_client_ids: tuple[NonBlank, ...] = ()
+
+    # Sign in with Apple: all of them or none.
+    apple_bundle_id: NonBlank | None = None
+    apple_team_id: NonBlank | None = None
+    apple_key_id: NonBlank | None = None
+    apple_private_key: SecretStr | None = None
+    # Fernet keys for the stored Apple refresh tokens. The first one encrypts.
+    apple_token_encryption_keys: tuple[SecretStr, ...] = ()
+
+    @model_validator(mode="after")
+    def _check_auth(self) -> Self:
+        if self.environment == "production" and not self.jwt_signing_keys:
+            raise ValueError("jwt_signing_keys is required in production")
+        google_apps = self.google_ios_client_id or self.google_android_client_ids
+        if bool(google_apps) != bool(self.google_web_client_id):
+            raise ValueError("google_web_client_id goes with the iOS and Android client ids")
+        apple = (
+            self.apple_bundle_id,
+            self.apple_team_id,
+            self.apple_key_id,
+            self.apple_private_key,
+            self.apple_token_encryption_keys,
+        )
+        if any(apple) and not all(apple):
+            raise ValueError("the apple_* settings must be set together")
+        return self
 
 
 class MigrationSettings(_EnvSettings):

@@ -18,7 +18,7 @@ DDL = [
     "CREATE TYPE public.planted AS ENUM ('a')",
     "CREATE SEQUENCE public.planted",
     "CREATE SCHEMA planted",
-    "CREATE EXTENSION citext",
+    "CREATE EXTENSION hstore",
     "CREATE ROLE planted",
     "CREATE TABLE pgmq.planted (id int)",
     "CREATE INDEX planted ON pgmq.q_jobs (read_ct)",

@@ -24,6 +24,14 @@ PUBLIC_ROUTES = frozenset(
         ("GET", "/health"),
         ("GET", "/ready"),
         ("GET", "/api/v1/config"),
+        # CS-004
+        ("POST", "/api/v1/auth/sso"),
+        ("POST", "/api/v1/auth/onboarding"),
+        ("POST", "/api/v1/auth/refresh"),
+        ("POST", "/api/v1/auth/logout"),
+        ("GET", "/api/v1/me"),
+        ("PUT", "/api/v1/me/consents/{kind}"),
+        ("DELETE", "/api/v1/me/consents/{kind}"),
     }
 )
 

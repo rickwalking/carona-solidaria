@@ -1,0 +1,127 @@
+"""Concurrent requests on separate connections, with real commits."""
+
+import asyncio
+from collections.abc import AsyncIterator
+from typing import Any
+
+import pytest
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+
+from app.core.auth import AuthComponents
+from app.core.db import create_sessionmaker
+from app.core.identity import Provider, SsoCredentials
+from app.core.settings import ConsentVersions
+from app.modules.membership.models import ConsentKind, MemberStatus
+from app.modules.membership.repository import MembershipRepository
+from app.modules.membership.schemas import SessionRead
+from app.modules.membership.service import InvalidRefreshTokenError, MembershipService
+from tests.helpers.database import Database
+from tests.helpers.providers import FakeProviders, google_claims, make_auth, sign
+
+ROUNDS = 10
+
+
+class Server:
+    """Every call gets its own session, like every request does."""
+
+    def __init__(self, engine: AsyncEngine, auth: AuthComponents) -> None:
+        self._sessions, self._auth = create_sessionmaker(engine), auth
+
+    async def run(self, method: str, *args: Any) -> Any:
+        async with self._sessions() as session:
+            service = MembershipService(
+                MembershipRepository(session), self._auth, ConsentVersions()
+            )
+            return await getattr(service, method)(*args)
+
+    async def sign_in(self) -> SessionRead:
+        credentials = SsoCredentials(sign(google_claims()))
+        session = await self.run("sign_in", Provider.GOOGLE, credentials)
+        assert isinstance(session, SessionRead)
+        return session
+
+    async def refresh(self, token: str) -> SessionRead | None:
+        try:
+            session = await self.run("refresh", token)
+        except InvalidRefreshTokenError:
+            return None
+        assert isinstance(session, SessionRead)
+        return session
+
+    async def scalar(self, statement: str) -> Any:
+        async with self._sessions() as session:
+            return await session.scalar(text(statement))
+
+
+LIVE = "SELECT count(*) FROM refresh_tokens WHERE revoked_at IS NULL"
+
+
+@pytest.fixture
+async def server(database: Database, app_engine: AsyncEngine) -> AsyncIterator[Server]:
+    yield Server(app_engine, make_auth(FakeProviders()))
+    owner = create_async_engine(database.url("carona_owner"))
+    async with owner.begin() as connection:
+        await connection.execute(text("TRUNCATE users, identities, consents, refresh_tokens"))
+    await owner.dispose()
+
+
+async def test_concurrent_use_of_one_refresh_token(server: Server) -> None:
+    """At most one request wins, and the reuse then revokes what it got."""
+    for _ in range(ROUNDS):
+        token = (await server.sign_in()).refresh_token
+        results = await asyncio.gather(*(server.refresh(token) for _ in range(5)))
+        (winner,) = [result for result in results if result]
+        assert await server.refresh(winner.refresh_token) is None
+        assert await server.scalar(LIVE) == 0
+
+
+async def test_reuse_racing_the_next_rotation_leaves_no_live_token(server: Server) -> None:
+    """The token inserted by the rotation must not escape the revocation."""
+    for _ in range(ROUNDS):
+        stolen = (await server.sign_in()).refresh_token
+        current = await server.refresh(stolen)
+        assert current is not None
+        await asyncio.gather(server.refresh(stolen), server.refresh(current.refresh_token))
+        assert await server.scalar(LIVE) == 0
+
+
+async def test_logout_racing_a_refresh_leaves_no_live_token(server: Server) -> None:
+    for _ in range(ROUNDS):
+        session = await server.sign_in()
+        current = await server.run("authenticate", session.access_token)
+        await asyncio.gather(server.run("sign_out", current), server.refresh(session.refresh_token))
+        assert await server.scalar(LIVE) == 0
+
+
+async def test_withdrawal_racing_a_refresh_leaves_no_live_token(server: Server) -> None:
+    for _ in range(ROUNDS):
+        session = await server.sign_in()
+        current = await server.run("authenticate", session.access_token)
+        async with server._sessions() as setup:
+            await setup.execute(
+                text("UPDATE users SET status = 'approved', suspension_reason = NULL")
+            )
+            await setup.commit()
+        await asyncio.gather(
+            server.run("withdraw_consent", current.id, ConsentKind.CHURCH_MEMBERSHIP),
+            server.refresh(session.refresh_token),
+        )
+        assert await server.scalar(LIVE) == 0
+        assert await server.scalar("SELECT status FROM users") == MemberStatus.SUSPENDED
+
+
+async def test_concurrent_first_sign_ins_create_one_member(server: Server) -> None:
+    sessions = await asyncio.gather(*(server.sign_in() for _ in range(5)))
+    assert len({session.refresh_token for session in sessions}) == 5
+    assert await server.scalar("SELECT count(*) FROM users") == 1
+    assert await server.scalar("SELECT count(*) FROM identities") == 1
+
+
+async def test_concurrent_grants_leave_one_active_consent(server: Server) -> None:
+    session = await server.sign_in()
+    current = await server.run("authenticate", session.access_token)
+    await asyncio.gather(
+        *(server.run("grant_consent", current.id, ConsentKind.TERMS, "1") for _ in range(5))
+    )
+    assert await server.scalar("SELECT count(*) FROM consents") == 1

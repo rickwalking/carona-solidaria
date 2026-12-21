@@ -1,0 +1,53 @@
+"""Who is calling, and the approval gate (ADR 0004). Other contexts import these."""
+
+from http import HTTPStatus
+from typing import Annotated
+
+from fastapi import Depends, Request
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.db import get_session
+from app.core.errors import AppError
+from app.core.security import get_bearer_token
+from app.modules.membership.models import ConsentRequiredError, MemberStatus
+from app.modules.membership.repository import MembershipRepository
+from app.modules.membership.service import CurrentMember, MembershipService
+
+
+class MemberNotApprovedError(AppError):
+    status = HTTPStatus.FORBIDDEN
+    code = "member-not-approved"
+
+
+async def get_membership_service(
+    request: Request, session: Annotated[AsyncSession, Depends(get_session)]
+) -> MembershipService:
+    state = request.app.state
+    return MembershipService(
+        MembershipRepository(session), state.auth, state.settings.consent_versions
+    )
+
+
+Membership = Annotated[MembershipService, Depends(get_membership_service)]
+
+
+async def get_current_user(
+    token: Annotated[str, Depends(get_bearer_token)], membership: Membership
+) -> CurrentMember:
+    """The signed-in member, whatever their status."""
+    return await membership.authenticate(token)
+
+
+CurrentUser = Annotated[CurrentMember, Depends(get_current_user)]
+
+
+async def get_approved_user(member: CurrentUser) -> CurrentMember:
+    """The gate. Mandatory on every member route (CLAUDE.md rule 2)."""
+    if member.status is not MemberStatus.APPROVED:
+        raise MemberNotApprovedError
+    if not member.has_required_consents:
+        raise ConsentRequiredError
+    return member
+
+
+ApprovedUser = Annotated[CurrentMember, Depends(get_approved_user)]

@@ -7,5 +7,5 @@ async def test_versions_and_extensions(db_session: AsyncSession) -> None:
     assert str(version).startswith("18")
     rows = await db_session.execute(text("SELECT extname, extversion FROM pg_extension"))
     extensions = {row.extname: row.extversion for row in rows}
-    assert set(extensions) == {"plpgsql", "postgis", "btree_gist", "pgmq"}
+    assert set(extensions) == {"plpgsql", "postgis", "btree_gist", "pgmq", "citext"}
     assert extensions["pgmq"] == "1.13.2"
