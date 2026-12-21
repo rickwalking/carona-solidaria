@@ -1,0 +1,11 @@
+# Gates that have been activated. scripts/ci/gates.sh fails if a gate listed here reports
+# NOT ACTIVE, so once a story activates a gate it cannot quietly switch back off (for
+# example by renaming the file that triggers it). The story that first activates a gate
+# adds its key here in the same PR. Removing a key needs an ADR (ratchet).
+#
+# Keys:
+#   mobile               mobile/package.json exists (CS-003)
+#   contract             backend app factory exists (CS-002)
+#   migrations           Alembic is configured (CS-002)
+#   coverage:membership  backend/app/modules/membership exists (CS-004)
+#   coverage:caronas     backend/app/modules/caronas exists (CS-008)

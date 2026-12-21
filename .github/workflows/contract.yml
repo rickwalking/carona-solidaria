@@ -1,0 +1,58 @@
+# Contract gate: regenerates contract/openapi.json from the backend and the orval
+# client in mobile/src/api/generated, then fails on any diff (`make contract` was not
+# run). Staged activation: NOT ACTIVE until backend/app/main.py exists (CS-002); the
+# client half activates with mobile/orval.config.ts (CS-003).
+name: contract
+
+on:
+  push:
+    branches: [main, carona-solidaria-app]
+    paths:
+      - "backend/**"
+      - "mobile/**"
+      - "contract/**"
+      - "scripts/**"
+      - "Makefile"
+      - ".github/workflows/contract.yml"
+  pull_request:
+    paths:
+      - "backend/**"
+      - "mobile/**"
+      - "contract/**"
+      - "scripts/**"
+      - "Makefile"
+      - ".github/workflows/contract.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: contract-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  drift:
+    name: contract drift
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - if: hashFiles('mobile/package-lock.json') != ''
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: mobile/package.json
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - if: hashFiles('mobile/package-lock.json') != ''
+        name: npm ci (orval)
+        working-directory: mobile
+        run: npm ci --no-audit --no-fund
+      - name: scripts/ci/gates.sh full contract
+        run: scripts/ci/gates.sh full contract

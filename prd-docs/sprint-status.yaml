@@ -6,7 +6,7 @@ epics:
 stories:
   CS-001:
     title: "Repo harness"
-    status: backlog
+    status: review
     tier: T2
     epic: CS-000
     depends-on: []

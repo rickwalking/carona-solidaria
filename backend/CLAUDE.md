@@ -1,0 +1,86 @@
+# Backend rules (FastAPI, Python 3.14)
+
+Adds to the root `CLAUDE.md` (the 13 rules apply here unchanged). Plan: sections 4, 4b, 5,
+6 and 7 of `_bmad-output/arch/CS-000.arch-plan.md`; ADRs 0002, 0004–0008, 0011.
+
+## Tooling
+
+- Python 3.14 managed by **uv** (`backend/.python-version`, `uv.lock` committed). Use
+  `uv run --locked ...`; never `pip install`. Adding a runtime dependency needs approval
+  (root rule 9); dev tools go in the `dev` dependency group.
+- Gates (from the repo root): `scripts/ci/gates.sh fast backend` /
+  `scripts/ci/gates.sh full backend`. They run `ruff check`, `ruff format --check`,
+  `mypy --strict`, `lint-imports`, pytest, coverage (85% overall; 100% on
+  `app/modules/membership/deps.py`, home of `get_approved_user` (it must not be defined anywhere else), and on
+  `app/modules/caronas/privacy.py`, the grid and reveal rules) and pip-audit. Those two
+  paths are fixed: once the context directory exists, the gate fails if the file is missing.
+- Ruff includes the bandit (`S`) rules. Relative imports are banned; import from `app.`.
+
+## Layout and layering
+
+- `app/main.py` exposes `create_app() -> FastAPI` (the app factory). `make contract`
+  imports it to write `contract/openapi.json`; keep it import-safe (no I/O at import).
+- `app/core` (settings, DB session, security, errors, logging), `app/shared` (DDD kernel),
+  `app/modules/{membership,events,caronas,notifications}` (bounded contexts), `app/admin`.
+- Inside a module: router → service → repository. Routers hold no business logic.
+  Repositories are the only place that touches SQLAlchemy queries and PostGIS functions.
+- SQLAlchemy models are the aggregates: behavior methods enforce invariants. Aggregate
+  code never uses the session or runs queries (import-linter enforces it).
+- A context never imports another context's `models` or `repository`; it calls the other
+  context's service. import-linter contracts live in `pyproject.toml` and only grow.
+
+## Async and database
+
+- SQLAlchemy 2.1 async with asyncpg. One `AsyncSession` per request, injected through a
+  dependency; never create sessions in services or keep them in module globals.
+- Mutations that guard rides go through `acquire_ride_guards()` (row locks in the fixed
+  order event → users by id → offer). Never read a guard row without its lock.
+- IDs are UUIDv7 (`uuid.uuid7()`). Timestamps are timezone-aware UTC (ruff `DTZ`).
+- Schema changes only through Alembic migrations, reviewed by hand, with a working
+  downgrade. The app role never writes `event_commitments` (ADR-0011).
+
+## API
+
+- Prefix `/api/v1`. Errors are RFC 9457 problem+json with a stable `type` code; messages
+  are codes, not pt-BR text.
+- Pydantic v2 schemas are named `<Thing>Create`, `<Thing>Update`, `<Thing>Read` (and
+  `<Thing>Public` for privacy-reduced views). Response schemas exclude exact points by
+  default; only the reveal schema carries them.
+- Every member route depends on `get_approved_user`; the structural route test fails on
+  any route outside the allowlist that does not.
+
+## Logging, events, PII
+
+- Structured JSON logs with request id; IDs only. Never log coordinates, phones, emails,
+  names or tokens. Sentry: `send_default_pii=False` plus the `before_send` scrubber.
+- Domain event / pgmq payloads carry IDs and enums only; handlers reload current state.
+
+## Tests
+
+- `tests/unit`: pure services and policies with fake repositories. Written first.
+- `tests/integration`: httpx `AsyncClient` against our own DB image (PG18 + PostGIS +
+  pgmq) through testcontainers, savepoint rollback per test. No SQLite, ever. The same
+  testcontainers setup runs in CI (GitHub runners have Docker), so there is no separate
+  CI service container.
+- `tests/integration/test_migrations.py` is the Alembic round trip (`upgrade head` →
+  `alembic check` → `downgrade -1` → `upgrade head`) on a fresh DB. `gates.sh full` fails
+  if Alembic is configured and this file is missing.
+- The gates run every test under `tests/` with their own pytest collection flags and
+  coverage settings (`scripts/ci/coverage.rc`, statement + branch). Every committed
+  `test_*.py` must be collected, or the gate fails.
+- `scripts/ci/check_tool_config.py` enforces that `pyproject.toml` only tightens the tools.
+  Settings are allowlisted: no ruff excludes, ignores or `extend`; mypy stays `strict` with
+  `files` including `app` and `tests` (overrides may only ignore missing imports of
+  third-party packages); no pytest collection settings or plugin entry points; no
+  `[tool.coverage]`; import-linter contracts may only be added; no override files
+  (`ruff.toml`, `mypy.ini`, `setup.cfg`, ...).
+- It also scans the sources: conftest/test code may implement only the `pytest_addoption`
+  and `pytest_generate_tests` hooks and must not load plugins via `pytest_plugins`;
+  skip/skipif/xfail/importorskip need a reason linking a story, ADR, issue or URL (and
+  `xfail_strict` is on); no `*.pyi` stubs under `app/` or `tests/`; every inline
+  suppression (`type: ignore`, `noqa`, `pragma: no cover`, `# mypy:`) needs a linked
+  reason on the same line (`CS-###`, `ADR-####`, an issue `#123` or a URL); every directory
+  under `app/` needs an `__init__.py`; Python files under `tests/` are `test_*.py`,
+  `conftest.py`, `__init__.py`, or live under `helpers/`, `fixtures/`, `factories/` or
+  `support/`.
+- No `pytest.skip`/`xfail` without a linked reason (enforced by the gates); `xfail_strict` is on.

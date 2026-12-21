@@ -1,0 +1,62 @@
+[project]
+name = "carona-solidaria-backend"
+version = "0.1.0"
+description = "Carona Solidária API and worker."
+readme = "README.md"
+requires-python = ">=3.14,<3.15"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "coverage>=7.18.0",
+    "import-linter>=2.18",
+    "mypy>=2.5.0",
+    "pip-audit>=2.10.1",
+    "pytest>=9.2.0",
+    "ruff>=0.17.8",
+]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+target-version = "py314"
+line-length = 100
+src = ["."]
+
+[tool.ruff.lint]
+# S = bandit rules (security gate per plan section 7).
+select = [
+    "E", "W", "F", "I", "B", "UP", "N", "S", "SIM", "RUF", "ASYNC",
+    "PT", "C4", "DTZ", "T20", "PGH", "PIE", "RET", "TID", "ERA",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# pytest uses bare asserts.
+"tests/**" = ["S101"]
+
+[tool.ruff.lint.flake8-tidy-imports]
+ban-relative-imports = "all"
+
+[tool.mypy]
+python_version = "3.14"
+strict = true
+warn_unreachable = true
+files = ["app", "tests"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["--strict-markers", "--strict-config", "-ra"]
+xfail_strict = true
+
+[tool.importlinter]
+root_packages = ["app"]
+include_external_packages = true
+
+# Production code never imports test tooling. CS-002 adds the bounded-context
+# independence and layering contracts (plan section 4, AC-4).
+[[tool.importlinter.contracts]]
+name = "app does not import test tooling"
+type = "forbidden"
+source_modules = ["app"]
+forbidden_modules = ["pytest", "_pytest"]
