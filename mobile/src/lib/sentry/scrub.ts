@@ -5,7 +5,14 @@ const MAX_DEPTH = 12;
 
 /** Values under these names are dropped whatever they look like. */
 const SENSITIVE_KEY =
-  /^(lat|lng|lon|latitude|longitude|coords?|coordinates?|.*_?point|phone.*|.*phone|tel|whatsapp|e?mail|.*_email|name|first_?name|last_?name|full_?name|display_?name|birth.*|address|.*token.*|jwt|authorization|cookies?|set-cookie|password|secret|nonce|query(_?string)?|http\.query|search|body|http\.fragment)$/i;
+  /^((?:.*_)?(?:lat|lng|lon)|.*latitude|.*longitude|coords?|coordinates?|.*_?point|phone.*|.*phone|tel|whatsapp|e?mail|.*_email|name|first_?name|last_?name|full_?name|display_?name|birth.*|address|.*token.*|jwt|authorization|cookies?|set-cookie|password|secret|nonce|query(_?string)?|http\.query|search|body|http\.fragment)$/i;
+
+const CAMEL_COORDINATE_KEY = /[a-z](Lat|Lng|Lon)$/;
+
+const isSensitiveKey = (key: string) => SENSITIVE_KEY.test(key) || CAMEL_COORDINATE_KEY.test(key);
+
+/** `name: value` or `name=value` inside text, for example serialised JSON or a form body. */
+const VALUE = String.raw`["']?\s*[:=]\s*(?:"[^"]*"|'[^']*'|[^\s,;&}\]]+)`;
 
 /** Parts of an event that are identifiers of the build or of the event, never of a person. */
 const STRUCTURAL_KEYS = new Set([
@@ -22,6 +29,14 @@ const STRUCTURAL_KEYS = new Set([
 ]);
 
 const TEXT_RULES: readonly (readonly [RegExp, string])[] = [
+  [
+    new RegExp(
+      String.raw`\b((?:\w*_)?(?:lat|lng|lon)|\w*(?:latitude|longitude|token|password|secret|phone|email))${VALUE}`,
+      'gi',
+    ),
+    `$1=${REDACTED}`,
+  ],
+  [new RegExp(String.raw`\b(\w*[a-z](?:Lat|Lng|Lon))${VALUE}`, 'g'), `$1=${REDACTED}`],
   // Tokens: JWTs, then anything after "Bearer".
   [/\beyJ[\w-]+\.[\w-]+(?:\.[\w-]*)?/g, REDACTED],
   [/\bBearer\s+[^\s"',]+/gi, `Bearer ${REDACTED}`],
@@ -29,13 +44,14 @@ const TEXT_RULES: readonly (readonly [RegExp, string])[] = [
   [/[\w.!#$&'*+=^`{|}~-]+(?:@|%40)[\w-]+(?:\.[\w-]+)+/gi, REDACTED],
   // Query strings and fragments, on absolute URLs and on bare paths.
   [/([a-z][a-z\d+.-]*:\/\/[^\s?#"'<>]*)[?#][^\s"'<>]*/gi, '$1'],
-  [/((?:^|[\s"'(=])\/[^\s?#"'<>]*)[?#][^\s"'<>]*/g, '$1'],
+  [/((?:^|[\s"'(=])[\w.-]*\/[^\s?#"'<>]*)[?#][^\s"'<>]*/g, '$1'],
   // Coordinates: a pair, or one number precise enough to be a position (3+ decimals ≈ 100 m).
   [/[-+]?\d{1,3}\.\d+\s*[,;\s]\s*[-+]?\d{1,3}\.\d+/g, REDACTED],
   [/(?<![\w.])[-+]?\d{1,3}\.\d{3,}(?![\w.])/g, REDACTED],
-  // Phones: international with "+", then Brazilian with area code, with or without 55.
+  // Phones: international with "+"; Brazilian with area code, with or without 55; mobile alone.
   [/\+\d[\d\s().-]{6,}\d/g, REDACTED],
-  [/(?<![\w])(?:55[\s.-]?)?\(?\d{2}\)?[\s.-]?9?\d{4}[\s.-]?\d{4}(?![\w])/g, REDACTED],
+  [/(?<![\w])(?:55[\s.-]?)?\(?\d{2}\)?[\s.-]?(?:9[\s.-]?)?\d{4}[\s.-]?\d{4}(?![\w])/g, REDACTED],
+  [/(?<![\w])9[\s.-]?\d{4}[\s.-]\d{4}(?![\w])/g, REDACTED],
 ];
 
 export function scrubText(text: string): string {
@@ -44,6 +60,10 @@ export function scrubText(text: string): string {
 
 function scrubValue(value: unknown, depth: number, seen: WeakSet<object>): unknown {
   if (typeof value === 'string') return scrubText(value);
+  // A position or a phone can also travel as a bare number.
+  if (typeof value === 'number') {
+    return scrubText(String(value)) === String(value) ? value : REDACTED;
+  }
   if (typeof value !== 'object' || value === null) return value;
   // Too deep or circular: dropped, never passed through unchecked.
   if (depth >= MAX_DEPTH || seen.has(value)) return REDACTED;
@@ -53,7 +73,7 @@ function scrubValue(value: unknown, depth: number, seen: WeakSet<object>): unkno
     : Object.fromEntries(
         Object.entries(value).map(([key, item]) => [
           scrubText(key),
-          SENSITIVE_KEY.test(key) && item != null ? REDACTED : scrubValue(item, depth + 1, seen),
+          isSensitiveKey(key) && item != null ? REDACTED : scrubValue(item, depth + 1, seen),
         ]),
       );
   seen.delete(value);
@@ -134,6 +154,7 @@ function scrubException(exception: Event['exception']): Event['exception'] {
   return {
     values: exception.values.map((item) => ({
       ...item,
+      ...(item.type !== undefined && { type: scrubText(item.type) }),
       ...(item.value !== undefined && { value: scrubText(item.value) }),
       ...(item.mechanism && { mechanism: scrubData(item.mechanism) }),
       ...(item.stacktrace?.frames && {

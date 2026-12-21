@@ -1,8 +1,9 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook } from '@testing-library/react-native';
 import type { ReactNode } from 'react';
 
 import { ApiProblem, NetworkError } from '@/api/problem';
+import { queryClient } from '@/lib/query/client';
 import { useIdempotentMutation } from '@/api/use-idempotent-mutation';
 
 type Send = (seats: number, request: RequestInit) => Promise<string>;
@@ -50,16 +51,17 @@ it('reuses the key across automatic retries', async () => {
   expect(keys()[0]).toBe(keys()[1]);
 });
 
-it.each([new NetworkError('timeout'), new ApiProblem(502, 'unknown', undefined, undefined, [])])(
-  'reuses the key when the user tries again after %s',
-  async (error) => {
-    const send = mockSend().mockRejectedValueOnce(error).mockResolvedValue('ok');
-    const { submit, keys } = await setup(send);
-    await submit(1);
-    await submit(1);
-    expect(keys()[0]).toBe(keys()[1]);
-  },
-);
+it.each([
+  new NetworkError('timeout'),
+  new ApiProblem(201, 'unknown', undefined, undefined, []),
+  new ApiProblem(502, 'unknown', undefined, undefined, []),
+])('reuses the key when the user tries again after %s', async (error) => {
+  const send = mockSend().mockRejectedValueOnce(error).mockResolvedValue('ok');
+  const { submit, keys } = await setup(send);
+  await submit(1);
+  await submit(1);
+  expect(keys()[0]).toBe(keys()[1]);
+});
 
 it('starts a new intent after success, a definitive refusal or other variables', async () => {
   const send = mockSend()
@@ -73,4 +75,17 @@ it('starts a new intent after success, a definitive refusal or other variables',
   await submit(1);
   await submit(2);
   expect(new Set(keys()).size).toBe(4);
+});
+
+it('fails offline at once instead of sending the request later', async () => {
+  onlineManager.setOnline(false);
+  try {
+    const send = jest.fn().mockRejectedValue(new NetworkError('unreachable'));
+    const mutation = queryClient.getMutationCache().build(queryClient, { mutationFn: send });
+    await expect(mutation.execute(undefined)).rejects.toBeInstanceOf(NetworkError);
+    expect(send).toHaveBeenCalledTimes(1);
+  } finally {
+    onlineManager.setOnline(true);
+    queryClient.clear();
+  }
 });

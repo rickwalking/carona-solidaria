@@ -11,7 +11,8 @@ export const queryClient = new QueryClient({
       gcTime: 5 * 60_000,
       retry: (failures, error) => error instanceof NetworkError && failures < MAX_READ_RETRIES,
     },
-    // Never queued offline (CS-003 plan section 6.4).
-    mutations: { networkMode: 'online', retry: false },
+    // Offline they fail at once. The default mode would pause them and send them later,
+    // when the user no longer expects it (CS-003 plan section 6.4: no offline queue).
+    mutations: { networkMode: 'always', retry: false },
   },
 });

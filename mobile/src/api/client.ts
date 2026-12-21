@@ -4,7 +4,7 @@ import { Platform } from 'react-native';
 
 import { REFRESH_PATH, refreshAccessToken } from '@/lib/session/refresh';
 import { requestSessionRevalidation } from '@/lib/session/store';
-import { getTokens } from '@/lib/session/tokens';
+import { getTokens, sessionEpoch } from '@/lib/session/tokens';
 
 import { ApiProblem, parseProblem, type NetworkError } from './problem';
 import { requestWithTimeout, type RawResponse } from './transport';
@@ -42,10 +42,12 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
   };
 
   const access = (await getTokens())?.access;
+  const session = sessionEpoch();
   let response = await send(access);
   if (response.status === 401 && access !== undefined && !NO_REFRESH_PATHS.has(pathname)) {
-    const renewed = await refreshAccessToken(access);
-    if (renewed !== null) response = await send(renewed);
+    const renewed = session === sessionEpoch() ? await refreshAccessToken(access) : null;
+    // Never replay a request under another session: someone else may have signed in.
+    if (renewed !== null && session === sessionEpoch()) response = await send(renewed);
   }
   if (response.ok) return parseBody<T>(response);
 

@@ -137,6 +137,36 @@ describe('session handling', () => {
     expect(useSessionStore.getState().signOutReason).toBe('user');
   });
 
+  it('never replays a request under the next session', async () => {
+    await signIn();
+    const seen: (string | undefined)[] = [];
+    server.use(
+      http.post(url('/api/v1/offers'), async ({ request }) => {
+        seen.push(bearer(request));
+        await delay(40);
+        return unauthorized();
+      }),
+    );
+    const request = apiFetch('/api/v1/offers', { method: 'POST', body: '{}' });
+    await delay(15);
+    await signOut('user');
+    await saveTokens({ access: 'other-member', refresh: 'other-refresh' });
+    await expect(request).rejects.toMatchObject({ status: 401 });
+    expect(seen).toEqual(['old-access']);
+    await expect(getTokens()).resolves.toMatchObject({ access: 'other-member' });
+  });
+
+  it('continues with the new token when it cannot be stored', async () => {
+    await signIn();
+    expiredAccess();
+    jest
+      .mocked(SecureStore.setItemAsync)
+      .mockRejectedValueOnce(new Error('keystore'))
+      .mockRejectedValueOnce(new Error('keystore'));
+    await expect(apiFetch(EVENTS)).resolves.toEqual({ items: [] });
+    await expect(getTokens()).resolves.toMatchObject({ access: 'new-access' });
+  });
+
   it('does not refresh without a session or for the sign-in call itself', async () => {
     const calls = expiredAccess();
     await expect(apiFetch(EVENTS)).rejects.toMatchObject({ status: 401 });

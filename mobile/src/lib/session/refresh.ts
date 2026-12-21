@@ -17,7 +17,7 @@ const refreshResponseSchema = z.object({
   refresh_token: z.string().min(1),
 });
 
-let inFlight: Promise<string | null> | null = null;
+let inFlight: { session: number; result: Promise<string | null> } | null = null;
 
 /**
  * Returns a usable access token, or null when the session is over. Concurrent callers
@@ -25,15 +25,19 @@ let inFlight: Promise<string | null> | null = null;
  * replaced meanwhile, the current one is returned without another refresh.
  */
 export async function refreshAccessToken(rejectedToken: string): Promise<string | null> {
-  if (inFlight) return inFlight;
   const tokens = await getTokens();
   if (!tokens) return null;
   if (tokens.access !== rejectedToken) return tokens.access;
-  // Another caller may have started while the tokens were read.
-  inFlight ??= rotate(tokens.refresh).finally(() => {
-    inFlight = null;
-  });
-  return inFlight;
+  // From here to the assignment nothing awaits, so two callers cannot both start one.
+  const session = sessionEpoch();
+  if (inFlight?.session === session) return inFlight.result;
+  const flight = { session, result: rotate(tokens.refresh) };
+  inFlight = flight;
+  try {
+    return await flight.result;
+  } finally {
+    if (inFlight === flight) inFlight = null;
+  }
 }
 
 async function rotate(refresh: string): Promise<string | null> {

@@ -29,13 +29,36 @@ function enqueue<T>(work: () => Promise<T>): Promise<T> {
   return next;
 }
 
-async function readStored(): Promise<SessionTokens | null> {
+/** Keychain and keystore calls can fail once and work right after. */
+function withRetry<T>(work: () => Promise<T>): Promise<T> {
+  return work().catch(work);
+}
+
+const removeStored = () =>
+  withRetry(() => SecureStore.deleteItemAsync(STORAGE_NAME, OPTIONS)).catch(() =>
+    // Last resort, so the ended session cannot come back on the next start.
+    SecureStore.setItemAsync(STORAGE_NAME, '', OPTIONS).catch(() => undefined),
+  );
+
+/** The session goes on from memory if the write fails; only the next start is affected. */
+const writeStored = (tokens: SessionTokens) =>
+  withRetry(() => SecureStore.setItemAsync(STORAGE_NAME, JSON.stringify(tokens), OPTIONS)).catch(
+    () => undefined,
+  );
+
+/** `undefined`: storage did not answer, so nothing is known and nothing is deleted. */
+async function readStored(): Promise<SessionTokens | null | undefined> {
+  let raw: string | null;
   try {
-    const raw = await SecureStore.getItemAsync(STORAGE_NAME, OPTIONS);
-    return raw === null ? null : tokensSchema.parse(JSON.parse(raw));
+    raw = await withRetry(() => SecureStore.getItemAsync(STORAGE_NAME, OPTIONS));
   } catch {
-    // Unreadable (keystore reset, restored backup, old format): the user signs in again.
-    await SecureStore.deleteItemAsync(STORAGE_NAME, OPTIONS).catch(() => undefined);
+    return undefined;
+  }
+  if (raw === null) return null;
+  try {
+    return tokensSchema.parse(JSON.parse(raw));
+  } catch {
+    await removeStored();
     return null;
   }
 }
@@ -56,21 +79,21 @@ export function sessionEpoch(): number {
 export async function saveTokens(tokens: SessionTokens): Promise<void> {
   epoch += 1;
   current = tokens;
-  await enqueue(() => SecureStore.setItemAsync(STORAGE_NAME, JSON.stringify(tokens), OPTIONS));
+  await enqueue(() => writeStored(tokens));
 }
 
 /** Stores rotated tokens of the same session. Returns false if that session already ended. */
 export async function rotateTokens(tokens: SessionTokens, startedAt: number): Promise<boolean> {
   if (epoch !== startedAt) return false;
   current = tokens;
-  await enqueue(() => SecureStore.setItemAsync(STORAGE_NAME, JSON.stringify(tokens), OPTIONS));
+  await enqueue(() => writeStored(tokens));
   return epoch === startedAt;
 }
 
 export async function clearTokens(): Promise<void> {
   epoch += 1;
   current = null;
-  await enqueue(() => SecureStore.deleteItemAsync(STORAGE_NAME, OPTIONS));
+  await enqueue(removeStored);
 }
 
 /** Test helper: forgets the memory copy, as if the app had been restarted. */

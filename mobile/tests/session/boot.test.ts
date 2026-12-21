@@ -136,11 +136,26 @@ it('leaves nothing of the member behind after signing out', async () => {
   await expect(AsyncStorage.getAllKeys()).resolves.toHaveLength(0);
 });
 
-it('signs out on screen even if storage fails', async () => {
+it('keeps the stored session when storage fails to answer', async () => {
   await signIn();
-  jest.mocked(SecureStore.deleteItemAsync).mockRejectedValueOnce(new Error('keystore'));
+  resetTokenMemory();
+  jest
+    .mocked(SecureStore.getItemAsync)
+    .mockRejectedValueOnce(new Error('locked'))
+    .mockRejectedValueOnce(new Error('locked'));
+  await expect(getTokens()).resolves.toBeNull();
+  await expect(getTokens()).resolves.toEqual({ access: 'a', refresh: 'r' });
+});
+
+it.each([1, 2])('does not come back after a sign-out whose delete failed %i times', async (n) => {
+  await signIn();
+  for (let i = 0; i < n; i += 1) {
+    jest.mocked(SecureStore.deleteItemAsync).mockRejectedValueOnce(new Error('keystore'));
+  }
   await signOut('user');
   expect(state().status).toBe('anonymous');
+  resetTokenMemory();
+  await expect(getTokens()).resolves.toBeNull();
 });
 
 describe('mocked session (until CS-015)', () => {

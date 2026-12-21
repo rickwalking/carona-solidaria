@@ -22,6 +22,9 @@ describe('scrubText', () => {
     '11912345678',
     '11 3123-4567',
     '+351 912 345 678',
+    '(11) 9 1234-5678',
+    '11 9 1234 5678',
+    '91234-5678',
   ])('removes the phone %s', (phone) => {
     expect(scrubText(`ligar para ${phone} agora`)).toBe('ligar para [redacted] agora');
   });
@@ -39,6 +42,17 @@ describe('scrubText', () => {
       expect(scrubText(`at (${coordinates})`)).toBe('at ([redacted])');
     },
   );
+
+  it.each([
+    '{"refresh_token":"opaque-abc"}',
+    'refresh_token=opaque-abc',
+    '{"lat":-23.55,"lng":-46.63}',
+    'lat=-23.55 lng=-46.63',
+    'homeLng: -46.63',
+    'api/v1/nearby?lat=-23.55&lng=-46.63',
+  ])('removes named values from %s', (text) => {
+    expect(scrubText(text)).not.toMatch(/opaque|23\.55|46\.63/);
+  });
 
   it('removes tokens', () => {
     expect(scrubText(`token ${JWT} end`)).toBe('token [redacted] end');
@@ -73,6 +87,10 @@ describe('events', () => {
       pickup_point: { lat: -23.55052, lng: -46.633308 },
       nested: [{ latitude: -23.55052 }, { access_token: 'plain' }, { note: 'a@b.co' }],
       phone: 11912345678,
+      center: [-23.55052, -46.633308],
+      origin_lat: -23.5,
+      homeLng: -46.6,
+      args: [11912345678, 42],
     },
     tags: { route: '/event/[id]' },
     contexts: {
@@ -89,7 +107,7 @@ describe('events', () => {
     ],
   };
   const forbidden =
-    /11912345678|eyJ|a@b\.co|1\.2\.3\.4|-23\.55|-46\.63|plain|Maria|Bearer z|"host"|lat=/;
+    /11912345678|eyJ|a@b\.co|1\.2\.3\.4|-23\.55|-46\.6|plain|Maria|Bearer z|"host"|lat=/;
 
   it('removes every kind of personal data and keeps what debugging needs', () => {
     const event: ErrorEvent = {
@@ -109,7 +127,7 @@ describe('events', () => {
               ],
             },
           },
-          { type: 'Error' },
+          { type: 'Error a@b.co' },
         ],
       },
     };
@@ -119,6 +137,7 @@ describe('events', () => {
       event_id: event.event_id,
       release: 'app@0.1.0+1',
       tags: { route: '/event/[id]' },
+      extra: { args: ['[redacted]', 42] },
       request: { url: 'https://api.test/x' },
       contexts: {
         os: { name: 'iOS' },

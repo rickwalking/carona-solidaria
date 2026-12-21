@@ -18,7 +18,9 @@ type Options<TData, TVariables> = Omit<
 
 /** The server may have processed the request, so repeating it needs the same key. */
 function isOutcomeUnknown(error: unknown): boolean {
-  return error instanceof NetworkError || (error instanceof ApiProblem && error.status >= 500);
+  if (!(error instanceof ApiProblem)) return error instanceof NetworkError;
+  // Below 300: it was accepted, but the answer could not be read.
+  return error.status < 300 || error.status === 408 || error.status >= 500;
 }
 
 /**

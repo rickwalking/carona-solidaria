@@ -9,7 +9,7 @@ import { clearTokens } from './tokens';
  * the server calls (`POST /auth/logout`, `DELETE /me/devices`) in front of this.
  */
 export async function signOut(reason: SignOutReason): Promise<void> {
-  const cleared = Promise.allSettled([clearTokens(), clearCachedStatus()]);
+  const cleared = Promise.all([clearTokens(), clearCachedStatus()]);
   queryClient.clear();
   useSessionStore.setState({
     status: 'anonymous',
