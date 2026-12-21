@@ -15,6 +15,8 @@ from app.core.settings import Settings
 from app.core.system.router import probes
 from app.core.system.router import router as system_router
 from app.modules.membership.router import auth, me
+from app.personal_data import build_holders
+from app.web.router import pages
 
 API_PREFIX = "/api/v1"
 
@@ -41,10 +43,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # would add public routes outside the approval-gate allowlist.
         openapi_url=None,
     )
+    app.state.personal_data = build_holders()
     app.add_middleware(RequestContextMiddleware)
     register_error_handlers(app)
     install_openapi(app)
     app.include_router(probes)
+    app.include_router(pages)
     app.include_router(system_router, prefix=API_PREFIX)
     app.include_router(auth, prefix=API_PREFIX)
     app.include_router(me, prefix=API_PREFIX)

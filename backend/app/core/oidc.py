@@ -101,7 +101,14 @@ class IdTokenVerifier:
         self._jwks, self._issuers, self._audiences = jwks, list(issuers), list(audiences)
 
     async def verify(self, token: str) -> dict[str, Any]:
-        """The claims of a token that a provider signed for one of our clients."""
+        """The claims of an ID token that a provider signed for one of our clients."""
+        claims = await self.verify_signed(token, ["exp", "iat", "iss", "aud", "sub"])
+        if not claims["sub"]:
+            raise InvalidIdTokenError
+        return claims
+
+    async def verify_signed(self, token: str, required: list[str]) -> dict[str, Any]:
+        """The same checks for any token of the provider: `required` claims must be there."""
         try:
             kid = jwt.get_unverified_header(token)["kid"]
             claims = jwt.decode(
@@ -111,12 +118,12 @@ class IdTokenVerifier:
                 audience=self._audiences,
                 issuer=self._issuers,
                 leeway=CLOCK_SKEW,
-                options={"require": ["exp", "iat", "iss", "aud", "sub"]},
+                options={"require": required},
             )
         except (jwt.PyJWTError, KeyError, ValueError, TypeError) as exc:
             raise InvalidIdTokenError from exc
         # A token for several audiences was not issued for us alone.
-        if not isinstance(claims["aud"], str) or not claims["sub"]:
+        if not isinstance(claims["aud"], str):
             raise InvalidIdTokenError
         return claims
 

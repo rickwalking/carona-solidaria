@@ -66,7 +66,7 @@ stories:
     depends-on: [CS-008]
   CS-011:
     title: "LGPD: deletion, export, purges, legal pages"
-    status: backlog
+    status: review
     tier: T3
     epic: CS-000
     depends-on: [CS-004, CS-005]

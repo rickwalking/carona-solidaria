@@ -9,11 +9,12 @@ import uvicorn
 from fastapi import FastAPI
 
 from app import serve
-from app.core.settings import Settings
+from app.core.settings import WorkerSettings
 from app.worker import process
 from app.worker.bounded import WorkerStuckError
+from app.worker.registry import Registry
 from app.worker.timing import Timing
-from tests.helpers.settings import make_settings
+from tests.helpers.settings import make_settings, make_worker_settings
 
 
 def test_serve_runs_the_app_without_uvicorn_logging(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -31,7 +32,9 @@ def test_serve_runs_the_app_without_uvicorn_logging(monkeypatch: pytest.MonkeyPa
 async def test_worker_retries_until_stopped(caplog: pytest.LogCaptureFixture) -> None:
     stop = asyncio.Event()
     with caplog.at_level("INFO"):
-        task = asyncio.create_task(process.run(make_settings(), stop, timing=Timing(retry=0.01)))
+        task = asyncio.create_task(
+            process.run(make_settings(), stop, Registry(), Timing(retry=0.01))
+        )
         await asyncio.sleep(0.2)
         assert not task.done()
         stop.set()
@@ -48,12 +51,12 @@ async def test_worker_main_sets_up_sentry_and_returns_the_exit_code(
 ) -> None:
     calls: list[str] = []
 
-    async def run(_settings: Settings, _stop: asyncio.Event) -> None:
+    async def run(_settings: WorkerSettings, _stop: asyncio.Event, _registry: Registry) -> None:
         calls.append("run")
         if refused:
             raise process.AnotherWorkerError
 
-    monkeypatch.setattr(process, "ProcessSettings", make_settings)
+    monkeypatch.setattr(process, "WorkerSettings", make_worker_settings)
     monkeypatch.setattr(process, "configure_logging", lambda _level: None)
     monkeypatch.setattr(process, "init_sentry", lambda _settings: calls.append("sentry"))
     monkeypatch.setattr(process, "run", run)
@@ -64,10 +67,10 @@ async def test_worker_main_sets_up_sentry_and_returns_the_exit_code(
 async def test_stuck_worker_exits_without_waiting(monkeypatch: pytest.MonkeyPatch) -> None:
     codes: list[int] = []
 
-    async def run(_settings: Settings, _stop: asyncio.Event) -> None:
+    async def run(_settings: WorkerSettings, _stop: asyncio.Event, _registry: Registry) -> None:
         raise WorkerStuckError
 
-    monkeypatch.setattr(process, "ProcessSettings", make_settings)
+    monkeypatch.setattr(process, "WorkerSettings", make_worker_settings)
     monkeypatch.setattr(process, "configure_logging", lambda _level: None)
     monkeypatch.setattr(process, "run", run)
     monkeypatch.setattr(os, "_exit", codes.append)

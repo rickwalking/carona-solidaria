@@ -102,7 +102,7 @@ async def test_apple_token_is_stored_and_replaced_only_by_a_new_one() -> None:
 
 async def test_concurrent_first_sign_ins_end_in_one_member() -> None:
     world = World()
-    winner = Member.sign_up(None)
+    winner = Member.sign_up(None, world.clock.now())
     identity = Identity(provider=Provider.GOOGLE, subject="subject-1")
     world.repository.concurrent_sign_up = (winner, identity)
     assert await world.member_of(await world.google()) is winner
@@ -118,6 +118,30 @@ async def test_provider_without_credentials_is_unavailable() -> None:
     )
     with pytest.raises(AppError, match="provider-unavailable"):
         await world.google()
+
+
+async def test_sign_in_never_revives_an_account_purged_meanwhile() -> None:
+    world = World()
+    member = await world.member_of(await world.google())
+    member.status = MemberStatus.PURGED  # After the identity was read, before the lock.
+    saved = world.repository.saved
+    with pytest.raises(AppError, match="not-authenticated"):
+        await world.google()
+    assert (len(world.repository.tokens), world.repository.saved) == (1, saved)
+    with pytest.raises(AppError, match="member-not-found"):
+        await world.service.onboard(member.id, onboarding())
+
+
+async def test_apple_sign_in_during_a_deletion_plans_another_revoke() -> None:
+    world = World()
+    credentials = SsoCredentials(sign(apple_claims()), NONCE, CODE)
+    member = await world.member_of(await world.service.sign_in(Provider.APPLE, credentials))
+    assert world.repository.steps == {}
+    member.request_deletion(world.clock.now())
+    await world.service.sign_in(Provider.APPLE, credentials)
+    (step,) = world.repository.steps.values()
+    assert (step.member_id, step.step) == (member.id, "membership.apple")
+    assert step.next_attempt_at == world.clock.now() + timedelta(hours=1)
 
 
 # --- refresh ----------------------------------------------------------------------------

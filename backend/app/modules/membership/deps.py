@@ -11,7 +11,7 @@ from app.core.errors import AppError
 from app.core.security import get_bearer_token
 from app.modules.membership.models import ConsentRequiredError, MemberStatus
 from app.modules.membership.repository import MembershipRepository
-from app.modules.membership.service import CurrentMember, MembershipService
+from app.modules.membership.service import AccountService, CurrentMember, MembershipService
 
 
 class MemberNotApprovedError(AppError):
@@ -29,6 +29,16 @@ async def get_membership_service(
 
 
 Membership = Annotated[MembershipService, Depends(get_membership_service)]
+
+
+async def get_account_service(
+    request: Request, session: Annotated[AsyncSession, Depends(get_session)]
+) -> AccountService:
+    state = request.app.state
+    return AccountService(session, state.auth, state.settings.consent_versions, state.personal_data)
+
+
+Account = Annotated[AccountService, Depends(get_account_service)]
 
 
 async def get_current_user(

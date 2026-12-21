@@ -16,7 +16,7 @@ from app.core.identity import (
     Provider,
 )
 from app.core.rate_limit import AuthLimits
-from app.core.settings import Settings
+from app.core.settings import AppleSettings, Settings
 from app.shared.clock import Clock, SystemClock
 
 logger = logging.getLogger(__name__)
@@ -29,6 +29,8 @@ class AuthComponents:
     access_tokens: AccessTokens
     clock: Clock
     limits: AuthLimits = field(default_factory=AuthLimits)
+    # Also in `providers`. Here for its server-to-server notifications.
+    apple: AppleIdentityProvider | None = None
 
 
 def build_auth(
@@ -40,39 +42,50 @@ def build_auth(
         # Never in production: `Settings` requires the keys there.
         logger.warning("JWT_SIGNING_KEYS is unset: access tokens will not survive a restart")
         keys = {"ephemeral": secrets.token_urlsafe(32)}
-    return AuthComponents(_providers(settings, http, clock), AccessTokens(keys), clock)
-
-
-def _providers(
-    settings: Settings, http: httpx.AsyncClient, clock: Clock
-) -> dict[Provider, IdentityProvider]:
     providers: dict[Provider, IdentityProvider] = {}
-    if settings.google_web_client_id:
-        providers[Provider.GOOGLE] = GoogleIdentityProvider(
-            http,
-            clock,
-            web_client_id=settings.google_web_client_id,
-            ios_client_id=settings.google_ios_client_id,
-            android_client_ids=settings.google_android_client_ids,
-        )
-    if (
+    if google := _build_google(settings, http, clock):
+        providers[Provider.GOOGLE] = google
+    if apple := build_apple(settings, http, clock):
+        providers[Provider.APPLE] = apple
+    return AuthComponents(providers, AccessTokens(keys), clock, apple=apple)
+
+
+def _build_google(
+    settings: Settings, http: httpx.AsyncClient, clock: Clock
+) -> GoogleIdentityProvider | None:
+    if not settings.google_web_client_id:
+        return None
+    return GoogleIdentityProvider(
+        http,
+        clock,
+        web_client_id=settings.google_web_client_id,
+        ios_client_id=settings.google_ios_client_id,
+        android_client_ids=settings.google_android_client_ids,
+    )
+
+
+def build_apple(
+    settings: AppleSettings, http: httpx.AsyncClient, clock: Clock
+) -> AppleIdentityProvider | None:
+    """None without credentials."""
+    if not (
         settings.apple_bundle_id
         and settings.apple_team_id
         and settings.apple_key_id
         and settings.apple_private_key
     ):
-        providers[Provider.APPLE] = AppleIdentityProvider(
-            http,
-            clock,
-            AppleCredentials(
-                bundle_id=settings.apple_bundle_id,
-                team_id=settings.apple_team_id,
-                key_id=settings.apple_key_id,
-                # One-line form for environment files: "\n" written out.
-                private_key=settings.apple_private_key.get_secret_value().replace("\\n", "\n"),
-                token_encryption_keys=tuple(
-                    key.get_secret_value() for key in settings.apple_token_encryption_keys
-                ),
+        return None
+    return AppleIdentityProvider(
+        http,
+        clock,
+        AppleCredentials(
+            bundle_id=settings.apple_bundle_id,
+            team_id=settings.apple_team_id,
+            key_id=settings.apple_key_id,
+            # One-line form for environment files: "\n" written out.
+            private_key=settings.apple_private_key.get_secret_value().replace("\\n", "\n"),
+            token_encryption_keys=tuple(
+                key.get_secret_value() for key in settings.apple_token_encryption_keys
             ),
-        )
-    return providers
+        ),
+    )

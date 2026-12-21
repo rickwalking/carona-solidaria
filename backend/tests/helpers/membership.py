@@ -7,6 +7,7 @@ from app.core.identity import Provider
 from app.modules.membership.models import (
     REQUIRED_CONSENTS,
     Consent,
+    DeletionStep,
     Identity,
     Member,
     MemberStatus,
@@ -22,7 +23,7 @@ def make_member(
     role: Role = Role.MEMBER,
     onboarded: bool = True,
 ) -> Member:
-    member = Member(id=new_id(), status=status, role=role, is_test=False)
+    member = Member(id=new_id(), status=status, role=role, is_test=False, pending_since=now)
     if onboarded:
         member.name, member.phone = "Maria Silva", "+5511912345678"
         member.birth_date = date(1990, 5, 20)
@@ -38,6 +39,7 @@ class FakeRepository:
         self.identities: list[Identity] = []
         self.tokens: list[RefreshToken] = []
         self.locked: list[uuid.UUID] = []
+        self.steps: dict[tuple[uuid.UUID, str], DeletionStep] = {}
         self.saved = 0
         self.concurrent_sign_up: tuple[Member, Identity] | None = None
 
@@ -73,6 +75,12 @@ class FakeRepository:
 
     async def find_refresh_token(self, token_hash: bytes) -> RefreshToken | None:
         return next((t for t in self.tokens if t.token_hash == token_hash), None)
+
+    async def add_steps(self, steps: list[DeletionStep]) -> None:
+        self.steps |= {(step.member_id, step.step): step for step in steps}
+
+    async def lock_step(self, member_id: uuid.UUID, step: str) -> DeletionStep | None:
+        return self.steps.get((member_id, step))
 
     async def revoke_family(self, family_id: uuid.UUID, now: datetime) -> bool:
         return self._revoke([t for t in self.tokens if t.family_id == family_id], now)

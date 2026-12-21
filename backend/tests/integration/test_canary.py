@@ -1,0 +1,162 @@
+"""Seed a phone, a name and coordinates everywhere, purge, restore a backup and replay: a
+search of every store must find nothing (plan decision log, skeptical r4)."""
+
+import logging
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import timedelta
+from pathlib import Path
+
+import asyncpg
+import pytest
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+
+from alembic import command
+from app import cli
+from app.core.db import create_engine, create_sessionmaker
+from app.core.logging import JsonFormatter
+from app.core.purge_ledger import DirectoryPurgeLedger
+from app.main import create_app
+from app.modules.membership.models import MemberStatus
+from app.modules.membership.service import DeletionTasks
+from app.worker import subscriptions
+from tests.helpers.api import NO_CONTENT, ONBOARDING, Api
+from tests.helpers.database import DATABASE, Database
+from tests.helpers.http import client_for
+from tests.helpers.personal_data import RIDES, add_ride, create_rides
+from tests.helpers.providers import make_auth_settings, unreachable
+from tests.helpers.sentry import CapturingTransport
+from tests.helpers.settings import make_worker_settings
+
+NAME, PHONE, EMAIL = "Canária da Silva", "+5511987650123", "maria@example.com"
+LAT, LNG = -23.561234, -46.655678
+BACKUP = "carona_backup"
+HOUR = timedelta(hours=1)
+
+
+async def search(database: Database, name: str = DATABASE) -> dict[str, set[str]]:
+    """Which tables hold which canaries, over every table and queue of the database."""
+    connection = await asyncpg.connect(database.dsn("postgres").replace(DATABASE, name))
+    try:
+        point = await connection.fetchval(
+            "SELECT ST_SetSRID(ST_MakePoint($1, $2), 4326)::geography::text", LNG, LAT
+        )
+        canaries = [NAME, PHONE, PHONE[3:], EMAIL, str(LAT), str(LNG), point, "subject-1"]
+        tables = await connection.fetch(
+            "SELECT oid::regclass::text AS name FROM pg_class WHERE relkind IN ('r', 'p')"
+            " AND relnamespace IN ('public'::regnamespace, 'pgmq'::regnamespace)"
+        )
+        found: dict[str, set[str]] = {}
+        for table in tables:
+            for canary in canaries:
+                query = f"SELECT count(*) FROM {table['name']} t WHERE strpos(t::text, $1) > 0"  # noqa: S608 -- names from pg_class (CS-011)
+                if await connection.fetchval(query, canary):
+                    found.setdefault(table["name"], set()).add(canary)
+        return found
+    finally:
+        await connection.close()
+
+
+async def back_up(database: Database) -> None:
+    connection = await asyncpg.connect(database.dsn("postgres").replace(DATABASE, "postgres"))
+    try:
+        await connection.execute(f"CREATE DATABASE {BACKUP} TEMPLATE {DATABASE}")
+    finally:
+        await connection.close()
+
+
+@contextmanager
+def everything_logged(caplog: pytest.LogCaptureFixture) -> Iterator[list[str]]:
+    """What the processes would write to stdout."""
+    lines: list[str] = []
+    with caplog.at_level(logging.DEBUG, logger="app"):
+        yield lines
+    formatter = JsonFormatter()
+    lines += [formatter.format(record) for record in caplog.records if record.name[:3] == "app"]
+
+
+@pytest.fixture
+def migrated(empty_database: Database) -> Database:
+    command.upgrade(empty_database.alembic_config(), "head")
+    return empty_database
+
+
+async def test_nothing_personal_survives_the_purge_or_a_restored_backup(
+    migrated: Database,
+    tmp_path: Path,
+    transport: CapturingTransport,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    owner = create_async_engine(migrated.url("carona_owner"))
+    async with owner.begin() as connection:
+        await create_rides(connection)
+    await owner.dispose()
+    settings = make_auth_settings(database_url=migrated.url("carona_app"))
+    engine = create_engine(settings)
+    sessions = create_sessionmaker(engine)
+    ledger = DirectoryPurgeLedger(tmp_path)
+
+    async def sign_up(api: Api) -> dict[str, str]:
+        session = await api.apple_sign_in()
+        body = ONBOARDING | {"name": NAME, "phone": PHONE}
+        token = session["access_token"]
+        assert (await api.call("POST", "/auth/onboarding", token, body)).status_code == 200
+        member = await api.member(session)
+        member.status = MemberStatus.APPROVED
+        await add_ride(api.session, member.id, LAT, LNG)
+        await api.session.commit()
+        return session
+
+    async def leave(api: Api, db: AsyncSession, session: dict[str, str]) -> None:
+        token = session["access_token"]
+        exported = await api.call("GET", "/me/export", token)
+        assert str(LAT) in exported.text
+        assert (await api.call("DELETE", "/me", token)).status_code == NO_CONTENT
+        # Apple stays down, so that the dead letters and Sentry get something too.
+        api.providers.outage = unreachable
+        tasks = DeletionTasks((RIDES,), api.app.state.auth.apple, ledger, None, api.clock)
+        for hours in (0, 1, 3, 8, 15, 24, 40, 60):
+            api.clock.current = started + hours * HOUR
+            await tasks.run_due_steps(db)
+        api.clock.current = started + 30 * 24 * HOUR
+        await tasks.purge_due_accounts(db)
+
+    app = create_app(settings)
+    app.state.personal_data = (RIDES,)
+    with everything_logged(caplog) as logs:
+        async with sessions() as db, client_for(app) as client:
+            api = Api(app, client, db)
+            started = api.clock.now()
+            session = await sign_up(api)
+        await engine.dispose()
+        seeded = await search(migrated)
+        assert {"users", "identities", "planted_rides"} <= set(seeded), "the search works"
+        await back_up(migrated)
+
+        app = create_app(settings)
+        app.state.personal_data = (RIDES,)
+        async with sessions() as db, client_for(app) as client:
+            api.app, api.client, api.session = app, client, db
+            api.reset_limits()
+            await leave(api, db, session)
+            dead_letters = await db.scalar(text("SELECT count(*) FROM pgmq.q_jobs_dlq"))
+        await engine.dispose()
+
+        assert dead_letters == 1
+        assert await search(migrated) == {}
+
+        # The backup is from before the request, so it still has everything.
+        assert await search(migrated, BACKUP) == seeded
+        monkeypatch.setattr(subscriptions, "build_holders", lambda: (RIDES,))
+        url = migrated.url("carona_app").replace(DATABASE, BACKUP)
+        await cli.replay_purges(make_worker_settings(database_url=url, purge_ledger_dir=tmp_path))
+        assert await search(migrated, BACKUP) == {}
+
+    assert any("purges replayed" in line for line in logs)
+    assert transport.events, "the dead letter reached Sentry"
+    outside = "\n".join([*logs, *map(str, transport.events)])
+    outside += "".join(entry.name + entry.body().decode() for entry in await ledger.entries())
+    for canary in (NAME, PHONE, PHONE[3:], EMAIL, str(LAT), str(LNG), "subject-1"):
+        assert canary not in outside

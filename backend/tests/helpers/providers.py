@@ -15,7 +15,12 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
 
 from app.core.auth import AuthComponents, build_auth
-from app.core.identity import APPLE_JWKS_URL, APPLE_TOKEN_URL, GOOGLE_JWKS_URL
+from app.core.identity import (
+    APPLE_JWKS_URL,
+    APPLE_REVOKE_URL,
+    APPLE_TOKEN_URL,
+    GOOGLE_JWKS_URL,
+)
 from app.core.settings import Settings
 from app.shared.clock import Clock
 from tests.helpers.settings import make_settings
@@ -80,6 +85,13 @@ def apple_claims(**overrides: Any) -> dict[str, Any]:
     return _claims("https://appleid.apple.com", BUNDLE, {"nonce": hashed(NONCE)} | overrides)
 
 
+def apple_notification(kind: str, at: datetime, **overrides: Any) -> str:
+    """As Apple documents it: no `exp`, `sub` only inside the event."""
+    event = {"type": kind, "sub": "subject-1", "event_time": int(at.timestamp())} | overrides
+    issuer = "https://appleid.apple.com"
+    return sign({"iss": issuer, "aud": BUNDLE, "iat": at, "jti": "n-1", "events": event})
+
+
 class FakeProviders:
     """What the providers' servers answer, and every request they got."""
 
@@ -89,6 +101,7 @@ class FakeProviders:
         self.outage: Callable[[httpx.Request], httpx.Response] | None = None
         self.token_response: tuple[int, Any] | None = None
         self.apple_subject = "subject-1"
+        self.revoke_status = 200
 
     def http(self) -> httpx.AsyncClient:
         return httpx.AsyncClient(transport=httpx.MockTransport(self._handle))
@@ -105,6 +118,8 @@ class FakeProviders:
             return self.outage(request)
         if str(request.url) in (GOOGLE_JWKS_URL, APPLE_JWKS_URL):
             return httpx.Response(200, json={"keys": [self._jwk(name) for name in self.keys]})
+        if str(request.url) == APPLE_REVOKE_URL:
+            return httpx.Response(self.revoke_status)
         assert str(request.url) == APPLE_TOKEN_URL
         status, body = self.token_response or (
             200,

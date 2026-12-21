@@ -7,6 +7,25 @@
 import * as zod from 'zod';
 
 /**
+ * Apple's server calls this when someone changes how they use their Apple Account.
+ *
+ * `consent-revoked` ends the sessions, `account-deleted` starts the account deletion, and
+ * the email events update the address. The app never calls it.
+ * @summary Receive Apple Notification
+ */
+export const receiveAppleNotificationBodyPayloadMin = 1;
+export const receiveAppleNotificationBodyPayloadMax = 16384;
+
+export const ReceiveAppleNotificationBody = zod.object({
+  payload: zod
+    .string()
+    .min(receiveAppleNotificationBodyPayloadMin)
+    .max(receiveAppleNotificationBodyPayloadMax),
+});
+
+export const ReceiveAppleNotificationResponse = zod.void();
+
+/**
  * Revoke this device's refresh-token family.
  * @summary Sign Out
  */
@@ -66,13 +85,24 @@ export const CompleteOnboardingResponse = zod
         })
         .describe('The latest state of one kind. `current_version` is the one to accept.'),
     ),
+    deletion_requested_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]),
     email: zod.union([zod.string(), zod.null()]),
     id: zod.uuid(),
     name: zod.union([zod.string(), zod.null()]),
     needs_onboarding: zod.boolean(),
     phone: zod.union([zod.string(), zod.null()]),
+    purge_due_at: zod
+      .union([zod.iso.datetime({ offset: true }), zod.null()])
+      .describe('With `deletion_requested`: until then the account can be restored.'),
     role: zod.enum(['member', 'coordinator', 'admin']),
-    status: zod.enum(['pending', 'approved', 'rejected', 'suspended', 'purged']),
+    status: zod.enum([
+      'pending',
+      'approved',
+      'rejected',
+      'suspended',
+      'deletion_requested',
+      'purged',
+    ]),
     suspension_reason: zod.union([
       zod
         .enum(['coordinator', 'consent_withdrawn'])

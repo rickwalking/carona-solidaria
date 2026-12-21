@@ -1,40 +1,96 @@
-"""Membership use cases: sign-in, sessions, onboarding, consents, approval, suspension."""
+"""Membership use cases.
 
+MembershipService  sign-in, sessions, onboarding, profile, consents, approval, suspension
+AccountService     the member's own deletion, restore and export, and Apple's notifications
+DeletionTasks      what the worker and the CLI run: deletion steps, purges, retention
+"""
+
+import asyncio
 import hashlib
+import hmac
 import logging
 import secrets
+import time
 import uuid
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from http import HTTPStatus
-from typing import Protocol
+from typing import Any, Protocol
+
+from pydantic import SecretStr
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.access_tokens import ACCESS_TOKEN_TTL, AccessClaims
 from app.core.auth import AuthComponents
 from app.core.errors import AppError
-from app.core.identity import Provider, SsoCredentials
+from app.core.identity import (
+    AppleEvent,
+    AppleEventType,
+    AppleIdentityProvider,
+    AppleRevokeError,
+    Provider,
+    SsoCredentials,
+)
 from app.core.oidc import ProviderUnavailableError
+from app.core.purge_ledger import PurgeEntry, PurgeLedger
 from app.core.security import NotAuthenticatedError
 from app.core.settings import ConsentVersions
+from app.modules.membership.events import ContinueDeletion
 from app.modules.membership.models import (
     REQUIRED_CONSENTS,
+    SUBJECT_HASH_RETENTION,
     BirthDate,
     ConsentKind,
     ConsentVersionOutdatedError,
+    DeletionStep,
     Identity,
     Member,
     MemberStatus,
     PhoneNumber,
     RefreshToken,
+    StepStatus,
     SuspensionReason,
 )
-from app.modules.membership.schemas import ConsentRead, MemberRead, OnboardingCreate, SessionRead
+from app.modules.membership.repository import MembershipRepository
+from app.modules.membership.schemas import (
+    AccountExport,
+    ConsentExport,
+    ConsentRead,
+    IdentityExport,
+    MemberRead,
+    MemberUpdate,
+    OnboardingCreate,
+    SessionExport,
+    SessionRead,
+)
+from app.shared.clock import Clock
 from app.shared.ids import new_id
+
+__all__ = [
+    "AccountService",
+    "ContinueDeletion",
+    "CurrentMember",
+    "DeletionTasks",
+    "MembershipService",
+    "PersonalData",
+]
 
 # They may still sign in, to see their status and manage their consents, but a session
 # lasts only as long as its access token.
-NO_REFRESH = frozenset({MemberStatus.SUSPENDED, MemberStatus.PURGED})
+NO_REFRESH = frozenset(
+    {MemberStatus.SUSPENDED, MemberStatus.DELETION_REQUESTED, MemberStatus.PURGED}
+)
+# Names in `deletion_steps`. The other steps are named after the context that owns them.
+SESSIONS_STEP = "membership.sessions"
+APPLE_STEP = "membership.apple"
+# After a sign-in during the deletion, leave time to restore the account before the new
+# Apple authorization is revoked too.
+APPLE_REVOKE_DELAY = timedelta(hours=1)
+# The worker stops a task after 5 minutes. What is left over runs next time.
+TASK_BUDGET_SECONDS = 200
+# Else a step that hangs would use up the whole task, and every run after it.
+STEP_TIMEOUT_SECONDS = 30
 logger = logging.getLogger(__name__)
 
 
@@ -70,6 +126,8 @@ class Repository(Protocol):
     async def find_refresh_token(self, token_hash: bytes) -> RefreshToken | None: ...
     async def revoke_family(self, family_id: uuid.UUID, now: datetime) -> bool: ...
     async def revoke_all_families(self, member_id: uuid.UUID, now: datetime) -> None: ...
+    async def add_steps(self, steps: list[DeletionStep]) -> None: ...
+    async def lock_step(self, member_id: uuid.UUID, step: str) -> DeletionStep | None: ...
 
 
 def hash_token(token: str) -> bytes:
@@ -97,17 +155,32 @@ class MembershipService:
         identity = await self._repository.find_identity(verified.provider, verified.subject)
         if identity is None:
             identity = Identity(provider=verified.provider, subject=verified.subject)
-            created = await self._repository.add_member(Member.sign_up(verified.email), identity)
+            member = Member.sign_up(verified.email, self._auth.clock.now())
+            created = await self._repository.add_member(member, identity)
             if not created:
                 identity = await self._repository.find_identity(verified.provider, verified.subject)
         if identity is None:
             raise NotAuthenticatedError
-        member = await self._lock(identity.user_id)
-        identity.refresh_from(verified)
+        found = await self._repository.lock_member(identity.user_id)
+        if found is None or found.status is MemberStatus.PURGED:
+            # Purged since the identity was read. The next sign-in starts a new account.
+            raise NotAuthenticatedError
+        now = self._auth.clock.now()
+        identity.refresh_from(verified, now)
+        if found.status is MemberStatus.DELETION_REQUESTED and verified.apple_refresh_token_enc:
+            await self._revoke_again(found.id, now)
 
-        session = self._open_session(member, new_id(), self._auth.clock.now())
+        session = self._open_session(found, new_id(), now)
         await self._repository.commit()
         return session
+
+    async def _revoke_again(self, member_id: uuid.UUID, now: datetime) -> None:
+        """This sign-in gave Apple a new authorization, after the step that revokes it."""
+        due_at = now + APPLE_REVOKE_DELAY
+        if step := await self._repository.lock_step(member_id, APPLE_STEP):
+            step.reopen(due_at)
+        else:
+            await self._repository.add_steps([DeletionStep.start(member_id, APPLE_STEP, due_at)])
 
     async def refresh(self, refresh_token: str) -> SessionRead:
         """Rotate. A token that was already used revokes its whole family; one refused by
@@ -122,7 +195,9 @@ class MembershipService:
             # leads to one. A used token skips the limit, or a thief who keeps the device
             # at its limit would hide the reuse.
             self._auth.limits.device.check(str(found.family_id))
-        member = await self._lock(found.user_id)
+        member = await self._repository.lock_member(found.user_id)
+        if member is None:
+            raise InvalidRefreshTokenError
         # Read again under the lock: a concurrent request may have used it meanwhile.
         token = await self._repository.find_refresh_token(token_hash)
         if token is None:
@@ -195,6 +270,12 @@ class MembershipService:
         await self._repository.commit()
         return self._to_read(member)
 
+    async def update_profile(self, member_id: uuid.UUID, data: MemberUpdate) -> MemberRead:
+        member = await self._lock(member_id)
+        member.edit_profile(data.name, PhoneNumber(data.phone) if data.phone else None)
+        await self._repository.commit()
+        return self._to_read(member)
+
     async def grant_consent(
         self, member_id: uuid.UUID, kind: ConsentKind, version: str
     ) -> ConsentRead:
@@ -209,7 +290,7 @@ class MembershipService:
         member = await self._lock(member_id)
         now = self._auth.clock.now()
         member.withdraw_consent(kind, now)
-        if kind is ConsentKind.CHURCH_MEMBERSHIP and member.status is MemberStatus.APPROVED:
+        if kind is ConsentKind.CHURCH_MEMBERSHIP and member.standing is MemberStatus.APPROVED:
             await self._suspend(member, SuspensionReason.CONSENT_WITHDRAWN, now)
         await self._repository.commit()
 
@@ -250,7 +331,8 @@ class MembershipService:
 
     async def _lock(self, member_id: uuid.UUID) -> Member:
         member = await self._repository.lock_member(member_id)
-        if member is None:
+        # A tombstone must never get personal data again.
+        if member is None or member.status is MemberStatus.PURGED:
             raise MemberNotFoundError
         return member
 
@@ -270,6 +352,8 @@ class MembershipService:
             status=member.status,
             suspension_reason=member.suspension_reason,
             needs_onboarding=not member.is_onboarded,
+            deletion_requested_at=member.deletion_requested_at,
+            purge_due_at=member.purge_due_at,
             consents=[self._consent_to_read(member, kind) for kind in ConsentKind],
         )
 
@@ -286,3 +370,414 @@ class MembershipService:
             accepted_at=latest.accepted_at if latest else None,
             revoked_at=latest.revoked_at if latest else None,
         )
+
+
+# --- deletion, export and purge (ADR 0009) ----------------------------------------------
+
+
+type Hook = Callable[[AsyncSession, uuid.UUID], Awaitable[None]]
+
+
+@dataclass(frozen=True, slots=True)
+class PersonalData:
+    """What another context keeps about a member, and how to export and erase it.
+
+    Contexts build one in their `service` and `app/personal_data.py` lists them all. Every
+    hook gets the member's id, can run more than once and leaves the commit to the caller.
+    """
+
+    # Section of the export and name of the deletion step: "caronas".
+    name: str
+    # Everything the context holds about the member, exact points included, as JSON.
+    export: Callable[[AsyncSession, uuid.UUID], Awaitable[Mapping[str, Any]]]
+    # Day 30. Runs in the purge's transaction, which holds the member's row: never lock an
+    # event here (plan section 4b, lock order).
+    purge: Hook
+    # Right after the request: cancel rides and notify, drop devices. A transaction of its
+    # own with nothing locked. If the account is restored first, it is rolled back.
+    on_deletion_requested: Hook | None = None
+    # True while the tombstone must recognize the member if they come back (open reports).
+    must_recognize: Callable[[AsyncSession, uuid.UUID], Awaitable[bool]] | None = None
+
+
+async def start_deletion(
+    repository: MembershipRepository,
+    holders: Sequence[PersonalData],
+    member: Member,
+    now: datetime,
+) -> None:
+    """In the transaction of the request: end every session, and plan the other steps."""
+    await repository.revoke_all_families(member.id, now)
+    sessions = DeletionStep.start(member.id, SESSIONS_STEP, now)
+    sessions.claim(now)
+    sessions.succeed(now)
+    names = [h.name for h in holders if h.on_deletion_requested] + [APPLE_STEP]
+    await repository.add_steps(
+        [sessions, *(DeletionStep.start(member.id, name, now) for name in names)]
+    )
+    # Starts them at once. The periodic task finds them in the table anyway.
+    await repository.publish(ContinueDeletion(member_id=member.id))
+
+
+class AccountService:
+    """The member's own account. `member_id` always comes from the access token."""
+
+    def __init__(
+        self,
+        session: AsyncSession,
+        auth: AuthComponents,
+        consent_versions: ConsentVersions,
+        holders: Sequence[PersonalData],
+    ) -> None:
+        self._session, self._auth, self._holders = session, auth, holders
+        self._repository = MembershipRepository(session)
+        self._membership = MembershipService(self._repository, auth, consent_versions)
+
+    async def request_deletion(self, member_id: uuid.UUID) -> None:
+        """Deactivate now, purge in 30 days. Repeating it changes nothing."""
+        member = await self._lock(member_id)
+        now = self._auth.clock.now()
+        if member.request_deletion(now):
+            await start_deletion(self._repository, self._holders, member, now)
+            await self._repository.commit()
+            logger.info("account deletion requested", extra={"member_id": str(member.id)})
+
+    async def restore(self, member_id: uuid.UUID) -> MemberRead:
+        """Back to the status before the request. What the steps did is not undone."""
+        member = await self._lock(member_id)
+        member.restore(self._auth.clock.now())
+        await self._repository.delete_steps(member.id)
+        await self._repository.commit()
+        logger.info("account restored", extra={"member_id": str(member.id)})
+        return await self._membership.get_profile(member.id)
+
+    async def export(self, member_id: uuid.UUID) -> AccountExport:
+        profile = await self._membership.get_profile(member_id)
+        member = await self._repository.get_member(member_id)
+        if member is None:
+            raise MemberNotFoundError
+        return AccountExport(
+            generated_at=self._auth.clock.now(),
+            profile=profile,
+            created_at=member.created_at,
+            approved_at=member.approved_at,
+            identities=[
+                IdentityExport.model_validate(identity)
+                for identity in await self._repository.list_identities(member_id)
+            ],
+            consents=[ConsentExport.model_validate(consent) for consent in member.consents],
+            sessions=[
+                SessionExport.model_validate(token)
+                for token in await self._repository.list_refresh_tokens(member_id)
+            ],
+            other={h.name: dict(await h.export(self._session, member_id)) for h in self._holders},
+        )
+
+    async def on_apple_notification(self, payload: str) -> None:
+        """Apple signs these, so the subject is proven. An unknown one is not an error: the
+        account may be purged already."""
+        if self._auth.apple is None:
+            raise ProviderUnavailableError
+        event = await self._auth.apple.read_notification(payload)
+        if event is None:
+            return
+        identity = await self._repository.find_identity(Provider.APPLE, event.subject)
+        if identity is None:
+            return
+        member = await self._repository.lock_member(identity.user_id)
+        # Read again under the lock.
+        identity = await self._repository.find_identity(Provider.APPLE, event.subject)
+        if member is None or member.status is MemberStatus.PURGED or identity is None:
+            return
+        if identity.signed_in_at is not None and event.occurred_at < identity.signed_in_at:
+            # Replayed or late: the person has signed in with Apple again since.
+            logger.info("outdated Apple notification", extra={"apple_event": event.type})
+            return
+        await self._apply(event, member, identity)
+        await self._repository.commit()
+        logger.info(
+            "Apple notification applied",
+            extra={"apple_event": event.type, "member_id": str(member.id)},
+        )
+
+    async def _apply(self, event: AppleEvent, member: Member, identity: Identity) -> None:
+        now = self._auth.clock.now()
+        match event.type:
+            case AppleEventType.EMAIL_ENABLED | AppleEventType.EMAIL_DISABLED:
+                # A disabled relay address reaches nobody, so there is no reason to keep it.
+                enabled = event.type is AppleEventType.EMAIL_ENABLED
+                email = event.email if enabled else None
+                if member.email == identity.email_at_provider:
+                    member.email = email
+                identity.email_at_provider = email
+            case AppleEventType.CONSENT_REVOKED:
+                # The person stopped using Apple with the app: sign out, keep the account.
+                identity.apple_refresh_token_enc = None
+                await self._repository.revoke_all_families(member.id, now)
+            case AppleEventType.ACCOUNT_DELETED:
+                # Nobody can sign in to this account any more.
+                identity.apple_refresh_token_enc = None
+                if member.request_deletion(now):
+                    await start_deletion(self._repository, self._holders, member, now)
+
+    async def _lock(self, member_id: uuid.UUID) -> Member:
+        member = await self._repository.lock_member(member_id)
+        if member is None or member.status is MemberStatus.PURGED:
+            raise MemberNotFoundError
+        return member
+
+
+class PurgeFailedError(Exception):
+    """Some accounts could not be purged. The next run tries them again."""
+
+
+def hash_subject(pepper: SecretStr, provider: Provider, subject: str) -> str:
+    """Recognizes a provider account without storing it."""
+    key = pepper.get_secret_value().encode()
+    return hmac.new(key, f"{provider}:{subject}".encode(), hashlib.sha256).hexdigest()
+
+
+class _Deadline:
+    def __init__(self) -> None:
+        self._at = time.monotonic() + TASK_BUDGET_SECONDS
+
+    @property
+    def is_over(self) -> bool:
+        return time.monotonic() >= self._at
+
+
+class DeletionTasks:
+    """Every method commits per member or per step, and continues where it stopped."""
+
+    def __init__(
+        self,
+        holders: Sequence[PersonalData],
+        apple: AppleIdentityProvider | None,
+        ledger: PurgeLedger,
+        pepper: SecretStr | None,
+        clock: Clock,
+    ) -> None:
+        self._holders, self._apple, self._ledger = holders, apple, ledger
+        self._pepper, self._clock = pepper, clock
+
+    # --- steps --------------------------------------------------------------------------
+
+    async def continue_deletion(self, session: AsyncSession, job: ContinueDeletion) -> None:
+        """Handler. A failed step keeps its own schedule, so the job itself succeeds. When a
+        step gives up, this job goes to the dead letters, and replaying it starts over."""
+        repository = MembershipRepository(session)
+        member = await repository.lock_member(job.member_id)
+        if member is None or member.status is not MemberStatus.DELETION_REQUESTED:
+            return
+        now = self._clock.now()
+        for step in await repository.list_steps(job.member_id, StepStatus.FAILED):
+            step.reopen(now)
+        await repository.commit()
+        for member_id, name in await repository.due_steps(now, job.member_id):
+            await self._run_step(session, member_id, name)
+
+    async def run_due_steps(self, session: AsyncSession) -> None:
+        deadline = _Deadline()
+        for member_id, name in await MembershipRepository(session).due_steps(self._clock.now()):
+            if deadline.is_over:
+                break
+            await self._run_step(session, member_id, name)
+
+    async def _run_step(self, session: AsyncSession, member_id: uuid.UUID, name: str) -> None:
+        repository = MembershipRepository(session)
+        step = await repository.lock_step(member_id, name)
+        if step is None or step.status is not StepStatus.PENDING:
+            await repository.rollback()
+            return
+        if step.is_exhausted:
+            # The last try was killed before it could record anything.
+            step.give_up(step.last_error or "killed", self._clock.now())
+            await self._report_failure(repository, step, None)
+            return
+        claim_id = step.claim(self._clock.now())
+        await repository.commit()
+
+        extra = {"member_id": str(member_id), "step": name}
+        try:
+            async with asyncio.timeout(STEP_TIMEOUT_SECONDS):
+                await self._work(session, member_id, name)
+            # After the work, so its own lock order holds. Without this claim, the member
+            # restored the account or signed in with Apple meanwhile: the step runs again if
+            # it is still there.
+            step = await repository.lock_step(member_id, name)
+            if step is None or step.claim_id != claim_id:
+                await repository.rollback()
+                return
+            step.succeed(self._clock.now())
+            await repository.commit()
+            logger.info("deletion step done", extra=extra)
+        except Exception as exc:
+            await repository.rollback()
+            step = await repository.lock_step(member_id, name)
+            if step is None or step.claim_id != claim_id:
+                await repository.rollback()
+                return
+            step.fail(f"{type(exc).__module__}.{type(exc).__qualname__}", self._clock.now())
+            await self._report_failure(repository, step, exc)
+
+    async def _work(self, session: AsyncSession, member_id: uuid.UUID, name: str) -> None:
+        if name == APPLE_STEP:
+            await self._revoke_apple(MembershipRepository(session), member_id)
+            return
+        hook = next(h.on_deletion_requested for h in self._holders if h.name == name)
+        if hook:
+            await hook(session, member_id)
+
+    async def _revoke_apple(self, repository: MembershipRepository, member_id: uuid.UUID) -> None:
+        identities = await repository.list_identities(member_id)
+        tokens = [i.apple_refresh_token_enc for i in identities if i.apple_refresh_token_enc]
+        await repository.commit()  # No transaction stays open during the calls.
+        for token in tokens:
+            if self._apple is None:
+                raise AppleRevokeError
+            await self._apple.revoke(token)
+            await repository.forget_apple_token(token)
+
+    async def _report_failure(
+        self, repository: MembershipRepository, step: DeletionStep, exc: Exception | None
+    ) -> None:
+        member_id = step.member_id
+        extra = {"member_id": str(member_id), "step": step.step, "attempts": step.attempts}
+        gave_up = step.status is StepStatus.FAILED
+        if gave_up:
+            await repository.dead_letter(
+                ContinueDeletion(member_id=member_id),
+                handler=step.step,
+                last_error=step.last_error or "",
+                failed_at=self._clock.now().isoformat(),
+            )
+        await repository.commit()
+        if gave_up:
+            logger.error("deletion step gave up", exc_info=exc, extra=extra)
+        else:
+            logger.warning("deletion step will be retried", exc_info=exc, extra=extra)
+
+    # --- purge --------------------------------------------------------------------------
+
+    async def purge_due_accounts(self, session: AsyncSession) -> None:
+        """Pending accounts that waited 30 days, and deletions requested 30 days ago."""
+        repository, now = MembershipRepository(session), self._clock.now()
+        for member_id in await repository.expired_pending(now):
+            # Committed first. From here nobody can approve or restore the account, so the
+            # ledger never names one that lives on.
+            member = await repository.lock_member(member_id)
+            if member and member.expire(now):
+                await start_deletion(repository, self._holders, member, now)
+            await repository.commit()
+        await self.purge_requested(session, _Deadline())
+
+    async def purge_requested(
+        self, session: AsyncSession, deadline: _Deadline | None = None
+    ) -> None:
+        """Without a deadline every due account gets its turn."""
+        repository, failed = MembershipRepository(session), 0
+        for member_id in await repository.due_purges(self._clock.now()):
+            if deadline and deadline.is_over:
+                break
+            try:
+                await self._purge_if_due(session, member_id)
+            except Exception as exc:
+                await repository.rollback()
+                failed += 1
+                logger.warning("purge failed", exc_info=exc, extra={"member_id": str(member_id)})
+        if failed:
+            raise PurgeFailedError
+
+    async def _purge_if_due(self, session: AsyncSession, member_id: uuid.UUID) -> None:
+        repository = MembershipRepository(session)
+        now = self._clock.now()
+        member = await repository.get_member(member_id)
+        if member is not None and member.gives_steps_time(now):
+            steps = [name for _, name in await repository.due_steps(now, member_id)]
+        else:  # A last try for each open step.
+            steps = [s.step for s in await repository.list_steps(member_id, StepStatus.PENDING)]
+        await repository.commit()
+        for name in steps:
+            await self._run_step(session, member_id, name)
+
+        now = self._clock.now()
+        member = await repository.lock_member(member_id)
+        if member is None or not member.is_purge_due(now):
+            await repository.rollback()
+            return
+        if member.gives_steps_time(now) and await repository.list_steps(
+            member_id, StepStatus.PENDING
+        ):
+            await repository.rollback()
+            logger.info("purge waits for a step", extra={"member_id": str(member_id)})
+            return
+        unfinished = await self._erase(session, member, now)
+        # The last thing before the commit: without the entry, a restored backup would bring
+        # the data back. If the commit fails, the next run purges the account again.
+        await self._ledger.append(PurgeEntry(member_id, now))
+        await repository.commit()
+        logger.info("account purged", extra={"member_id": str(member_id)})
+        for name in unfinished:
+            logger.error(
+                "purged before a deletion step was done",
+                extra={"member_id": str(member_id), "step": name},
+            )
+
+    async def _erase(self, session: AsyncSession, member: Member, purged_at: datetime) -> list[str]:
+        """Returns the steps that were still open."""
+        repository = MembershipRepository(session)
+        hashes: list[str] | None = None
+        if await self._must_recognize(session, member.id):
+            if self._pepper is None:
+                raise PurgeFailedError
+            hashes = [
+                hash_subject(self._pepper, identity.provider, identity.subject)
+                for identity in await repository.list_identities(member.id)
+            ]
+        for holder in self._holders:
+            await holder.purge(session, member.id)
+        unfinished = await repository.list_steps(member.id, StepStatus.PENDING)
+        for step in unfinished:
+            step.give_up(step.last_error or "purged first", purged_at)
+        await repository.delete_member_rows(member.id)
+        member.become_tombstone(purged_at, hashes)
+        await repository.flush()
+        return [step.step for step in unfinished]
+
+    async def _must_recognize(self, session: AsyncSession, member_id: uuid.UUID) -> bool:
+        for holder in self._holders:
+            if holder.must_recognize and await holder.must_recognize(session, member_id):
+                return True
+        return False
+
+    async def replay_purges(self, session: AsyncSession) -> int:
+        """After a restore: purge again every account in the ledger, whatever its status in
+        the backup, and then the deletions that are due. Returns how many came back."""
+        repository, replayed = MembershipRepository(session), 0
+        for entry in await self._ledger.entries():
+            member = await repository.lock_member(entry.user_id)
+            if member is not None and member.status is not MemberStatus.PURGED:
+                await self._erase(session, member, entry.purged_at)
+                replayed += 1
+            await repository.commit()
+        await self.purge_requested(session)
+        return replayed
+
+    # --- retention ----------------------------------------------------------------------
+
+    async def forget_subject_hashes(self, session: AsyncSession) -> None:
+        """They stay for a year at most, and only while a report needs them."""
+        repository = MembershipRepository(session)
+        for member_id in await repository.recognizable_tombstones():
+            member = await repository.lock_member(member_id)
+            if member is None or member.purged_at is None:
+                continue
+            is_old = self._clock.now() - member.purged_at >= SUBJECT_HASH_RETENTION
+            if is_old or not await self._must_recognize(session, member_id):
+                member.sso_subject_hashes = None
+            await repository.commit()
+
+    async def delete_expired_refresh_tokens(self, session: AsyncSession) -> None:
+        count = await MembershipRepository(session).delete_expired_refresh_tokens(self._clock.now())
+        if count:
+            logger.info("expired refresh tokens deleted", extra={"rows": count})

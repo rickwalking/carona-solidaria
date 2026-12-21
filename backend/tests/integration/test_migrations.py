@@ -92,3 +92,48 @@ def test_autogenerate_handles_geo_point_columns(empty_database: Database, tmp_pa
     command.downgrade(config, "-1")
     command.upgrade(config, "head")
     command.check(config)
+
+
+def test_existing_members_survive_0005_both_ways(empty_database: Database) -> None:
+    """An account waiting for its deletion goes back to its earlier status in a downgrade."""
+
+    def run(statement: str) -> list[tuple[object, ...]]:
+        async def execute() -> list[tuple[object, ...]]:
+            connection = await asyncpg.connect(empty_database.dsn("postgres"))
+            try:
+                return [tuple(row) for row in await connection.fetch(statement)]
+            finally:
+                await connection.close()
+
+        return asyncio.run(execute())
+
+    config = empty_database.alembic_config()
+    command.upgrade(config, "0003")
+    run(
+        "INSERT INTO users (id, role, status, suspension_reason, created_at, updated_at) VALUES"
+        " (gen_random_uuid(), 'member', 'pending', NULL, '2026-01-01', now()),"
+        " (gen_random_uuid(), 'member', 'suspended', 'coordinator', '2026-01-01', now())"
+    )
+    run(
+        "INSERT INTO identities (id, user_id, provider, subject, created_at)"
+        " SELECT gen_random_uuid(), id, 'apple', id::text, '2026-01-01' FROM users"
+    )
+    command.upgrade(config, "0005")
+    assert run("SELECT DISTINCT pending_since = created_at FROM users") == [(True,)]
+    assert run("SELECT DISTINCT signed_in_at = created_at FROM identities") == [(True,)]
+    run(
+        "UPDATE users SET status_before_deletion = status, status = 'deletion_requested',"
+        " deletion_requested_at = now(), purge_due_at = now()"
+    )
+    run(
+        "INSERT INTO users (id, role, status, pending_since, purged_at, created_at, updated_at)"
+        " VALUES (gen_random_uuid(), 'member', 'purged', now(), now(), now(), '2026-02-01')"
+    )
+    command.downgrade(config, "0003")
+    assert run("SELECT status::text, suspension_reason::text FROM users ORDER BY 1") == [
+        ("pending", None),
+        ("purged", None),
+        ("suspended", "coordinator"),
+    ]
+    command.upgrade(config, "head")
+    assert run("SELECT purged_at = updated_at FROM users WHERE status = 'purged'") == [(True,)]

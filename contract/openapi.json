@@ -1,6 +1,78 @@
 {
   "components": {
     "schemas": {
+      "AccountExport": {
+        "description": "Everything the app keeps about the caller (LGPD Art. 18).",
+        "properties": {
+          "approved_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved At"
+          },
+          "consents": {
+            "items": {
+              "$ref": "#/components/schemas/ConsentExport"
+            },
+            "title": "Consents",
+            "type": "array"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "generated_at": {
+            "format": "date-time",
+            "title": "Generated At",
+            "type": "string"
+          },
+          "identities": {
+            "items": {
+              "$ref": "#/components/schemas/IdentityExport"
+            },
+            "title": "Identities",
+            "type": "array"
+          },
+          "other": {
+            "additionalProperties": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "description": "Data of the other parts of the app.",
+            "title": "Other",
+            "type": "object"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/MemberRead"
+          },
+          "sessions": {
+            "items": {
+              "$ref": "#/components/schemas/SessionExport"
+            },
+            "title": "Sessions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "generated_at",
+          "profile",
+          "created_at",
+          "approved_at",
+          "identities",
+          "consents",
+          "sessions",
+          "other"
+        ],
+        "title": "AccountExport",
+        "type": "object"
+      },
       "AppConfigRead": {
         "description": "What the app needs before sign-in. Public: it must never carry personal data.",
         "properties": {
@@ -58,6 +130,21 @@
         "title": "AppConfigRead",
         "type": "object"
       },
+      "AppleNotificationCreate": {
+        "properties": {
+          "payload": {
+            "maxLength": 16384,
+            "minLength": 1,
+            "title": "Payload",
+            "type": "string"
+          }
+        },
+        "required": [
+          "payload"
+        ],
+        "title": "AppleNotificationCreate",
+        "type": "object"
+      },
       "AppleSsoCreate": {
         "properties": {
           "authorization_code": {
@@ -92,6 +179,42 @@
           "authorization_code"
         ],
         "title": "AppleSsoCreate",
+        "type": "object"
+      },
+      "ConsentExport": {
+        "properties": {
+          "accepted_at": {
+            "format": "date-time",
+            "title": "Accepted At",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ConsentKind"
+          },
+          "revoked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked At"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "version",
+          "accepted_at",
+          "revoked_at"
+        ],
+        "title": "ConsentExport",
         "type": "object"
       },
       "ConsentKind": {
@@ -266,6 +389,59 @@
         "title": "HealthRead",
         "type": "object"
       },
+      "IdentityExport": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "email_at_provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email At Provider"
+          },
+          "has_apple_authorization": {
+            "title": "Has Apple Authorization",
+            "type": "boolean"
+          },
+          "provider": {
+            "$ref": "#/components/schemas/Provider"
+          },
+          "signed_in_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signed In At"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "subject",
+          "email_at_provider",
+          "created_at",
+          "signed_in_at",
+          "has_apple_authorization"
+        ],
+        "title": "IdentityExport",
+        "type": "object"
+      },
       "InvalidParam": {
         "properties": {
           "code": {
@@ -316,6 +492,18 @@
             "title": "Consents",
             "type": "array"
           },
+          "deletion_requested_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deletion Requested At"
+          },
           "email": {
             "anyOf": [
               {
@@ -358,6 +546,19 @@
             ],
             "title": "Phone"
           },
+          "purge_due_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With `deletion_requested`: until then the account can be restored.",
+            "title": "Purge Due At"
+          },
           "role": {
             "$ref": "#/components/schemas/Role"
           },
@@ -385,6 +586,8 @@
           "status",
           "suspension_reason",
           "needs_onboarding",
+          "deletion_requested_at",
+          "purge_due_at",
           "consents"
         ],
         "title": "MemberRead",
@@ -396,10 +599,44 @@
           "approved",
           "rejected",
           "suspended",
+          "deletion_requested",
           "purged"
         ],
         "title": "MemberStatus",
         "type": "string"
+      },
+      "MemberUpdate": {
+        "description": "What a member may change. A field left out, or null, keeps its value.",
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 2,
+                "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "pattern": "^\\+55[1-9][1-9](?:9[0-9]{8}|[2-5][0-9]{7})$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          }
+        },
+        "title": "MemberUpdate",
+        "type": "object"
       },
       "OnboardingConsent": {
         "properties": {
@@ -524,6 +761,14 @@
         "title": "Problem",
         "type": "object"
       },
+      "Provider": {
+        "enum": [
+          "google",
+          "apple"
+        ],
+        "title": "Provider",
+        "type": "string"
+      },
       "ReadyRead": {
         "properties": {
           "status": {
@@ -546,6 +791,40 @@
         ],
         "title": "Role",
         "type": "string"
+      },
+      "SessionExport": {
+        "description": "One token of a session, without anything that could be used to sign in.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "revoked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked At"
+          }
+        },
+        "required": [
+          "created_at",
+          "expires_at",
+          "revoked_at"
+        ],
+        "title": "SessionExport",
+        "type": "object"
       },
       "SessionRead": {
         "properties": {
@@ -654,6 +933,61 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/auth/apple/notifications": {
+      "post": {
+        "description": "Apple's server calls this when someone changes how they use their Apple Account.\n\n`consent-revoked` ends the sessions, `account-deleted` starts the account deletion, and\nthe email events update the address. The app never calls it.",
+        "operationId": "receiveAppleNotification",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppleNotificationCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`invalid-apple-notification`: not signed by Apple for this app"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`provider-unavailable`"
+          }
+        },
+        "summary": "Receive Apple Notification",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/v1/auth/logout": {
       "post": {
         "description": "Revoke this device's refresh-token family.",
@@ -737,7 +1071,7 @@
                 }
               }
             },
-            "description": "`already-onboarded`"
+            "description": "`already-onboarded` or `deletion-requested`"
           },
           "422": {
             "content": {
@@ -946,6 +1280,34 @@
       }
     },
     "/api/v1/me": {
+      "delete": {
+        "description": "Delete the caller's account.\n\nIt is deactivated at once and every session ends. After 30 days all personal data is\nerased; until then the member can sign in again and restore it. Repeating the request\ndoes not move the date.",
+        "operationId": "deleteMe",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`not-authenticated`"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Me",
+        "tags": [
+          "me"
+        ]
+      },
       "get": {
         "description": "The caller's profile, account status and consents.",
         "operationId": "getMe",
@@ -977,6 +1339,71 @@
           }
         ],
         "summary": "Get Me",
+        "tags": [
+          "me"
+        ]
+      },
+      "patch": {
+        "description": "Change the caller's name or phone.",
+        "operationId": "updateMe",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemberUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`not-authenticated`"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`not-onboarded` or `deletion-requested`"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Me",
         "tags": [
           "me"
         ]
@@ -1092,6 +1519,90 @@
           }
         ],
         "summary": "Grant Consent",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/api/v1/me/export": {
+      "get": {
+        "description": "Everything the app keeps about the caller, in any account status.",
+        "operationId": "exportMe",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountExport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`not-authenticated`"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Export Me",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/api/v1/me/restore": {
+      "post": {
+        "description": "Cancel the deletion. The account gets its earlier status back; cancelled rides do not\ncome back.",
+        "operationId": "restoreMe",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`not-authenticated`"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`deletion-not-requested` or `restore-window-closed`"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Restore Me",
         "tags": [
           "me"
         ]

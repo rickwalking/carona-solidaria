@@ -20,7 +20,15 @@ import type {
   UseQueryResult,
 } from '@tanstack/react-query';
 
-import type { ConsentKind, ConsentRead, ConsentUpdate, MemberRead, Problem } from '../../model';
+import type {
+  AccountExport,
+  ConsentKind,
+  ConsentRead,
+  ConsentUpdate,
+  MemberRead,
+  MemberUpdate,
+  Problem,
+} from '../../model';
 
 import { apiFetch } from '../../../client';
 import type { ErrorType } from '../../../client';
@@ -77,6 +85,69 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
   return result;
 };
 
+export const getDeleteMeUrl = () => {
+  return `/api/v1/me`;
+};
+
+/**
+ * Delete the caller's account.
+ *
+ * It is deactivated at once and every session ends. After 30 days all personal data is
+ * erased; until then the member can sign in again and restore it. Repeating the request
+ * does not move the date.
+ * @summary Delete Me
+ */
+export const deleteMe = async (options?: Parameters<typeof apiFetch>[1]): Promise<void> => {
+  return apiFetch<void>(getDeleteMeUrl(), {
+    ...options,
+    method: 'DELETE',
+  });
+};
+
+export const getDeleteMeMutationKey = () => ['deleteMe'] as const;
+
+export const getDeleteMeMutationOptions = <
+  TError = ErrorType<Problem>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<Awaited<ReturnType<typeof deleteMe>>, TError, void, TContext>;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<Awaited<ReturnType<typeof deleteMe>>, TError, void, TContext> => {
+  const mutationKey = getDeleteMeMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteMe>>, void> = () => {
+    return deleteMe(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type DeleteMeMutationResult = NonNullable<Awaited<ReturnType<typeof deleteMe>>>;
+
+export type DeleteMeMutationError = ErrorType<Problem>;
+
+/**
+ * Delete the caller's account.
+ *
+ * It is deactivated at once and every session ends. After 30 days all personal data is
+ * erased; until then the member can sign in again and restore it. Repeating the request
+ * does not move the date.
+ * @summary Delete Me
+ */
+export const useDeleteMe = <TError = ErrorType<Problem>, TContext = unknown>(
+  options?: {
+    mutation?: UseMutationOptions<Awaited<ReturnType<typeof deleteMe>>, TError, void, TContext>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<Awaited<ReturnType<typeof deleteMe>>, TError, void, TContext> => {
+  return useMutation(getDeleteMeMutationOptions(options), queryClient);
+};
 export const getGetMeUrl = () => {
   return `/api/v1/me`;
 };
@@ -202,6 +273,92 @@ export function useGetMe<TData = Awaited<ReturnType<typeof getMe>>, TError = Err
   return withQueryKey(query, queryOptions.queryKey);
 }
 
+export const getUpdateMeUrl = () => {
+  return `/api/v1/me`;
+};
+
+/**
+ * Change the caller's name or phone.
+ * @summary Update Me
+ */
+export const updateMe = async (
+  memberUpdate: MemberUpdate,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<MemberRead> => {
+  return apiFetch<MemberRead>(getUpdateMeUrl(), {
+    ...options,
+    method: 'PATCH',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(memberUpdate),
+  });
+};
+
+export const getUpdateMeMutationKey = () => ['updateMe'] as const;
+
+export const getUpdateMeMutationOptions = <
+  TError = ErrorType<Problem>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateMe>>,
+    TError,
+    UpdateMeMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateMe>>,
+  TError,
+  UpdateMeMutationVariables,
+  TContext
+> => {
+  const mutationKey = getUpdateMeMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateMe>>,
+    UpdateMeMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return updateMe(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateMeMutationResult = NonNullable<Awaited<ReturnType<typeof updateMe>>>;
+export type UpdateMeMutationBody = MemberUpdate;
+export type UpdateMeMutationError = ErrorType<Problem>;
+export type UpdateMeMutationVariables = { data: MemberUpdate };
+
+/**
+ * Change the caller's name or phone.
+ * @summary Update Me
+ */
+export const useUpdateMe = <TError = ErrorType<Problem>, TContext = unknown>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof updateMe>>,
+      TError,
+      UpdateMeMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof updateMe>>,
+  TError,
+  UpdateMeMutationVariables,
+  TContext
+> => {
+  return useMutation(getUpdateMeMutationOptions(options), queryClient);
+};
 export const getWithdrawConsentUrl = (kind: ConsentKind) => {
   return `/api/v1/me/consents/${kind}`;
 };
@@ -380,4 +537,200 @@ export const useGrantConsent = <TError = ErrorType<Problem>, TContext = unknown>
   TContext
 > => {
   return useMutation(getGrantConsentMutationOptions(options), queryClient);
+};
+export const getExportMeUrl = () => {
+  return `/api/v1/me/export`;
+};
+
+/**
+ * Everything the app keeps about the caller, in any account status.
+ * @summary Export Me
+ */
+export const exportMe = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AccountExport> => {
+  return apiFetch<AccountExport>(getExportMeUrl(), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getExportMeQueryKey = () => {
+  const queryKey = [`/api/v1/me/export`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof exportMe>>,
+    ErrorType<Problem>
+  >;
+};
+
+export const getExportMeQueryOptions = <
+  TData = Awaited<ReturnType<typeof exportMe>>,
+  TError = ErrorType<Problem>,
+>(options?: {
+  query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof exportMe>>, TError, TData>>;
+  request?: SecondParameter<typeof apiFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getExportMeQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof exportMe>>> = ({ signal }) =>
+    exportMe({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof exportMe>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof exportMe>>, TError> };
+};
+
+export type ExportMeQueryResult = NonNullable<Awaited<ReturnType<typeof exportMe>>>;
+export type ExportMeQueryError = ErrorType<Problem>;
+
+/**
+ * Everything the app keeps about the caller, in any account status.
+ * @summary Export Me
+ */
+export function useExportMe<
+  TData = Awaited<ReturnType<typeof exportMe>>,
+  TError = ErrorType<Problem>,
+>(
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof exportMe>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof exportMe>>,
+          TError,
+          Awaited<ReturnType<typeof exportMe>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof exportMe>>, TError>;
+};
+/**
+ * Everything the app keeps about the caller, in any account status.
+ * @summary Export Me
+ */
+export function useExportMe<
+  TData = Awaited<ReturnType<typeof exportMe>>,
+  TError = ErrorType<Problem>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof exportMe>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof exportMe>>,
+          TError,
+          Awaited<ReturnType<typeof exportMe>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof exportMe>>, TError>;
+};
+/**
+ * Everything the app keeps about the caller, in any account status.
+ * @summary Export Me
+ */
+export function useExportMe<
+  TData = Awaited<ReturnType<typeof exportMe>>,
+  TError = ErrorType<Problem>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof exportMe>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof exportMe>>, TError>;
+};
+/**
+ * Everything the app keeps about the caller, in any account status.
+ * @summary Export Me
+ */
+export function useExportMe<
+  TData = Awaited<ReturnType<typeof exportMe>>,
+  TError = ErrorType<Problem>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof exportMe>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof exportMe>>, TError>;
+} {
+  const queryOptions = getExportMeQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof exportMe>>, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getRestoreMeUrl = () => {
+  return `/api/v1/me/restore`;
+};
+
+/**
+ * Cancel the deletion. The account gets its earlier status back; cancelled rides do not
+ * come back.
+ * @summary Restore Me
+ */
+export const restoreMe = async (options?: Parameters<typeof apiFetch>[1]): Promise<MemberRead> => {
+  return apiFetch<MemberRead>(getRestoreMeUrl(), {
+    ...options,
+    method: 'POST',
+  });
+};
+
+export const getRestoreMeMutationKey = () => ['restoreMe'] as const;
+
+export const getRestoreMeMutationOptions = <
+  TError = ErrorType<Problem>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<Awaited<ReturnType<typeof restoreMe>>, TError, void, TContext>;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<Awaited<ReturnType<typeof restoreMe>>, TError, void, TContext> => {
+  const mutationKey = getRestoreMeMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<Awaited<ReturnType<typeof restoreMe>>, void> = () => {
+    return restoreMe(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RestoreMeMutationResult = NonNullable<Awaited<ReturnType<typeof restoreMe>>>;
+
+export type RestoreMeMutationError = ErrorType<Problem>;
+
+/**
+ * Cancel the deletion. The account gets its earlier status back; cancelled rides do not
+ * come back.
+ * @summary Restore Me
+ */
+export const useRestoreMe = <TError = ErrorType<Problem>, TContext = unknown>(
+  options?: {
+    mutation?: UseMutationOptions<Awaited<ReturnType<typeof restoreMe>>, TError, void, TContext>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<Awaited<ReturnType<typeof restoreMe>>, TError, void, TContext> => {
+  return useMutation(getRestoreMeMutationOptions(options), queryClient);
 };
