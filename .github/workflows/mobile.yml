@@ -1,0 +1,46 @@
+# Mobile gates: scripts/ci/gates.sh full mobile (tsc, eslint, prettier, jest + coverage,
+# expo-doctor, npm audit). Staged activation: the gates report NOT ACTIVE until
+# mobile/package.json exists (CS-003), then run on every change. Same script as
+# `make gates-full`.
+name: mobile
+
+on:
+  push:
+    branches: [main, carona-solidaria-app]
+    paths:
+      - "mobile/**"
+      - "scripts/ci/**"
+      - "Makefile"
+      - ".github/workflows/mobile.yml"
+  pull_request:
+    paths:
+      - "mobile/**"
+      - "scripts/ci/**"
+      - "Makefile"
+      - ".github/workflows/mobile.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gates:
+    name: mobile gates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: hashFiles('mobile/package-lock.json') != ''
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: mobile/package.json
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - name: scripts/ci/gates.sh full mobile
+        run: scripts/ci/gates.sh full mobile

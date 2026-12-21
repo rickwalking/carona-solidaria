@@ -1,0 +1,61 @@
+# Backend rules (FastAPI, Python 3.14)
+
+Adds to the root `CLAUDE.md` (the 13 rules apply here unchanged). Plan: sections 4, 4b, 5,
+6 and 7 of `_bmad-output/arch/CS-000.arch-plan.md`; ADRs 0002, 0004–0008, 0011.
+
+## Tooling
+
+- Python 3.14 managed by **uv** (`backend/.python-version`, `uv.lock` committed). Use
+  `uv run --locked ...`; never `pip install`. Adding a runtime dependency needs approval
+  (root rule 9); dev tools go in the `dev` dependency group.
+- Gates (from the repo root): `scripts/ci/gates.sh fast backend` /
+  `scripts/ci/gates.sh full backend`. They run `ruff check`, `ruff format --check`,
+  `mypy --strict`, `lint-imports`, pytest, coverage (85% overall, 100% on the Caronas
+  privacy module and the Membership approval gate) and pip-audit.
+- Ruff includes the bandit (`S`) rules. Relative imports are banned; import from `app.`.
+
+## Layout and layering
+
+- `app/main.py` exposes `create_app() -> FastAPI` (the app factory). `make contract`
+  imports it to write `contract/openapi.json`; keep it import-safe (no I/O at import).
+- `app/core` (settings, DB session, security, errors, logging), `app/shared` (DDD kernel),
+  `app/modules/{membership,events,caronas,notifications}` (bounded contexts), `app/admin`.
+- Inside a module: router → service → repository. Routers hold no business logic.
+  Repositories are the only place that touches SQLAlchemy queries and PostGIS functions.
+- SQLAlchemy models are the aggregates: behavior methods enforce invariants. Aggregate
+  code never uses the session or runs queries (import-linter enforces it).
+- A context never imports another context's `models` or `repository`; it calls the other
+  context's service. import-linter contracts live in `pyproject.toml` and only grow.
+
+## Async and database
+
+- SQLAlchemy 2.1 async with asyncpg. One `AsyncSession` per request, injected through a
+  dependency; never create sessions in services or keep them in module globals.
+- Mutations that guard rides go through `acquire_ride_guards()` (row locks in the fixed
+  order event → users by id → offer). Never read a guard row without its lock.
+- IDs are UUIDv7 (`uuid.uuid7()`). Timestamps are timezone-aware UTC (ruff `DTZ`).
+- Schema changes only through Alembic migrations, reviewed by hand, with a working
+  downgrade. The app role never writes `event_commitments` (ADR-0011).
+
+## API
+
+- Prefix `/api/v1`. Errors are RFC 9457 problem+json with a stable `type` code; messages
+  are codes, not pt-BR text.
+- Pydantic v2 schemas are named `<Thing>Create`, `<Thing>Update`, `<Thing>Read` (and
+  `<Thing>Public` for privacy-reduced views). Response schemas exclude exact points by
+  default; only the reveal schema carries them.
+- Every member route depends on `get_approved_user`; the structural route test fails on
+  any route outside the allowlist that does not.
+
+## Logging, events, PII
+
+- Structured JSON logs with request id; IDs only. Never log coordinates, phones, emails,
+  names or tokens. Sentry: `send_default_pii=False` plus the `before_send` scrubber.
+- Domain event / pgmq payloads carry IDs and enums only; handlers reload current state.
+
+## Tests
+
+- `tests/unit`: pure services and policies with fake repositories. Written first.
+- `tests/integration`: httpx `AsyncClient` against our own DB image (PG18 + PostGIS +
+  pgmq) through testcontainers, savepoint rollback per test. No SQLite, ever.
+- No `pytest.skip`/`xfail` without a linked reason; `xfail_strict` is on.

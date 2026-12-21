@@ -1,0 +1,6 @@
+# gitleaks configuration. Extends the upstream default rule set; rules may only be
+# added here (ratchet). Do not add allowlists without an ADR-linked reason.
+title = "carona-solidaria"
+
+[extend]
+useDefault = true
