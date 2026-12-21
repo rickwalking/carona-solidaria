@@ -4,16 +4,29 @@ version = "0.1.0"
 description = "Carona Solidária API and worker."
 readme = "README.md"
 requires-python = ">=3.14,<3.15"
-dependencies = []
+dependencies = [
+    "alembic>=1.20.1",
+    "asyncpg>=0.32.0",
+    "fastapi>=0.168.4",
+    "geoalchemy2>=0.21.0",
+    "pydantic>=2.14.4",
+    "pydantic-settings>=2.16.4",
+    "sentry-sdk>=2.78.0,<3",
+    "sqlalchemy[asyncio]>=2.1.10,<2.2",
+    "uvicorn>=0.58.0",
+]
 
 [dependency-groups]
 dev = [
     "coverage>=7.18.0",
+    "httpx>=0.29.0",
     "import-linter>=2.18",
     "mypy>=2.5.0",
     "pip-audit>=2.10.1",
     "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
     "ruff>=0.17.8",
+    "testcontainers>=4.15.0",
 ]
 
 [tool.uv]
@@ -42,21 +55,131 @@ ban-relative-imports = "all"
 python_version = "3.14"
 strict = true
 warn_unreachable = true
-files = ["app", "tests"]
+files = ["app", "tests", "alembic"]
+plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+# asyncpg and docker ship no type information.
+module = ["asyncpg.*", "docker.*"]
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = ["--strict-markers", "--strict-config", "-ra"]
 xfail_strict = true
+asyncio_mode = "auto"
+# One event loop for the whole run, so the engine and its pool can be shared.
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
 
 [tool.importlinter]
-root_packages = ["app"]
+# sqlalchemy is a root so that contracts can name `sqlalchemy.ext.asyncio`: import-linter
+# rejects submodules of external packages.
+root_packages = ["app", "sqlalchemy"]
 include_external_packages = true
 
-# Production code never imports test tooling. CS-002 adds the bounded-context
-# independence and layering contracts (plan section 4, AC-4).
+# Plan section 4b, "Import rules". `tests/unit/test_import_contracts.py` plants violations
+# and checks that these contracts report them. A leading `*.` keeps a contract valid
+# before its context exists (import-linter fails on a missing module without a wildcard).
+
+# Production code never imports test tooling.
 [[tool.importlinter.contracts]]
 name = "app does not import test tooling"
 type = "forbidden"
 source_modules = ["app"]
 forbidden_modules = ["pytest", "_pytest"]
+
+[[tool.importlinter.contracts]]
+name = "shared kernel imports no other layer"
+type = "forbidden"
+source_modules = ["app.shared"]
+forbidden_modules = ["app.core", "app.modules", "app.main", "app.serve", "app.worker"]
+
+[[tool.importlinter.contracts]]
+name = "core does not import contexts"
+type = "forbidden"
+source_modules = ["app.core"]
+forbidden_modules = ["app.modules", "app.main", "app.serve", "app.worker"]
+
+[[tool.importlinter.contracts]]
+name = "models do not reach the session, repositories or services"
+type = "forbidden"
+source_modules = ["app.modules.*.models"]
+forbidden_modules = [
+    "app.core.db",
+    "app.modules.*.repository",
+    "app.modules.*.service",
+    "app.modules.*.deps",
+    "app.modules.*.router",
+]
+
+[[tool.importlinter.contracts]]
+name = "async session is imported only where sessions belong"
+type = "protected"
+protected_modules = ["sqlalchemy.ext.asyncio"]
+allowed_importers = [
+    "sqlalchemy",
+    "app.core.db",
+    "app.core.system",
+    "app.worker",
+    "app.modules.*.repository",
+    "app.modules.*.service",
+    "app.modules.*.deps",
+    "app.modules.*.router",
+]
+
+[[tool.importlinter.contracts]]
+name = "repositories are used only by services and deps"
+type = "protected"
+protected_modules = ["app.modules.*.repository"]
+allowed_importers = ["app.modules.*.service", "app.modules.*.deps"]
+
+# A context exposes only `service` and `deps` to the others. `main` mounts routers and
+# SQLAdmin views (CS-006) are declared over models.
+[[tool.importlinter.contracts]]
+name = "membership internals are private"
+type = "protected"
+protected_modules = [
+    "*.modules.membership.models",
+    "*.modules.membership.repository",
+    "*.modules.membership.events",
+    "*.modules.membership.schemas",
+    "*.modules.membership.router",
+]
+allowed_importers = ["*.modules.membership", "*.admin", "app.main"]
+
+[[tool.importlinter.contracts]]
+name = "events internals are private"
+type = "protected"
+protected_modules = [
+    "*.modules.events.models",
+    "*.modules.events.repository",
+    "*.modules.events.events",
+    "*.modules.events.schemas",
+    "*.modules.events.router",
+]
+allowed_importers = ["*.modules.events", "*.admin", "app.main"]
+
+[[tool.importlinter.contracts]]
+name = "caronas internals are private"
+type = "protected"
+protected_modules = [
+    "*.modules.caronas.models",
+    "*.modules.caronas.repository",
+    "*.modules.caronas.events",
+    "*.modules.caronas.schemas",
+    "*.modules.caronas.router",
+]
+allowed_importers = ["*.modules.caronas", "*.admin", "app.main"]
+
+[[tool.importlinter.contracts]]
+name = "notifications internals are private"
+type = "protected"
+protected_modules = [
+    "*.modules.notifications.models",
+    "*.modules.notifications.repository",
+    "*.modules.notifications.events",
+    "*.modules.notifications.schemas",
+    "*.modules.notifications.router",
+]
+allowed_importers = ["*.modules.notifications", "*.admin", "app.main"]

@@ -1,0 +1,44 @@
+"""Application factory. Importing this module does no I/O and needs no environment."""
+
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+
+from app.core.db import create_engine, create_sessionmaker
+from app.core.errors import register_error_handlers
+from app.core.openapi import install_openapi
+from app.core.request_context import RequestContextMiddleware
+from app.core.settings import Settings
+from app.core.system.router import probes
+from app.core.system.router import router as system_router
+
+API_PREFIX = "/api/v1"
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    """Build the API. `make contract` calls it without settings to read the schema only;
+    serving requests reads them from the environment at startup."""
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        app.state.settings = settings or Settings()
+        engine = create_engine(app.state.settings)
+        app.state.sessionmaker = create_sessionmaker(engine)
+        yield
+        await engine.dispose()
+
+    app = FastAPI(
+        title="Carona Solidária API",
+        version="1",
+        lifespan=lifespan,
+        # The contract is committed in contract/openapi.json. Serving it, or the docs UI,
+        # would add public routes outside the approval-gate allowlist.
+        openapi_url=None,
+    )
+    app.add_middleware(RequestContextMiddleware)
+    register_error_handlers(app)
+    install_openapi(app)
+    app.include_router(probes)
+    app.include_router(system_router, prefix=API_PREFIX)
+    return app
