@@ -82,6 +82,9 @@ integrity_patterns:
 - --deselect|--ignore=
 - \.gitleaksignore
 - allowlist
+- disabledRules
+- collect_ignore|pytest_collection_modifyitems|importorskip
+- extend-exclude|disable_error_code|follow_imports|ignore_imports
 ratchet:
   direction: up-or-hold-only
   reject_if:

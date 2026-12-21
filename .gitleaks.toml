@@ -1,5 +1,6 @@
-# gitleaks configuration. Extends the upstream default rule set; rules may only be
-# added here (ratchet). Do not add allowlists without an ADR-linked reason.
+# gitleaks configuration: the upstream default rule set. Rules may only be added
+# (ratchet); never disable rules or add allowlists. The file's SHA-256 is pinned in
+# scripts/ci/gitleaks.sh, so any edit also needs a reviewed update of that pin.
 title = "carona-solidaria"
 
 [extend]

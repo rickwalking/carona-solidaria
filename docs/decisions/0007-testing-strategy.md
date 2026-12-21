@@ -50,7 +50,7 @@ Chosen options: real database image, structural tests, a coverage ratchet, E2E p
 - **Mobile:** jest-expo + React Native Testing Library for hooks, components and session
   logic; the mutator refresh flow with MSW; `tsc --noEmit` on the generated client.
 - **Security:** gitleaks, pip-audit, bandit rules via ruff `S`, npm audit (high and above).
-- **Coverage:** backend 85% lines; 100% on the Caronas privacy code (grid and reveal, in
+- **Coverage** (statement + branch, the stricter reading of the plan's "lines"): backend 85%; 100% on the Caronas privacy code (grid and reveal, in
   `app/modules/caronas/privacy.py`) and on the Membership approval gate (`get_approved_user`,
   in `app/modules/membership/deps.py`); mobile 70%. Ratchet up-or-hold only. `gates.sh` holds
   the thresholds and fails if a context directory exists without its 100% target file.

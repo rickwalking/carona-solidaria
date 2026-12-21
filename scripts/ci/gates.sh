@@ -27,7 +27,7 @@ set -euo pipefail
 
 BACKEND_COVERAGE_MIN=85
 MOBILE_COVERAGE_MIN=70
-# 100% line coverage (plan section 7) on the Membership approval gate and the Caronas
+# 100% coverage (plan section 7; statement + branch, see scripts/ci/coverage.rc) on the Membership approval gate and the Caronas
 # location-privacy service. Each entry is "<key>:<context dir>:<required file>", paths
 # relative to backend/. Once the context directory exists the file must exist and be
 # fully covered (the gate cannot be dodged by naming the module differently).
@@ -40,9 +40,15 @@ BACKEND_FULL_COVERAGE=(
 # The Alembic round trip (upgrade head -> check -> downgrade -1 -> upgrade head) runs as
 # an integration test against our DB image via testcontainers, locally and in CI alike.
 MIGRATION_TEST="tests/integration/test_migrations.py"
-# pytest flags owned by the gates; `-o addopts=` drops project addopts so package config
-# cannot deselect tests or disable plugins behind the gate's back.
-PYTEST_FLAGS=(-o addopts= --strict-markers --strict-config -ra)
+# pytest flags owned by the gates. They reset addopts and the collection settings, so
+# package config cannot deselect tests or disable plugins behind the gate's back; on top,
+# assert_all_tests_collected fails if any committed test file is not collected (which
+# also catches conftest `collect_ignore` and collection hooks).
+PYTEST_FLAGS=(
+  -o addopts= -o testpaths=tests -o python_files=test_*.py -o python_classes=Test*
+  -o python_functions=test_* -o "norecursedirs=.* *.egg build dist node_modules venv"
+  --strict-markers --strict-config -ra
+)
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 BACKEND="${REPO_ROOT}/backend"
@@ -52,6 +58,7 @@ ACTIVE_GATES="${REPO_ROOT}/scripts/ci/active-gates"
 
 RAN=()
 INACTIVE=()
+MATCHES=""
 
 step() {
   # step <name> <command...>: run a gate step from the current directory.
@@ -99,20 +106,55 @@ backend_sync() {
 }
 
 backend_static() {
+  step "backend: tool config policy" uv run --locked python "${REPO_ROOT}/scripts/ci/check_tool_config.py" .
   step "backend: ruff check" uv run --locked ruff check .
   step "backend: ruff format --check" uv run --locked ruff format --check .
-  step "backend: mypy --strict" uv run --locked mypy --strict
+  step "backend: mypy --strict" uv run --locked mypy --strict app tests
   step "backend: import-linter" uv run --locked lint-imports
 }
 
+find_backend_python() {
+  # find_backend_python <ERE>: sets MATCHES to the committable backend .py files whose
+  # content matches (newline-separated, repo-relative). Call it directly, not inside
+  # $(...), so a grep failure aborts the gate. grep exit 1 (no match) is fine.
+  local rc=0
+  local -a files=()
+  MATCHES=""
+  while IFS= read -r f; do files+=("${f}"); done < <(tracked_files backend | grep -E '\.py$' || true)
+  [[ ${#files[@]} -gt 0 ]] || return 0
+  MATCHES="$(cd "${REPO_ROOT}" && grep -l -E "$1" -- "${files[@]}")" || rc=$?
+  [[ ${rc} -le 1 ]] || fail "grep failed (exit ${rc}) while detecting gate subjects"
+}
+
+backend_declares_dependency() {
+  # backend_declares_dependency <name>: the package is in backend/uv.lock (the lock is
+  # authoritative, however pyproject.toml spells the requirement).
+  grep -qxF "name = \"$1\"" "${BACKEND}/uv.lock"
+}
+
 migrations_configured() {
-  [[ -f "${BACKEND}/alembic.ini" || -d "${BACKEND}/alembic" ]] ||
-    grep -q '^\[tool\.alembic\]' "${BACKEND}/pyproject.toml"
+  [[ -f "${BACKEND}/alembic.ini" || -d "${BACKEND}/alembic" || -d "${BACKEND}/migrations" ]] ||
+    grep -q '^\[tool\.alembic\]' "${BACKEND}/pyproject.toml" ||
+    backend_declares_dependency alembic ||
+    { find_backend_python '^[[:space:]]*(from|import)[[:space:]]+alembic' && [[ -n "${MATCHES}" ]]; }
+}
+
+assert_all_tests_collected() {
+  # assert_all_tests_collected <dir>: every committed test_*.py under <dir> (relative to
+  # backend/) must yield at least one collected test.
+  local dir="$1" expected collected missing
+  expected="$(cd "${REPO_ROOT}" && tracked_files "backend/${dir}" | grep -E '(^|/)test_[^/]*\.py$' |
+    sed 's|^backend/||' | sort -u || true)"
+  collected="$(uv run --locked pytest "${PYTEST_FLAGS[@]}" --collect-only -q "${dir}" |
+    grep '::' | cut -d: -f1 | sort -u || true)"
+  missing="$(comm -23 <(echo "${expected}") <(echo "${collected}") | sed '/^$/d')"
+  [[ -z "${missing}" ]] || fail "test files not collected by pytest: ${missing//$'\n'/ }"
 }
 
 backend_fast() {
   backend_sync
   backend_static
+  step "backend: every unit test file is collected" assert_all_tests_collected tests/unit
   step "backend: unit tests" uv run --locked pytest "${PYTEST_FLAGS[@]}" tests/unit
 }
 
@@ -128,10 +170,17 @@ backend_full() {
   fi
 
   # Every test under backend/tests (unit + integration) in one run, with coverage.
+  step "backend: every test file is collected" assert_all_tests_collected tests
   step "backend: all tests under coverage" uv run --locked coverage run --rcfile="${COVERAGE_RC}" \
     -m pytest "${PYTEST_FLAGS[@]}" tests
   step "backend: coverage >= ${BACKEND_COVERAGE_MIN}%" uv run --locked coverage report \
     --rcfile="${COVERAGE_RC}" --fail-under="${BACKEND_COVERAGE_MIN}"
+
+  local approval
+  find_backend_python 'def[[:space:]]+get_approved_user\b'
+  approval="$(grep -vxF backend/app/modules/membership/deps.py <<<"${MATCHES}" || true)"
+  [[ -z "${approval}" ]] ||
+    fail "get_approved_user must live in backend/app/modules/membership/deps.py (found in ${approval//$'\n'/ })"
 
   local entry key rest context file
   for entry in "${BACKEND_FULL_COVERAGE[@]}"; do
@@ -153,13 +202,12 @@ backend_full() {
 }
 
 backend_pip_audit() {
-  local reqs
-  reqs="$(mktemp)"
+  PIP_AUDIT_REQS="$(mktemp)"
+  trap 'rm -f "${PIP_AUDIT_REQS}"' EXIT
   uv export --locked --all-groups --no-hashes --no-emit-project --format requirements-txt \
-    --output-file "${reqs}" >/dev/null
-  [[ -s "${reqs}" ]] || fail "uv export produced no requirements to audit"
-  uv run --locked pip-audit --strict --no-deps --disable-pip -r "${reqs}"
-  rm -f "${reqs}"
+    --output-file "${PIP_AUDIT_REQS}" >/dev/null
+  [[ -s "${PIP_AUDIT_REQS}" ]] || fail "uv export produced no requirements to audit"
+  uv run --locked pip-audit --strict --no-deps --disable-pip -r "${PIP_AUDIT_REQS}"
 }
 
 # ---------------------------------------------------------------- mobile
@@ -206,7 +254,12 @@ mobile_full() {
   fi
   mobile_install
   mobile_static
+  # Coverage scope is set here: every app/ and src/ source file counts, generated client
+  # excluded, so untested files lower the number even if no test imports them.
   step "mobile: jest + coverage >= ${MOBILE_COVERAGE_MIN}%" npx --no-install jest --ci --coverage \
+    --collectCoverageFrom='app/**/*.{ts,tsx}' --collectCoverageFrom='src/**/*.{ts,tsx}' \
+    --collectCoverageFrom='!src/api/generated/**' --coveragePathIgnorePatterns='/node_modules/' \
+    --testPathIgnorePatterns='/node_modules/' \
     --coverageThreshold="{\"global\":{\"lines\":${MOBILE_COVERAGE_MIN}}}"
   step "mobile: expo-doctor" npx --no-install expo-doctor
   step "mobile: npm audit (high+)" npm audit --audit-level=high
@@ -217,10 +270,11 @@ mobile_full() {
 contract_full() {
   cd "${REPO_ROOT}"
   local apps
-  apps="$(tracked_files backend/app | grep -E '\.py$' | (cd "${REPO_ROOT}" && xargs -r grep -l -E 'FastAPI\(' --) || true)"
+  find_backend_python '^[[:space:]]*(from|import)[[:space:]]+fastapi'
+  apps="${MATCHES}"
   if [[ ! -f "${BACKEND}/app/main.py" ]]; then
-    [[ -z "${apps}" ]] ||
-      fail "a FastAPI app exists (${apps//$'\n'/ }) but backend/app/main.py (the contract source) does not"
+    [[ -z "${apps}" ]] && ! backend_declares_dependency fastapi ||
+      fail "FastAPI is used (${apps//$'\n'/ }) but backend/app/main.py (the contract source) does not exist"
     [[ ! -e "${REPO_ROOT}/contract/openapi.json" ]] ||
       fail "contract/openapi.json exists but backend/app/main.py (its generator) does not"
     inactive contract "contract: OpenAPI + client drift" "no backend app yet; CS-002 activates it"

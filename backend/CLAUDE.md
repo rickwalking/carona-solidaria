@@ -11,7 +11,7 @@ Adds to the root `CLAUDE.md` (the 13 rules apply here unchanged). Plan: sections
 - Gates (from the repo root): `scripts/ci/gates.sh fast backend` /
   `scripts/ci/gates.sh full backend`. They run `ruff check`, `ruff format --check`,
   `mypy --strict`, `lint-imports`, pytest, coverage (85% overall; 100% on
-  `app/modules/membership/deps.py`, home of `get_approved_user`, and on
+  `app/modules/membership/deps.py`, home of `get_approved_user` (it must not be defined anywhere else), and on
   `app/modules/caronas/privacy.py`, the grid and reveal rules) and pip-audit. Those two
   paths are fixed: once the context directory exists, the gate fails if the file is missing.
 - Ruff includes the bandit (`S`) rules. Relative imports are banned; import from `app.`.
@@ -65,7 +65,11 @@ Adds to the root `CLAUDE.md` (the 13 rules apply here unchanged). Plan: sections
 - `tests/integration/test_migrations.py` is the Alembic round trip (`upgrade head` →
   `alembic check` → `downgrade -1` → `upgrade head`) on a fresh DB. `gates.sh full` fails
   if Alembic is configured and this file is missing.
-- The gates run every test under `tests/` with `-o addopts=` and coverage settings from
-  `scripts/ci/coverage.rc`; `pyproject.toml` cannot narrow either. Do not add
-  `[tool.coverage]` `omit`/`exclude_*` settings.
+- The gates run every test under `tests/` with their own pytest collection flags and
+  coverage settings (`scripts/ci/coverage.rc`, statement + branch). Every committed
+  `test_*.py` must be collected, or the gate fails.
+- `scripts/ci/check_tool_config.py` enforces that `pyproject.toml` only tightens the tools:
+  no ruff excludes or ignored rules, mypy stays `strict` over `app` and `tests` (overrides
+  may only ignore missing imports of third-party packages), no pytest collection settings,
+  no `[tool.coverage]`, and no `ruff.toml`/`mypy.ini`/`setup.cfg`-style override files.
 - No `pytest.skip`/`xfail` without a linked reason; `xfail_strict` is on.

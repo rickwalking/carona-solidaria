@@ -83,62 +83,83 @@ EMPTY_DIR="$(mktemp -d)"
 trap 'rm -rf "${EMPTY_DIR}"' EXIT
 SCAN_FLAGS=(--redact --no-banner --ignore-gitleaks-allow --gitleaks-ignore-path "${EMPTY_DIR}" --config "${CONFIG}")
 
+# .gitleaks.toml is pinned: any edit (disabledRules, allowlists in any TOML spelling,
+# an [extend] path, a rule that shadows a default id) changes the hash and fails here,
+# so it can only land together with a reviewed edit of this high-risk script.
+GITLEAKS_CONFIG_SHA256="8ce6d5e44e5a19babac3b2cf67a422491d8529ca0ff8052dd2564bc5bc21c5a3"
+
 check_policy() {
-  # No ignore files and no allowlists: both silence findings without touching the
-  # rules, and the canary below would not notice them.
-  local ignores
+  local ignores actual
   ignores="$(git -C "${REPO_ROOT}" ls-files --cached --others --exclude-standard | grep -E '(^|/)\.gitleaksignore$' || true)"
   if [[ -n "${ignores}" ]]; then
     echo "gitleaks.sh: .gitleaksignore files are not allowed: ${ignores//$'\n'/ }" >&2
     exit 1
   fi
-  if grep -v -E '^[[:space:]]*#' "${CONFIG}" | grep -qiE 'allowlist|baseline'; then
-    echo "gitleaks.sh: .gitleaks.toml must not define allowlists; fix the finding instead" >&2
+  actual="$(sha256_of "${CONFIG}")"
+  if [[ "${actual}" != "${GITLEAKS_CONFIG_SHA256}" ]]; then
+    echo "gitleaks.sh: .gitleaks.toml changed (sha256 ${actual}); rules may only be added," >&2
+    echo "  never disabled or allowlisted. Review the change and update GITLEAKS_CONFIG_SHA256." >&2
     exit 1
   fi
 }
 
+rand() {
+  # rand <charset> <length>: random string (the canary secrets are generated per run).
+  LC_ALL=C tr -dc "$1" </dev/urandom | head -c "$2" || true
+}
+
+plant() {
+  # plant <file> <content>: write a canary file inside the throwaway repo.
+  mkdir -p "$(dirname "${CANARY_DIR}/$1")"
+  printf '%s\n' "$2" >"${CANARY_DIR}/$1"
+}
+
 run_canary() {
-  # Builds a throwaway repo with freshly generated GitHub-token-shaped strings (never
-  # real credentials, never stored in this repo) planted in several file types and
-  # directories, and requires gitleaks, with the project config and scan flags, to
-  # report every one of them. Guards against a config edit that silences the scanner
-  # for some paths or extensions.
-  local bin="$1" work rc found f
-  local -a planted=(
-    "settings.env"
-    "backend/app/core/settings.py"
-    "mobile/src/lib/config.ts"
-    "contract/fixtures/data.json"
-    "docs/notes.md"
-    ".github/workflows/deploy.yml"
-  )
-  work="$(mktemp -d)"
-  git -C "${work}" init -q
-  for f in "${planted[@]}"; do
-    mkdir -p "$(dirname "${work}/${f}")"
-    printf 'github_token = "ghp_%s"\n' \
-      "$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 36 || true)" >"${work}/${f}"
-  done
-  git -C "${work}" add -A
+  # Builds a throwaway repo with freshly generated secret-shaped strings (never real
+  # credentials, never stored in this repo) from several rule families, planted in
+  # several file types and directories, and requires gitleaks, with the project config
+  # and scan flags, to report every file with the expected rule. Guards against config
+  # edits that silence the scanner for some rules, paths or extensions.
+  local bin="$1" rc report expected pair key_body
+  CANARY_DIR="$(mktemp -d)"
+  git -C "${CANARY_DIR}" init -q
+  # Assembled from parts so this script never contains a literal key header.
+  key_body="$(rand 'A-Za-z0-9+/' 64)"
+  plant settings.env "GITHUB_TOKEN=ghp_$(rand 'A-Za-z0-9' 36)"
+  plant backend/app/core/settings.py "aws_key = \"AKIA$(rand 'A-Z2-7' 16)\""
+  plant mobile/src/lib/config.ts "export const slack = \"xoxb-$(rand '0-9' 12)-$(rand '0-9' 12)-$(rand 'A-Za-z0-9' 24)\";"
+  plant contract/fixtures/data.json "{\"token\": \"ghp_$(rand 'A-Za-z0-9' 36)\"}"
+  plant docs/notes.md "-----BEGIN RSA PRIV""ATE KEY-----
+${key_body}
+${key_body}
+-----END RSA PRIV""ATE KEY-----"
+  plant .github/workflows/deploy.yml "env:
+  GITHUB_TOKEN: ghp_$(rand 'A-Za-z0-9' 36)"
+  expected="settings.env,github-pat
+backend/app/core/settings.py,aws-access-token
+mobile/src/lib/config.ts,slack-bot-token
+contract/fixtures/data.json,github-pat
+docs/notes.md,private-key
+.github/workflows/deploy.yml,github-pat"
+  git -C "${CANARY_DIR}" add -A
   set +e
-  (cd "${work}" && "${bin}" git --pre-commit --staged "${SCAN_FLAGS[@]}" --log-level error \
-    --report-format csv --report-path "${work}/report.csv" .)
+  (cd "${CANARY_DIR}" && "${bin}" git --pre-commit --staged "${SCAN_FLAGS[@]}" --log-level error \
+    --report-format csv --report-path "${CANARY_DIR}/report.csv" .)
   rc=$?
   set -e
-  found="$(cut -d, -f3 "${work}/report.csv" | tail -n +2 | sort -u)"
-  rm -rf "${work}"
+  report="$(tail -n +2 "${CANARY_DIR}/report.csv" | awk -F, '{print $3 "," $1}' | sort -u)"
+  rm -rf "${CANARY_DIR}"
   if [[ ${rc} -ne 1 ]]; then
     echo "gitleaks.sh canary: expected exit 1 (leaks found) on planted secrets, got ${rc}" >&2
     exit 1
   fi
-  for f in "${planted[@]}"; do
-    if ! grep -qxF -- "${f}" <<<"${found}"; then
-      echo "gitleaks.sh canary: planted secret in ${f} was not detected" >&2
+  while IFS= read -r pair; do
+    if ! grep -qxF -- "${pair}" <<<"${report}"; then
+      echo "gitleaks.sh canary: planted secret not detected (file,rule): ${pair}" >&2
       exit 1
     fi
-  done
-  echo "gitleaks.sh canary: all ${#planted[@]} planted secrets detected, scanner is live"
+  done <<<"${expected}"
+  echo "gitleaks.sh canary: all $(wc -l <<<"${expected}") planted secrets detected by their rules, scanner is live"
 }
 
 main() {
