@@ -38,6 +38,12 @@ Adds to the root `CLAUDE.md` (the 13 rules apply here unchanged). Plan: sections
 - IDs are UUIDv7 (`uuid.uuid7()`). Timestamps are timezone-aware UTC (ruff `DTZ`).
 - Schema changes only through Alembic migrations, reviewed by hand, with a working
   downgrade. The app role never writes `event_commitments` (ADR-0011).
+- Two roles: `carona_owner` runs Alembic and owns everything; `carona_app` (API, worker)
+  has no DDL and **no default privileges**. A migration that creates a table must also
+  `GRANT` the app role exactly what it needs, and `GRANT EXECUTE` on functions it calls.
+  Extensions need a superuser, so they go in `docker/db/initdb`.
+- `alembic/env.py` imports every `app/modules/*/models.py`, so autogenerate sees new tables.
+- `GeoPointType` creates no index; declare the GiST `Index` on the model. A `GeoPoint` passed to a spatial function needs its type: `literal(p, GeoPointType())`.
 
 ## API
 
@@ -47,12 +53,20 @@ Adds to the root `CLAUDE.md` (the 13 rules apply here unchanged). Plan: sections
   `<Thing>Public` for privacy-reduced views). Response schemas exclude exact points by
   default; only the reveal schema carries them.
 - Every member route depends on `get_approved_user`; the structural route test fails on
-  any route outside the allowlist that does not.
+  any route outside the allowlist that does not. The allowlist (`PUBLIC_ROUTES` in
+  `tests/helpers/route_gate.py`) holds exact routes that exist; plan section 7 names the
+  only ones that may be added without an ADR.
+- Raise an `AppError` subclass (`status`, `code`) from services; never `HTTPException` with
+  text. Document it in the route with `problem_doc(...)`.
 
 ## Logging, events, PII
 
 - Structured JSON logs with request id; IDs only. Never log coordinates, phones, emails,
   names or tokens. Sentry: `send_default_pii=False` plus the `before_send` scrubber.
+  Stay on sentry-sdk 2.x: 3.x removed that option and collects personal data by default.
+- Pass IDs through `extra={...}`. Exception messages are never logged, only types and stack.
+- The scrubber errs on the safe side: it also redacts 10+ digit integers and floats with 4+
+  decimals. Log timestamps as ISO strings and round durations.
 - Domain event / pgmq payloads carry IDs and enums only; handlers reload current state.
 
 ## Tests
