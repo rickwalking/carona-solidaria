@@ -29,7 +29,8 @@ def test_default_timing_follows_the_plan() -> None:
 
 
 def test_the_application_registry_builds() -> None:
-    build_registry()
+    tasks = {task.name: task.interval for task in build_registry().tasks}
+    assert tasks == {"purge-idempotency-keys": timedelta(hours=1)}
 
 
 @pytest.mark.parametrize(

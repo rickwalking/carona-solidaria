@@ -21,6 +21,8 @@ DEVICE_RENEWAL_LIMIT = 5
 # members can share the church's address and open the app in the same minute, so this
 # leaves each of 300 members two requests.
 CLIENT_SESSION_LIMIT = 600
+# Mutations, per member and over all of their devices.
+MEMBER_MUTATION_LIMIT = 60
 
 
 class RateLimitedError(AppError):
@@ -76,6 +78,7 @@ class AuthLimits:
     sign_in: RateLimiter = field(default_factory=lambda: RateLimiter(SIGN_IN_LIMIT))
     session: RateLimiter = field(default_factory=lambda: RateLimiter(CLIENT_SESSION_LIMIT))
     device: RateLimiter = field(default_factory=lambda: RateLimiter(DEVICE_RENEWAL_LIMIT))
+    mutation: RateLimiter = field(default_factory=lambda: RateLimiter(MEMBER_MUTATION_LIMIT))
 
 
 def _client(request: Request) -> str:

@@ -1,0 +1,63 @@
+"""Church event queries."""
+
+import uuid
+from collections.abc import Iterable, Sequence
+from datetime import datetime
+
+from sqlalchemy import select, tuple_
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.pagination import Cursor
+from app.modules.events.models import ChurchEvent
+from app.shared.events import Message, publish
+
+
+class EventsRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def commit(self) -> None:
+        await self._session.commit()
+
+    async def publish(self, messages: Iterable[Message]) -> None:
+        await publish(self._session, messages)
+
+    def add(self, event: ChurchEvent) -> None:
+        self._session.add(event)
+
+    async def find(self, event_id: uuid.UUID, *, is_test: bool) -> ChurchEvent | None:
+        return await self._session.scalar(
+            select(ChurchEvent).where(ChurchEvent.id == event_id, ChurchEvent.is_test == is_test)
+        )
+
+    async def list_upcoming(
+        self, *, is_test: bool, now: datetime, after: Cursor | None, limit: int
+    ) -> Sequence[ChurchEvent]:
+        """Active events that have not ended, by start time."""
+        position = tuple_(ChurchEvent.starts_at, ChurchEvent.id)
+        query = select(ChurchEvent).where(
+            ChurchEvent.is_test == is_test, ChurchEvent.is_active, ChurchEvent.ends_at > now
+        )
+        if after is not None:
+            query = query.where(position > (after.at, after.id))
+        result = await self._session.scalars(
+            query.order_by(ChurchEvent.starts_at, ChurchEvent.id).limit(limit)
+        )
+        return result.all()
+
+    async def share(self, event_id: uuid.UUID, *, is_test: bool) -> ChurchEvent | None:
+        """The event as of a `FOR SHARE` lock: it cannot be changed or cancelled until this
+        transaction ends (plan section 4, "Guard atomicity")."""
+        return await self._session.scalar(
+            select(ChurchEvent)
+            .where(ChurchEvent.id == event_id, ChurchEvent.is_test == is_test)
+            .with_for_update(read=True)
+            .execution_options(populate_existing=True)
+        )
+
+    async def lock(self, event_id: uuid.UUID) -> ChurchEvent | None:
+        """The event as of a `FOR NO KEY UPDATE` lock: it waits for the guards that hold
+        `share`, but not for foreign-key checks."""
+        return await self._session.get(
+            ChurchEvent, event_id, populate_existing=True, with_for_update={"key_share": True}
+        )
