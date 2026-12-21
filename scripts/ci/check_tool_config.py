@@ -13,8 +13,11 @@ reviewed edit of this file accepts it. It fails on:
   include app and tests, or overrides that do more than ignore missing third-party imports;
 - pytest collection settings, pytest plugin entry points, and a [tool.coverage] section;
 - import-linter: a required contract missing, or ignore/indirect-import escape hatches;
-- conftest.py or test code that implements pytest hooks able to hide or rewrite test
-  results, or loads plugins through `pytest_plugins`;
+- conftest.py or test code that implements any pytest hook outside a small allowlist
+  (hooks can deselect, skip or rewrite results), or loads plugins through `pytest_plugins`;
+- skip/skipif/xfail/importorskip (decorator, call or `pytestmark` form) without a reason
+  that links a story, ADR, issue or URL;
+- type stubs (*.pyi) under app/ or tests/, which would hide the module from mypy;
 - inline suppressions (`type: ignore`, `noqa`, `pragma: no cover`, `# mypy:` file
   comments) without a linked reason on the same line (CLAUDE.md rule 7);
 - a directory under app/ holding Python files without an __init__.py (coverage would
@@ -27,6 +30,7 @@ Usage: python check_tool_config.py <backend dir>
 
 from __future__ import annotations
 
+import ast
 import re
 import sys
 import tomllib
@@ -113,11 +117,9 @@ IMPORTLINTER_FORBIDDEN_CONTRACT_KEYS = frozenset(
 
 # --- sources ----------------------------------------------------------------------------
 # Hooks that can deselect, skip or rewrite test results.
-RESULT_HOOK = re.compile(
-    r"def\s+pytest_(runtest_\w+|pycollect_\w+|ignore_collect|collection\w*|collect_file"
-    r"|make_collect_report|itemcollected|deselected|report_\w+|terminal_summary"
-    r"|sessionfinish|exception_interact)\b"
-)
+# Hooks test code may implement; any other `pytest_*` function is rejected.
+ALLOWED_TEST_HOOKS = frozenset({"pytest_addoption", "pytest_generate_tests"})
+SKIP_CALLS = frozenset({"skip", "skipif", "xfail", "importorskip"})
 RESULT_REWRITE = re.compile(r"\.(outcome|longrepr|passed|failed|skipped)\s*=(?!=)")
 PLUGIN_LOAD = re.compile(r"^\s*pytest_plugins\s*=", re.MULTILINE)
 SUPPRESSION = re.compile(
@@ -226,15 +228,57 @@ def python_files(backend: Path) -> list[Path]:
     )
 
 
+def skip_name(node: ast.expr) -> str | None:
+    """`pytest.mark.skip`, `pytest.skip`, `mark.xfail`, `skip` ... -> "skip"/"xfail"/..."""
+    name = node.attr if isinstance(node, ast.Attribute) else getattr(node, "id", None)
+    return name if name in SKIP_CALLS else None
+
+
+def unlinked_skips(tree: ast.AST) -> list[tuple[int, str]]:
+    """Skip/xfail uses whose reason does not link a story, ADR, issue or URL."""
+    found: list[tuple[int, str]] = []
+    called = {id(node.func) for node in ast.walk(tree) if isinstance(node, ast.Call)}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and (name := skip_name(node.func)):
+            texts = [
+                arg.value
+                for arg in [
+                    *node.args,
+                    *(k.value for k in node.keywords if k.arg in {"reason", "msg"}),
+                ]
+                if isinstance(arg, ast.Constant) and isinstance(arg.value, str)
+            ]
+            if not any(LINKED_REASON.search(t) for t in texts):
+                found.append(
+                    (node.lineno, f"`{name}` needs a reason linking CS-###/ADR-####/#issue/URL")
+                )
+        elif isinstance(node, ast.Attribute) and id(node) not in called and skip_name(node):
+            found.append((node.lineno, f"bare `{node.attr}` marker needs a linked reason"))
+    return found
+
+
 def check_sources(backend: Path) -> list[str]:
     errors: list[str] = []
+    for stub in sorted(
+        p for p in backend.rglob("*.pyi") if p.relative_to(backend).parts[0] in FIRST_PARTY
+    ):
+        errors.append(
+            f"{stub.relative_to(backend)}: type stubs under app/ or tests/ hide code from mypy"
+        )
     files = python_files(backend)
     for path in files:
         rel = path.relative_to(backend)
         text = path.read_text(encoding="utf-8")
+        tree = ast.parse(text, filename=str(rel))
         if rel.parts[0] == "tests" or rel.name == "conftest.py":
-            if RESULT_HOOK.search(text):
-                errors.append(f"{rel}: implements a pytest hook that can hide or rewrite results")
+            errors += [
+                f"{rel}:{node.lineno}: pytest hook `{node.name}` is not allowed in test code"
+                for node in ast.walk(tree)
+                if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+                and node.name.startswith("pytest_")
+                and node.name not in ALLOWED_TEST_HOOKS
+            ]
+            errors += [f"{rel}:{line}: {problem}" for line, problem in unlinked_skips(tree)]
             if RESULT_REWRITE.search(text):
                 errors.append(f"{rel}: assigns to a test report outcome")
             if PLUGIN_LOAD.search(text):

@@ -49,6 +49,7 @@ MIGRATION_TEST="tests/integration/test_migrations.py"
 PYTEST_FLAGS=(
   -o addopts= -o testpaths=tests -o python_files=test_*.py -o python_classes=Test*
   -o python_functions=test_* -o "norecursedirs=.* *.egg build dist node_modules venv"
+  -o xfail_strict=true
   --strict-markers --strict-config -ra
 )
 
@@ -121,6 +122,8 @@ backend_sync() {
 }
 
 backend_static() {
+  step "backend: tool config policy self-test" uv run --locked pytest "${PYTEST_FLAGS[@]}" \
+    -p no:cacheprovider --rootdir "${REPO_ROOT}/scripts/ci" "${REPO_ROOT}/scripts/ci/tests"
   step "backend: tool config policy" uv run --locked python "${REPO_ROOT}/scripts/ci/check_tool_config.py" .
   step "backend: ruff check" uv run --locked ruff check .
   step "backend: ruff format --check" uv run --locked ruff format --check .

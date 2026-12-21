@@ -74,11 +74,13 @@ Adds to the root `CLAUDE.md` (the 13 rules apply here unchanged). Plan: sections
   third-party packages); no pytest collection settings or plugin entry points; no
   `[tool.coverage]`; import-linter contracts may only be added; no override files
   (`ruff.toml`, `mypy.ini`, `setup.cfg`, ...).
-- It also scans the sources: conftest/test code must not implement pytest hooks that can
-  deselect or rewrite results, nor load plugins via `pytest_plugins`; every inline
+- It also scans the sources: conftest/test code may implement only the `pytest_addoption`
+  and `pytest_generate_tests` hooks and must not load plugins via `pytest_plugins`;
+  skip/skipif/xfail/importorskip need a reason linking a story, ADR, issue or URL (and
+  `xfail_strict` is on); no `*.pyi` stubs under `app/` or `tests/`; every inline
   suppression (`type: ignore`, `noqa`, `pragma: no cover`, `# mypy:`) needs a linked
   reason on the same line (`CS-###`, `ADR-####`, an issue `#123` or a URL); every directory
   under `app/` needs an `__init__.py`; Python files under `tests/` are `test_*.py`,
   `conftest.py`, `__init__.py`, or live under `helpers/`, `fixtures/`, `factories/` or
   `support/`.
-- No `pytest.skip`/`xfail` without a linked reason; `xfail_strict` is on.
+- No `pytest.skip`/`xfail` without a linked reason (enforced by the gates); `xfail_strict` is on.
