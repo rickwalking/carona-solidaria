@@ -1,0 +1,15 @@
+{
+  "awaitingApproval": {
+    "title": "Cadastro enviado",
+    "body": "Um coordenador vai confirmar seu cadastro em breve. Você pode fechar o app; quando for aprovado, ele abre direto nos eventos."
+  },
+  "notApproved": {
+    "title": "Cadastro não aprovado",
+    "body": "Seu cadastro não foi aprovado. Se você acha que foi um engano, fale com a coordenação."
+  },
+  "suspended": {
+    "title": "Conta suspensa",
+    "body": "Sua conta está suspensa pela coordenação. Suas caronas foram canceladas. Fale com a coordenação para entender o motivo."
+  },
+  "restore": { "title": "Restaurar conta", "body": "Você pediu para excluir sua conta." }
+}

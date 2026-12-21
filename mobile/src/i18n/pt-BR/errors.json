@@ -1,0 +1,15 @@
+{
+  "network": "Sem conexão com a internet. Verifique e tente de novo.",
+  "server": "Algo deu errado do nosso lado. Tente de novo em alguns minutos.",
+  "too-many-requests": "Muitas tentativas seguidas. Espere um minuto e tente de novo.",
+  "member-not-approved": "Seu cadastro ainda não foi aprovado.",
+  "age-below-minimum": "Por enquanto, o app é só para maiores de 18 anos.",
+  "provider-unavailable": "O login está indisponível agora. Tente de novo em alguns minutos.",
+  "event-closed": "Este evento foi cancelado ou já terminou. Não dá mais para combinar caronas para ele.",
+  "offer-full": "Os lugares desta carona acabaram. Veja outras caronas para este evento.",
+  "already-booked": "Você já tem carona confirmada para este trajeto.",
+  "role-conflict": "Você já está combinado para este trajeto (oferecendo ou indo de carona).",
+  "direction-mismatch": "Os trajetos não combinam. Escolha ida, volta ou ida e volta de acordo com a oferta.",
+  "location-required": "Diga de onde você costuma sair para ver as caronas perto.",
+  "location-change-limit": "Você já mudou sua região 3 vezes hoje. Tente de novo amanhã."
+}

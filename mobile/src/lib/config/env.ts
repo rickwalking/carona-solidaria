@@ -1,0 +1,23 @@
+import Constants from 'expo-constants';
+import { z } from 'zod';
+
+/** Values `app.config.ts` puts in `extra`. Nothing here is a secret: it ships in the app. */
+const extraSchema = z.object({
+  variant: z.enum(['development', 'preview', 'production']),
+  apiBaseUrl: z.url().transform((url) => url.replace(/\/+$/, '')),
+  sentryDsn: z.string().min(1).optional(),
+  mockSession: z.string().min(1).optional(),
+});
+
+export type AppEnv = z.infer<typeof extraSchema>;
+
+export function parseEnv(extra: unknown): AppEnv {
+  return extraSchema.parse(extra);
+}
+
+let cached: AppEnv | undefined;
+
+export function getEnv(): AppEnv {
+  cached ??= parseEnv(Constants.expoConfig?.extra);
+  return cached;
+}
