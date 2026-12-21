@@ -73,6 +73,15 @@ integrity_patterns:
 - \.skip\(|\.only\(|xit\(|xdescribe\(
 - --cov-fail-under|fail_under|coverageThreshold
 - gitleaks:allow
+- --no-cov
+- omit\s*=
+- exclude_(also|lines)
+- ignore_errors
+- per-file-ignores
+- coveragePathIgnorePatterns|collectCoverageFrom
+- --deselect|--ignore=
+- \.gitleaksignore
+- allowlist
 ratchet:
   direction: up-or-hold-only
   reject_if:
@@ -89,31 +98,14 @@ quality_gates:
   scratch_dir: _bmad-output/quality
   denominator_tolerance: 0.1
   down_waiver_decay_days: 90
+  # No catalog tool fits this stack yet (the shipped list is node-nest and shell only).
+  # Ruff, mypy --strict and import-linter already run as gates in scripts/ci/gates.sh.
+  # Adding ratchet tools here is a kaizen decision.
   stack_tools:
-    node-nest:
-    - jscpd
-    - knip
-    - eslint-strict
-    - eslint-suppressions
-    - dependency-cruiser
-    - madge
-    - type-coverage
-    - stryker
-    shell-module:
-    - shellcheck
-    - ruff
+    python-expo: []
   lanes:
-    fast:
-    - jscpd
-    - knip
-    - eslint-strict
-    - eslint-suppressions
-    - dependency-cruiser
-    - madge
-    full:
-    - type-coverage
-    - stryker
-    - radon
+    fast: []
+    full: []
 loop:
   min_iterations: 2
   max_iterations: 5

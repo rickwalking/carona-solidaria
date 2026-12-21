@@ -76,41 +76,83 @@ ensure_binary() {
   echo "${bin}"
 }
 
-run_canary() {
-  # Builds a throwaway repo holding a freshly generated GitHub-token-shaped string
-  # (never a real credential, never stored in this repo) and requires gitleaks to
-  # flag it with the project config. Guards against a config edit that silences
-  # the scanner.
-  local bin="$1" work token rc
-  work="$(mktemp -d)"
-  token="ghp_$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 36 || true)"
-  git -C "${work}" init -q
-  printf 'GITHUB_TOKEN=%s\n' "${token}" >"${work}/settings.env"
-  git -C "${work}" add settings.env
-  set +e
-  (cd "${work}" && "${bin}" git --pre-commit --staged --redact --no-banner --log-level error \
-    --config "${CONFIG}" .)
-  rc=$?
-  set -e
-  rm -rf "${work}"
-  if [[ ${rc} -ne 1 ]]; then
-    echo "gitleaks.sh canary: expected exit 1 (leak found) on a planted secret, got ${rc}" >&2
+# Flags for every scan: inline `gitleaks:allow` comments are ignored and the ignore
+# file path points at an empty directory, so findings can only be silenced by a
+# reviewed change to .gitleaks.toml (which check_policy restricts further).
+EMPTY_DIR="$(mktemp -d)"
+trap 'rm -rf "${EMPTY_DIR}"' EXIT
+SCAN_FLAGS=(--redact --no-banner --ignore-gitleaks-allow --gitleaks-ignore-path "${EMPTY_DIR}" --config "${CONFIG}")
+
+check_policy() {
+  # No ignore files and no allowlists: both silence findings without touching the
+  # rules, and the canary below would not notice them.
+  local ignores
+  ignores="$(git -C "${REPO_ROOT}" ls-files --cached --others --exclude-standard | grep -E '(^|/)\.gitleaksignore$' || true)"
+  if [[ -n "${ignores}" ]]; then
+    echo "gitleaks.sh: .gitleaksignore files are not allowed: ${ignores//$'\n'/ }" >&2
     exit 1
   fi
-  echo "gitleaks.sh canary: planted secret detected (exit 1), scanner is live"
+  if grep -v -E '^[[:space:]]*#' "${CONFIG}" | grep -qiE 'allowlist|baseline'; then
+    echo "gitleaks.sh: .gitleaks.toml must not define allowlists; fix the finding instead" >&2
+    exit 1
+  fi
+}
+
+run_canary() {
+  # Builds a throwaway repo with freshly generated GitHub-token-shaped strings (never
+  # real credentials, never stored in this repo) planted in several file types and
+  # directories, and requires gitleaks, with the project config and scan flags, to
+  # report every one of them. Guards against a config edit that silences the scanner
+  # for some paths or extensions.
+  local bin="$1" work rc found f
+  local -a planted=(
+    "settings.env"
+    "backend/app/core/settings.py"
+    "mobile/src/lib/config.ts"
+    "contract/fixtures/data.json"
+    "docs/notes.md"
+    ".github/workflows/deploy.yml"
+  )
+  work="$(mktemp -d)"
+  git -C "${work}" init -q
+  for f in "${planted[@]}"; do
+    mkdir -p "$(dirname "${work}/${f}")"
+    printf 'github_token = "ghp_%s"\n' \
+      "$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 36 || true)" >"${work}/${f}"
+  done
+  git -C "${work}" add -A
+  set +e
+  (cd "${work}" && "${bin}" git --pre-commit --staged "${SCAN_FLAGS[@]}" --log-level error \
+    --report-format csv --report-path "${work}/report.csv" .)
+  rc=$?
+  set -e
+  found="$(cut -d, -f3 "${work}/report.csv" | tail -n +2 | sort -u)"
+  rm -rf "${work}"
+  if [[ ${rc} -ne 1 ]]; then
+    echo "gitleaks.sh canary: expected exit 1 (leaks found) on planted secrets, got ${rc}" >&2
+    exit 1
+  fi
+  for f in "${planted[@]}"; do
+    if ! grep -qxF -- "${f}" <<<"${found}"; then
+      echo "gitleaks.sh canary: planted secret in ${f} was not detected" >&2
+      exit 1
+    fi
+  done
+  echo "gitleaks.sh canary: all ${#planted[@]} planted secrets detected, scanner is live"
 }
 
 main() {
   local mode="${1:-}" bin
   bin="$(ensure_binary)"
+  check_policy
   case "${mode}" in
     staged)
       cd "${REPO_ROOT}"
-      "${bin}" git --pre-commit --staged --redact --no-banner --config "${CONFIG}" .
+      "${bin}" git --pre-commit --staged "${SCAN_FLAGS[@]}" .
       ;;
     history)
       cd "${REPO_ROOT}"
-      "${bin}" git --redact --no-banner --config "${CONFIG}" .
+      "${bin}" git "${SCAN_FLAGS[@]}" .
       ;;
     canary)
       run_canary "${bin}"

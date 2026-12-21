@@ -7,33 +7,51 @@
 #
 # fast: backend ruff check, ruff format --check, mypy --strict, import-linter, unit tests;
 #       mobile tsc --noEmit, eslint, prettier --check, jest.
-# full: fast + integration tests, Alembic round trip, coverage thresholds, pip-audit,
-#       expo-doctor, npm audit, contract drift, gitleaks.
+# full: backend static checks + every test under backend/tests (unit, integration with
+#       testcontainers, migration round trip) with coverage thresholds, pip-audit;
+#       mobile static checks + jest with coverage, expo-doctor, npm audit;
+#       contract drift; gitleaks.
 #
-# Staged activation: parts of the stack arrive in later stories (backend app and DB
-# in CS-002, mobile app in CS-003). A gate whose subject does not exist yet reports
-# NOT ACTIVE with the trigger that turns it on; it is never skipped once the trigger
-# exists. Half-present stacks (e.g. mobile sources without mobile/package.json) fail.
-#
-# Thresholds live here, not in tool config, so they cannot be loosened from the
-# packages they police. They may only rise (ratchet, plan section 7).
+# Staged activation: parts of the stack arrive in later stories (backend app and DB in
+# CS-002, mobile app in CS-003). A gate whose subject does not exist yet reports NOT
+# ACTIVE with the trigger that turns it on. Three rules keep that from becoming a way
+# around a gate:
+#   1. Subjects are detected broadly (by content, not one filename), and a half-present
+#      subject fails (e.g. mobile files without package.json, a FastAPI app outside
+#      app/main.py, Alembic config without the migration round-trip test).
+#   2. scripts/ci/active-gates lists every gate already activated; a listed gate that
+#      reports NOT ACTIVE fails.
+#   3. Thresholds, test paths and coverage settings live here and in
+#      scripts/ci/coverage.rc, not in the packages they police. They may only rise.
 set -euo pipefail
 
 BACKEND_COVERAGE_MIN=85
 MOBILE_COVERAGE_MIN=70
-# Modules that need 100% line coverage once they exist (plan section 7): the Caronas
-# location-privacy service and the Membership approval gate. Paths are relative to backend/.
-BACKEND_FULL_COVERAGE_GLOBS=(
-  "app/modules/caronas/privacy*"
-  "app/modules/membership/approval*"
+# 100% line coverage (plan section 7) on the Membership approval gate and the Caronas
+# location-privacy service. Each entry is "<key>:<context dir>:<required file>", paths
+# relative to backend/. Once the context directory exists the file must exist and be
+# fully covered (the gate cannot be dodged by naming the module differently).
+#   membership/deps.py  exports get_approved_user (plan section 4b, per-context layout)
+#   caronas/privacy.py  grid snapping and the reveal rule (plan section 4b, DDD-1)
+BACKEND_FULL_COVERAGE=(
+  "coverage:membership:app/modules/membership:app/modules/membership/deps.py"
+  "coverage:caronas:app/modules/caronas:app/modules/caronas/privacy.py"
 )
+# The Alembic round trip (upgrade head -> check -> downgrade -1 -> upgrade head) runs as
+# an integration test against our DB image via testcontainers, locally and in CI alike.
+MIGRATION_TEST="tests/integration/test_migrations.py"
+# pytest flags owned by the gates; `-o addopts=` drops project addopts so package config
+# cannot deselect tests or disable plugins behind the gate's back.
+PYTEST_FLAGS=(-o addopts= --strict-markers --strict-config -ra)
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 BACKEND="${REPO_ROOT}/backend"
 MOBILE="${REPO_ROOT}/mobile"
+COVERAGE_RC="${REPO_ROOT}/scripts/ci/coverage.rc"
+ACTIVE_GATES="${REPO_ROOT}/scripts/ci/active-gates"
 
-declare -a RAN=()
-declare -a INACTIVE=()
+RAN=()
+INACTIVE=()
 
 step() {
   # step <name> <command...>: run a gate step from the current directory.
@@ -46,25 +64,36 @@ step() {
   RAN+=("${name}")
 }
 
-inactive() {
-  # inactive <name> <reason>: record a gate that has no subject yet.
-  echo
-  echo "==> ${1}: NOT ACTIVE (${2})"
-  INACTIVE+=("${1}: ${2}")
-}
-
 fail() {
   echo "gates.sh: $*" >&2
   exit 1
 }
 
+is_activated() {
+  grep -qxF -- "$1" <(sed -e 's/#.*//' -e 's/[[:space:]]*$//' "${ACTIVE_GATES}")
+}
+
+inactive() {
+  # inactive <key> <name> <reason>: record a gate that has no subject yet, unless the
+  # gate was already activated (listed in scripts/ci/active-gates), which fails.
+  local key="$1" name="$2" reason="$3"
+  if is_activated "${key}"; then
+    fail "${name}: gate '${key}' is listed in scripts/ci/active-gates but its subject is gone (${reason})"
+  fi
+  echo
+  echo "==> ${name}: NOT ACTIVE (${reason})"
+  INACTIVE+=("${name}: ${reason}")
+}
+
+tracked_files() {
+  # Files git would commit under a path (tracked or untracked, not ignored).
+  git -C "${REPO_ROOT}" ls-files --cached --others --exclude-standard -- "$@"
+}
+
 # ---------------------------------------------------------------- backend
 
-backend_present() { [[ -f "${BACKEND}/pyproject.toml" ]]; }
-
-has_python_tests() { [[ -d "$1" ]] && [[ -n "$(find "$1" -name 'test_*.py' -print -quit)" ]]; }
-
 backend_sync() {
+  [[ -f "${BACKEND}/pyproject.toml" ]] || fail "backend/pyproject.toml is missing"
   cd "${BACKEND}"
   step "backend: uv sync --locked" uv sync --locked
 }
@@ -76,55 +105,61 @@ backend_static() {
   step "backend: import-linter" uv run --locked lint-imports
 }
 
+migrations_configured() {
+  [[ -f "${BACKEND}/alembic.ini" || -d "${BACKEND}/alembic" ]] ||
+    grep -q '^\[tool\.alembic\]' "${BACKEND}/pyproject.toml"
+}
+
 backend_fast() {
-  backend_present || fail "backend/pyproject.toml is missing"
   backend_sync
   backend_static
-  step "backend: unit tests" uv run --locked pytest tests/unit
+  step "backend: unit tests" uv run --locked pytest "${PYTEST_FLAGS[@]}" tests/unit
 }
 
 backend_full() {
-  backend_present || fail "backend/pyproject.toml is missing"
   backend_sync
   backend_static
 
-  # One pytest run collects unit + integration with coverage, so unit tests are not
-  # run twice. Integration tests need Docker (testcontainers, CS-002).
-  local -a suites=(tests/unit)
-  if has_python_tests "${BACKEND}/tests/integration"; then
-    suites+=(tests/integration)
+  if migrations_configured; then
+    [[ -f "${BACKEND}/${MIGRATION_TEST}" ]] ||
+      fail "Alembic is configured but backend/${MIGRATION_TEST} (the migration round trip) is missing"
   else
-    inactive "backend: integration tests" "no backend/tests/integration/test_*.py yet; CS-002 adds them"
+    inactive migrations "backend: migration round trip" "no Alembic config in backend/ yet; CS-002 adds it"
   fi
-  step "backend: tests + coverage >= ${BACKEND_COVERAGE_MIN}%" \
-    uv run --locked pytest "${suites[@]}" --cov --cov-report=term-missing \
-    --cov-fail-under="${BACKEND_COVERAGE_MIN}"
 
-  local glob matched
-  for glob in "${BACKEND_FULL_COVERAGE_GLOBS[@]}"; do
-    matched="$(compgen -G "${BACKEND}/${glob}" || true)"
-    if [[ -n "${matched}" ]]; then
-      step "backend: coverage 100% on ${glob}" \
-        uv run --locked coverage report --include="${glob}" --fail-under=100
-    else
-      inactive "backend: coverage 100% on ${glob}" "module not present yet"
+  # Every test under backend/tests (unit + integration) in one run, with coverage.
+  step "backend: all tests under coverage" uv run --locked coverage run --rcfile="${COVERAGE_RC}" \
+    -m pytest "${PYTEST_FLAGS[@]}" tests
+  step "backend: coverage >= ${BACKEND_COVERAGE_MIN}%" uv run --locked coverage report \
+    --rcfile="${COVERAGE_RC}" --fail-under="${BACKEND_COVERAGE_MIN}"
+
+  local entry key rest context file
+  for entry in "${BACKEND_FULL_COVERAGE[@]}"; do
+    key="${entry%:*:*}"
+    rest="${entry#"${key}":}"
+    context="${rest%%:*}"
+    file="${rest#*:}"
+    if [[ ! -d "${BACKEND}/${context}" ]]; then
+      inactive "${key}" "backend: coverage 100% on ${file}" "no backend/${context} yet"
+      continue
     fi
+    [[ -f "${BACKEND}/${file}" ]] ||
+      fail "backend/${context} exists but backend/${file} (100% coverage target) does not"
+    step "backend: coverage 100% on ${file}" uv run --locked coverage report \
+      --rcfile="${COVERAGE_RC}" --include="${file}" --fail-under=100
   done
 
-  if [[ -f "${BACKEND}/alembic.ini" ]]; then
-    step "backend: alembic upgrade head" uv run --locked alembic upgrade head
-    step "backend: alembic check" uv run --locked alembic check
-    step "backend: alembic downgrade -1" uv run --locked alembic downgrade -1
-    step "backend: alembic upgrade head (round trip)" uv run --locked alembic upgrade head
-  elif [[ -d "${BACKEND}/alembic" ]]; then
-    fail "backend/alembic exists without backend/alembic.ini"
-  else
-    inactive "backend: alembic round trip" "no backend/alembic.ini yet; CS-002 adds it"
-  fi
+  step "backend: pip-audit" backend_pip_audit
+}
 
-  step "backend: pip-audit" bash -c \
-    'uv export --locked --all-groups --no-hashes --no-emit-project --format requirements-txt \
-       | uv run --locked pip-audit --strict --no-deps --disable-pip -r /dev/stdin'
+backend_pip_audit() {
+  local reqs
+  reqs="$(mktemp)"
+  uv export --locked --all-groups --no-hashes --no-emit-project --format requirements-txt \
+    --output-file "${reqs}" >/dev/null
+  [[ -s "${reqs}" ]] || fail "uv export produced no requirements to audit"
+  uv run --locked pip-audit --strict --no-deps --disable-pip -r "${reqs}"
+  rm -f "${reqs}"
 }
 
 # ---------------------------------------------------------------- mobile
@@ -136,8 +171,8 @@ mobile_present() {
   # Without package.json the directory may only hold docs. Anything else means a
   # half-scaffolded app that would otherwise escape the gates.
   local stray
-  stray="$(find "${MOBILE}" -type f ! -name '*.md' ! -name '.gitkeep' -print -quit 2>/dev/null || true)"
-  [[ -z "${stray}" ]] || fail "mobile/ has source files (${stray#"${REPO_ROOT}"/}) but no package.json"
+  stray="$(tracked_files mobile | grep -v -E '(\.md|/\.gitkeep)$' | head -n 1 || true)"
+  [[ -z "${stray}" ]] || fail "mobile/ has source files (${stray}) but no package.json"
   return 1
 }
 
@@ -155,7 +190,7 @@ mobile_static() {
 
 mobile_fast() {
   if ! mobile_present; then
-    inactive "mobile: tsc, eslint, prettier, jest" "no mobile/package.json yet; CS-003 activates them"
+    inactive mobile "mobile: tsc, eslint, prettier, jest" "no mobile/package.json yet; CS-003 activates them"
     return 0
   fi
   mobile_install
@@ -165,7 +200,7 @@ mobile_fast() {
 
 mobile_full() {
   if ! mobile_present; then
-    inactive "mobile: tsc, eslint, prettier, jest + coverage, expo-doctor, npm audit" \
+    inactive mobile "mobile: tsc, eslint, prettier, jest + coverage, expo-doctor, npm audit" \
       "no mobile/package.json yet; CS-003 activates them"
     return 0
   fi
@@ -181,10 +216,14 @@ mobile_full() {
 
 contract_full() {
   cd "${REPO_ROOT}"
+  local apps
+  apps="$(tracked_files backend/app | grep -E '\.py$' | (cd "${REPO_ROOT}" && xargs -r grep -l -E 'FastAPI\(' --) || true)"
   if [[ ! -f "${BACKEND}/app/main.py" ]]; then
+    [[ -z "${apps}" ]] ||
+      fail "a FastAPI app exists (${apps//$'\n'/ }) but backend/app/main.py (the contract source) does not"
     [[ ! -e "${REPO_ROOT}/contract/openapi.json" ]] ||
       fail "contract/openapi.json exists but backend/app/main.py (its generator) does not"
-    inactive "contract: OpenAPI + client drift" "no backend/app/main.py yet; CS-002 activates it"
+    inactive contract "contract: OpenAPI + client drift" "no backend app yet; CS-002 activates it"
     return 0
   fi
   step "contract: regenerate (make contract)" "${REPO_ROOT}/scripts/contract.sh"
@@ -200,7 +239,7 @@ contract_full() {
 
 security_full() {
   cd "${REPO_ROOT}"
-  step "security: gitleaks canary (scanner detects a planted secret)" \
+  step "security: gitleaks canary (planted secrets are detected)" \
     "${REPO_ROOT}/scripts/ci/gitleaks.sh" canary
   step "security: gitleaks (full git history)" "${REPO_ROOT}/scripts/ci/gitleaks.sh" history
 }
@@ -208,11 +247,13 @@ security_full() {
 # ---------------------------------------------------------------- main
 
 summary() {
+  local item
   echo
   echo "================ gates.sh ${MODE} ${AREA}: PASSED ================"
   echo "ran ${#RAN[@]} step(s):"
-  local item
-  for item in "${RAN[@]}"; do echo "  ok  ${item}"; done
+  if [[ ${#RAN[@]} -gt 0 ]]; then
+    for item in "${RAN[@]}"; do echo "  ok  ${item}"; done
+  fi
   if [[ ${#INACTIVE[@]} -gt 0 ]]; then
     echo "not active yet (staged activation, turns on automatically):"
     for item in "${INACTIVE[@]}"; do echo "  --  ${item}"; done
@@ -221,6 +262,8 @@ summary() {
 
 MODE="${1:-}"
 AREA="${2:-all}"
+
+[[ -f "${ACTIVE_GATES}" ]] || fail "scripts/ci/active-gates is missing"
 
 case "${MODE}:${AREA}" in
   fast:all) backend_fast; mobile_fast ;;

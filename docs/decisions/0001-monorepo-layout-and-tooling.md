@@ -1,4 +1,4 @@
-# 0001 — Monorepo layout and tooling
+# 0001 — Monorepo layout and tooling (uv, ruff, mypy --strict, npm, Makefile, gates.sh)
 
 - Status: Accepted
 - Date: 2026-12-21
@@ -55,7 +55,9 @@ and the shared harness only work when both sides live in one tree.
   `mobile/package.json` exists (CS-003); integration tests, the Alembic round trip and the
   contract drift check activate with the backend app (CS-002). Once the trigger exists the gate
   is mandatory, and a half-present stack (for example mobile sources without `package.json`)
-  fails `gates.sh`. This was the project lead's decision for sequencing: the backend is built
+  fails `gates.sh`. The activating story records the gate in `scripts/ci/active-gates`; a
+  listed gate that later reports `NOT ACTIVE` fails, so a gate cannot be switched back off by
+  renaming its trigger. This was the project lead's decision for sequencing: the backend is built
   first and the mobile app after the design work.
 - **pre-commit:** ruff, prettier and gitleaks on staged files.
 - **Ratchet:** quality thresholds (coverage, lint strictness) are up-or-hold only.

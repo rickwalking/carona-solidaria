@@ -3,7 +3,7 @@
 SHELL := /usr/bin/env bash
 .DEFAULT_GOAL := help
 
-.PHONY: help dev gates gates-fast gates-full contract hooks
+.PHONY: help dev test gates gates-fast gates-full contract hooks
 
 help: ## List the targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-12s %s\n", $$1, $$2}'
@@ -11,6 +11,10 @@ help: ## List the targets
 dev: ## Start db, api and worker with docker compose (compose file lands in CS-002)
 	@test -f docker-compose.yml || { echo "make dev: docker-compose.yml does not exist yet (CS-002 adds it)" >&2; exit 1; }
 	docker compose up --build
+
+test: ## Unit tests only (backend; mobile once mobile/package.json exists). Not a gate.
+	cd backend && uv run --locked pytest tests/unit
+	@if [ -f mobile/package.json ]; then cd mobile && npx --no-install jest; fi
 
 gates: gates-fast ## Alias of gates-fast (run before every commit or PR)
 

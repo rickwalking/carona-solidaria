@@ -1,4 +1,4 @@
-# 0010 — Hosting: Hetzner CX43, Docker Compose, production only, backups and restore test
+# 0010 — Hosting: Hetzner CX43 (shared; reuses preview-caddy via a dedicated import), Docker Compose (prod only, no staging), backups and restore test, deploy over SSH from CI
 
 - Status: Accepted
 - Date: 2026-12-21

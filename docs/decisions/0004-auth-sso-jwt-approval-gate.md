@@ -1,4 +1,4 @@
-# 0004 — Auth: Google + Apple SSO, JWT + rotating refresh with reuse detection, approval gate
+# 0004 — Auth: Google + Apple SSO (ID-token verification), JWT + rotating refresh with reuse detection, approval gate
 
 - Status: Accepted
 - Date: 2026-12-21

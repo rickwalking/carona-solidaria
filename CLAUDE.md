@@ -23,7 +23,10 @@ rules and never relax them.
 `scripts/ci/gates.sh` is the only place gates are defined. GitHub Actions
 (`.github/workflows/{backend,mobile,contract,secrets}.yml`) calls the same script. A gate
 that reports NOT ACTIVE has no subject yet (staged activation, for example mobile gates
-before `mobile/package.json` exists); it turns on by itself when the subject lands.
+before `mobile/package.json` exists); it turns on by itself when the subject lands. The
+story that activates a gate adds its key to `scripts/ci/active-gates` in the same PR; from
+then on the gate failing to find its subject is an error, not NOT ACTIVE. Thresholds, test
+paths and coverage settings live in `scripts/ci/` (not in package config) and only rise.
 
 ## The 13 rules
 

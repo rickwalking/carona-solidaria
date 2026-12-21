@@ -8,11 +8,11 @@ dependencies = []
 
 [dependency-groups]
 dev = [
+    "coverage>=7.18.0",
     "import-linter>=2.18",
     "mypy>=2.5.0",
     "pip-audit>=2.10.1",
     "pytest>=9.2.0",
-    "pytest-cov>=7.1.0",
     "ruff>=0.17.8",
 ]
 
@@ -48,14 +48,6 @@ files = ["app", "tests"]
 testpaths = ["tests"]
 addopts = ["--strict-markers", "--strict-config", "-ra"]
 xfail_strict = true
-
-[tool.coverage.run]
-source = ["app"]
-branch = true
-
-[tool.coverage.report]
-show_missing = true
-skip_covered = false
 
 [tool.importlinter]
 root_packages = ["app"]

@@ -1,4 +1,4 @@
-# 0011 — DB-derived invariants: `event_commitments` maintained only by triggers
+# 0011 — DB-derived invariants: `event_commitments` maintained only by `SECURITY DEFINER` triggers on offers/bookings; app role has no write grant; this is the single allowed business rule in the DB
 
 - Status: Accepted
 - Date: 2026-12-21

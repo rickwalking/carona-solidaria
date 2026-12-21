@@ -10,8 +10,10 @@ Adds to the root `CLAUDE.md` (the 13 rules apply here unchanged). Plan: sections
   (root rule 9); dev tools go in the `dev` dependency group.
 - Gates (from the repo root): `scripts/ci/gates.sh fast backend` /
   `scripts/ci/gates.sh full backend`. They run `ruff check`, `ruff format --check`,
-  `mypy --strict`, `lint-imports`, pytest, coverage (85% overall, 100% on the Caronas
-  privacy module and the Membership approval gate) and pip-audit.
+  `mypy --strict`, `lint-imports`, pytest, coverage (85% overall; 100% on
+  `app/modules/membership/deps.py`, home of `get_approved_user`, and on
+  `app/modules/caronas/privacy.py`, the grid and reveal rules) and pip-audit. Those two
+  paths are fixed: once the context directory exists, the gate fails if the file is missing.
 - Ruff includes the bandit (`S`) rules. Relative imports are banned; import from `app.`.
 
 ## Layout and layering
@@ -57,5 +59,13 @@ Adds to the root `CLAUDE.md` (the 13 rules apply here unchanged). Plan: sections
 
 - `tests/unit`: pure services and policies with fake repositories. Written first.
 - `tests/integration`: httpx `AsyncClient` against our own DB image (PG18 + PostGIS +
-  pgmq) through testcontainers, savepoint rollback per test. No SQLite, ever.
+  pgmq) through testcontainers, savepoint rollback per test. No SQLite, ever. The same
+  testcontainers setup runs in CI (GitHub runners have Docker), so there is no separate
+  CI service container.
+- `tests/integration/test_migrations.py` is the Alembic round trip (`upgrade head` →
+  `alembic check` → `downgrade -1` → `upgrade head`) on a fresh DB. `gates.sh full` fails
+  if Alembic is configured and this file is missing.
+- The gates run every test under `tests/` with `-o addopts=` and coverage settings from
+  `scripts/ci/coverage.rc`; `pyproject.toml` cannot narrow either. Do not add
+  `[tool.coverage]` `omit`/`exclude_*` settings.
 - No `pytest.skip`/`xfail` without a linked reason; `xfail_strict` is on.

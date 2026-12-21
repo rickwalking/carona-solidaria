@@ -50,8 +50,16 @@ Chosen options: real database image, structural tests, a coverage ratchet, E2E p
 - **Mobile:** jest-expo + React Native Testing Library for hooks, components and session
   logic; the mutator refresh flow with MSW; `tsc --noEmit` on the generated client.
 - **Security:** gitleaks, pip-audit, bandit rules via ruff `S`, npm audit (high and above).
-- **Coverage:** backend 85% lines; 100% on the Caronas privacy code (grid and reveal) and on
-  the Membership approval gate; mobile 70%. Ratchet up-or-hold only.
+- **Coverage:** backend 85% lines; 100% on the Caronas privacy code (grid and reveal, in
+  `app/modules/caronas/privacy.py`) and on the Membership approval gate (`get_approved_user`,
+  in `app/modules/membership/deps.py`); mobile 70%. Ratchet up-or-hold only. `gates.sh` holds
+  the thresholds and fails if a context directory exists without its 100% target file.
+  Coverage settings come from `scripts/ci/coverage.rc` and pytest runs with `-o addopts=`, so
+  package config cannot shrink the measured set or deselect tests.
+- **Migration round trip in CI:** it runs as `tests/integration/test_migrations.py` against
+  our DB image through testcontainers, the same way locally and in CI (GitHub runners have
+  Docker). This replaces the separate CI service container the plan mentions in §7: one path
+  for both environments, and the custom image needs no registry before CS-013.
 - **E2E:** post-v1 Maestro on an Android emulator; the pilot uses
   `docs/qa/smoke-checklist.md`.
 - **Suppressions:** no `# pragma: no cover`, `type: ignore`, `eslint-disable` or
