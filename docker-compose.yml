@@ -1,0 +1,73 @@
+# Local development only (`make dev`). Production has its own Compose file (CS-013).
+# Defaults come from .env.example; a git-ignored .env overrides them.
+name: carona-solidaria-dev
+
+x-backend: &backend
+  build: ./backend
+  image: carona-solidaria-dev-backend
+  env_file: &env
+    - .env.example
+    - path: .env
+      required: false
+  environment: &app-env
+    DATABASE_URL: postgresql+asyncpg://carona_app:${CARONA_APP_PASSWORD:-local-app}@db:5432/carona
+    # `.env` may set these for the other services. The API and the worker never get them.
+    POSTGRES_PASSWORD: ""
+    CARONA_OWNER_PASSWORD: ""
+    MIGRATION_DATABASE_URL: ""
+
+services:
+  db:
+    build: ./backend/docker/db
+    image: carona-solidaria-dev-db
+    environment:
+      POSTGRES_DB: carona
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-admin}
+      CARONA_OWNER_PASSWORD: ${CARONA_OWNER_PASSWORD:-local-owner}
+      CARONA_APP_PASSWORD: ${CARONA_APP_PASSWORD:-local-app}
+    ports:
+      - "127.0.0.1:${CARONA_DB_PORT:-54329}:5432"
+    volumes:
+      - db:/var/lib/postgresql
+    healthcheck:
+      # Over TCP: the first-boot init server listens only on the socket.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "carona"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  migrate:
+    <<: *backend
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      MIGRATION_DATABASE_URL: postgresql+asyncpg://carona_owner:${CARONA_OWNER_PASSWORD:-local-owner}@db:5432/carona
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    <<: *backend
+    ports:
+      - "127.0.0.1:${CARONA_API_PORT:-8420}:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  worker:
+    <<: *backend
+    command: ["python", "-m", "app.worker"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  db:

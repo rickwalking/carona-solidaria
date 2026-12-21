@@ -16,7 +16,7 @@ const VARIANTS = {
 
 type Variant = keyof typeof VARIANTS;
 
-const LOCAL_API = 'http://localhost:8000';
+const LOCAL_API = 'http://localhost:8420';
 const LOCATION_PURPOSE =
   'Usamos sua localização só quando você pede, para marcar de onde você costuma sair e mostrar caronas perto.';
 

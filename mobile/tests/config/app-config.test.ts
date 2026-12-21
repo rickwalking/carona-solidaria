@@ -34,7 +34,7 @@ describe('app.config.ts', () => {
     const config = configWith({});
     expect(parseEnv(config.extra)).toEqual({
       variant: 'development',
-      apiBaseUrl: 'http://localhost:8000',
+      apiBaseUrl: 'http://localhost:8420',
     });
     expect(config.updates).toMatchObject({ enabled: false });
   });
