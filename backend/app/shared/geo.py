@@ -46,7 +46,8 @@ class GeoPointType(TypeDecorator[GeoPoint]):
     """Maps `GeoPoint` to PostGIS while spatial functions keep working on the column.
 
     It creates no index: declare one, `Index(None, "position", postgresql_using="gist")`,
-    so that Alembic sees it like any other. A point passed to a function needs its type: `literal(point, GeoPointType())`.
+    so that Alembic sees it like any other. A point passed to a function needs its type:
+    `literal(point, GeoPointType())`.
     """
 
     impl = Geography(geometry_type="POINT", srid=WGS84, spatial_index=False)
