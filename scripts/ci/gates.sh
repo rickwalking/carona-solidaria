@@ -29,6 +29,10 @@ set -euo pipefail
 
 BACKEND_COVERAGE_MIN=85
 MOBILE_COVERAGE_MIN=70
+# High-risk mobile code (token handling, CS-003 plan section 13): lines, per path under
+# mobile/. A directory entry holds for its files together. jest fails if a path is gone.
+MOBILE_HIGH_RISK_COVERAGE_MIN=90
+MOBILE_HIGH_RISK_PATHS=("./src/lib/session/" "./src/api/client.ts")
 # 100% coverage (plan section 7; statement + branch, see scripts/ci/coverage.rc) on the Membership approval gate and the Caronas
 # location-privacy service. Each entry is "<key>:<context dir>:<required file>", paths
 # relative to backend/. Once the context directory exists the file must exist and be
@@ -263,6 +267,20 @@ mobile_static() {
   step "mobile: tsc --noEmit" npx --no-install tsc --noEmit
   step "mobile: eslint" npx --no-install eslint . --max-warnings=0
   step "mobile: prettier --check" npx --no-install prettier --check .
+  step "mobile: every test file is collected" assert_mobile_tests_collected
+}
+
+assert_mobile_tests_collected() {
+  # Everything in mobile/tests must be run by jest, except its setup and support files, and
+  # so must anything that looks like a test elsewhere. A misnamed test fails here.
+  local expected collected missing
+  expected="$(tracked_files mobile |
+    grep -E '^mobile/tests/|\.(test|spec)\.[cm]?[jt]sx?$|/__tests__/' |
+    grep -v -E '^mobile/tests/(setup\.ts$|support/)' | sort -u || true)"
+  [[ -n "${expected}" ]] || fail "mobile/ has no tests"
+  collected="$(npx --no-install jest --ci --listTests | sed "s|^${REPO_ROOT}/||" | sort -u)"
+  missing="$(comm -23 <(echo "${expected}") <(echo "${collected}"))"
+  [[ -z "${missing}" ]] || fail "test files not collected by jest: ${missing//$'\n'/ }"
 }
 
 mobile_activate() {
@@ -289,13 +307,17 @@ mobile_full() {
   mobile_activate
   mobile_install
   mobile_static
+  local path thresholds="\"global\":{\"lines\":${MOBILE_COVERAGE_MIN}}"
+  for path in "${MOBILE_HIGH_RISK_PATHS[@]}"; do
+    thresholds+=",\"${path}\":{\"lines\":${MOBILE_HIGH_RISK_COVERAGE_MIN}}"
+  done
   # Coverage scope is set here: every app/ and src/ source file counts, generated client
   # excluded, so untested files lower the number even if no test imports them.
-  step "mobile: jest + coverage >= ${MOBILE_COVERAGE_MIN}%" npx --no-install jest --ci --coverage \
+  step "mobile: jest + coverage >= ${MOBILE_COVERAGE_MIN}% (high-risk ${MOBILE_HIGH_RISK_COVERAGE_MIN}%)" npx --no-install jest --ci --coverage \
     --collectCoverageFrom='app/**/*.{ts,tsx}' --collectCoverageFrom='src/**/*.{ts,tsx}' \
     --collectCoverageFrom='!src/api/generated/**' --coveragePathIgnorePatterns='/node_modules/' \
     --testPathIgnorePatterns='/node_modules/' \
-    --coverageThreshold="{\"global\":{\"lines\":${MOBILE_COVERAGE_MIN}}}"
+    --coverageThreshold="{${thresholds}}"
   step "mobile: expo-doctor" npx --no-install expo-doctor
   step "mobile: npm audit (high+)" npm audit --audit-level=high
 }

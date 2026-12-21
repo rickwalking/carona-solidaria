@@ -1,0 +1,9 @@
+# Written by tools. The contract gate checks the generated client.
+src/api/generated/
+package-lock.json
+expo-env.d.ts
+.expo/
+android/
+ios/
+coverage/
+dist/

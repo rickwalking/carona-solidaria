@@ -1,0 +1,16 @@
+# `expo prebuild` output: the native projects are generated from app.config.ts
+/android/
+/ios/
+expo-env.d.ts
+
+# Firebase config files are EAS file variables, never committed (the repo is public)
+google-services*.json
+GoogleService-Info*.plist
+
+# Signing material
+*.jks
+*.keystore
+*.p8
+*.p12
+*.mobileprovision
+credentials.json

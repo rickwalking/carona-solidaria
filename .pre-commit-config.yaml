@@ -9,6 +9,8 @@ repos:
     rev: v6.0.0
     hooks:
       - id: check-added-large-files
+        # npm ci needs the lockfile (CS-003); the 500 KB limit holds for everything else.
+        exclude: ^mobile/package-lock\.json$
       - id: check-merge-conflict
       - id: check-yaml
       - id: check-toml

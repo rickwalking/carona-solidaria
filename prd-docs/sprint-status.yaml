@@ -18,7 +18,7 @@ stories:
     depends-on: [CS-001]
   CS-003:
     title: "Mobile skeleton"
-    status: backlog
+    status: in-progress
     tier: T2
     epic: CS-000
     depends-on: [CS-001]
