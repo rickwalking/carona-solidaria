@@ -42,7 +42,7 @@ stories:
     depends-on: [CS-004, CS-005]
   CS-007:
     title: "Events context and mobile events tab"
-    status: in-progress
+    status: review
     tier: T2
     epic: CS-000
     depends-on: [CS-004]
