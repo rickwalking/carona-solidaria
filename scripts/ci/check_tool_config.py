@@ -105,14 +105,35 @@ FIRST_PARTY = ("app", "tests")
 
 # --- pytest / coverage / import-linter --------------------------------------------------
 PYTEST_FORBIDDEN_KEYS = ("python_files", "python_classes", "python_functions", "norecursedirs")
-# Ratchet: contracts may be added here (CS-002 adds the bounded-context contracts), never
-# removed.
-IMPORTLINTER_REQUIRED_CONTRACTS = frozenset({"app does not import test tooling"})
+# Ratchet: contracts may be added here, never removed. What each one catches is tested in
+# backend/tests/unit/test_import_contracts.py.
+IMPORTLINTER_REQUIRED_CONTRACTS = frozenset(
+    {
+        "app does not import test tooling",
+        "shared kernel imports no other layer",
+        "core does not import contexts",
+        "models do not reach the session, repositories or services",
+        "async session is imported only where sessions belong",
+        "repositories are used only by services and deps",
+        "membership internals are private",
+        "events internals are private",
+        "caronas internals are private",
+        "notifications internals are private",
+    }
+)
 IMPORTLINTER_ALLOWED_TOP_KEYS = frozenset(
     {"root_packages", "include_external_packages", "contracts"}
 )
 IMPORTLINTER_FORBIDDEN_CONTRACT_KEYS = frozenset(
-    {"ignore_imports", "allow_indirect_imports", "unmatched_ignore_imports_alerting"}
+    {
+        "ignore_imports",
+        "ignored_imports",
+        "allowed_imports",
+        "allow_indirect_imports",
+        "as_packages",
+        "unmatched_ignore_imports_alerting",
+        "unmatched_ignored_imports_alerting",
+    }
 )
 
 # --- sources ----------------------------------------------------------------------------

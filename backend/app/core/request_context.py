@@ -25,6 +25,14 @@ def _request_id(scope: Scope) -> str:
         return str(new_id())
 
 
+def _route_template(scope: Scope) -> str:
+    """The matched path template, never the raw path or query string (personal data)."""
+    # For included routers, FastAPI keeps the prefixed route here; `scope["route"]` is the
+    # original one, without the prefix. An access-log test covers it.
+    route = scope.get("fastapi", {}).get("effective_route_context") or scope.get("route")
+    return getattr(route, "path_format", None) or "unmatched"
+
+
 class RequestContextMiddleware:
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
@@ -56,13 +64,11 @@ class RequestContextMiddleware:
             response = problem_response(HTTPStatus.INTERNAL_SERVER_ERROR, "internal-error")
             await response(scope, receive, send_with_id)
         finally:
-            # The route template, never the raw path or query string.
-            route = getattr(scope.get("route"), "path_format", None)
             logger.info(
                 "request",
                 extra={
                     "method": scope["method"],
-                    "route": route or "unmatched",
+                    "route": _route_template(scope),
                     "status": status,
                     "duration_ms": round((time.perf_counter() - started) * 1000, 1),
                 },

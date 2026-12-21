@@ -12,7 +12,7 @@ stories:
     depends-on: []
   CS-002:
     title: "Backend skeleton and database foundation"
-    status: backlog
+    status: in-progress
     tier: T2
     epic: CS-000
     depends-on: [CS-001]

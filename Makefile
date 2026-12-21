@@ -8,8 +8,7 @@ SHELL := /usr/bin/env bash
 help: ## List the targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-12s %s\n", $$1, $$2}'
 
-dev: ## Start db, api and worker with docker compose (compose file lands in CS-002)
-	@test -f docker-compose.yml || { echo "make dev: docker-compose.yml does not exist yet (CS-002 adds it)" >&2; exit 1; }
+dev: ## Start db, migrations, api and worker with docker compose
 	docker compose up --build
 
 test: ## Unit tests only (backend; mobile once mobile/package.json exists). Not a gate.

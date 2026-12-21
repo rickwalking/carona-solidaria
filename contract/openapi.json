@@ -1,0 +1,362 @@
+{
+  "components": {
+    "schemas": {
+      "AppConfigRead": {
+        "description": "What the app needs before sign-in. Public: it must never carry personal data.",
+        "properties": {
+          "accent_color": {
+            "title": "Accent Color",
+            "type": "string"
+          },
+          "approval_time_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Time Text"
+          },
+          "church_name": {
+            "title": "Church Name",
+            "type": "string"
+          },
+          "devotional": {
+            "items": {
+              "$ref": "#/components/schemas/DevotionalVerse"
+            },
+            "title": "Devotional",
+            "type": "array"
+          },
+          "logo_url": {
+            "title": "Logo Url",
+            "type": "string"
+          },
+          "min_supported_version": {
+            "$ref": "#/components/schemas/PlatformVersions"
+          },
+          "store_urls": {
+            "$ref": "#/components/schemas/StoreUrls"
+          },
+          "support_contact": {
+            "title": "Support Contact",
+            "type": "string"
+          }
+        },
+        "required": [
+          "min_supported_version",
+          "church_name",
+          "accent_color",
+          "logo_url",
+          "support_contact",
+          "approval_time_text",
+          "store_urls",
+          "devotional"
+        ],
+        "title": "AppConfigRead",
+        "type": "object"
+      },
+      "DevotionalPlacement": {
+        "enum": [
+          "empty_state",
+          "confirmation"
+        ],
+        "title": "DevotionalPlacement",
+        "type": "string"
+      },
+      "DevotionalVerse": {
+        "description": "A curated verse and the kind of screen that shows it.",
+        "properties": {
+          "placement": {
+            "$ref": "#/components/schemas/DevotionalPlacement"
+          },
+          "reference": {
+            "minLength": 1,
+            "title": "Reference",
+            "type": "string"
+          },
+          "text": {
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "reference",
+          "placement"
+        ],
+        "title": "DevotionalVerse",
+        "type": "object"
+      },
+      "HealthRead": {
+        "properties": {
+          "status": {
+            "const": "ok",
+            "default": "ok",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "title": "HealthRead",
+        "type": "object"
+      },
+      "InvalidParam": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "location": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          }
+        },
+        "required": [
+          "location",
+          "code"
+        ],
+        "title": "InvalidParam",
+        "type": "object"
+      },
+      "PlatformVersions": {
+        "properties": {
+          "android": {
+            "title": "Android",
+            "type": "string"
+          },
+          "ios": {
+            "title": "Ios",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ios",
+          "android"
+        ],
+        "title": "PlatformVersions",
+        "type": "object"
+      },
+      "Problem": {
+        "description": "Error body of every endpoint. `type` is the code that clients switch on.",
+        "properties": {
+          "errors": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/InvalidParam"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Errors"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
+          },
+          "status": {
+            "title": "Status",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status"
+        ],
+        "title": "Problem",
+        "type": "object"
+      },
+      "ReadyRead": {
+        "properties": {
+          "status": {
+            "const": "ready",
+            "default": "ready",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "title": "ReadyRead",
+        "type": "object"
+      },
+      "StoreUrls": {
+        "description": "`null` until the app is published in that store.",
+        "properties": {
+          "android": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Android"
+          },
+          "ios": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ios"
+          }
+        },
+        "required": [
+          "ios",
+          "android"
+        ],
+        "title": "StoreUrls",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "Carona Solidária API",
+    "version": "1"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/v1/config": {
+      "get": {
+        "description": "Public app bootstrap config. Cacheable, no personal data.",
+        "operationId": "getConfig",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "if-none-match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-None-Match"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppConfigRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "304": {
+            "description": "Not modified: `If-None-Match` has the current ETag"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Config",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/health": {
+      "get": {
+        "description": "The process is up. Does not touch the database.",
+        "operationId": "getHealth",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Health",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/ready": {
+      "get": {
+        "description": "The database is reachable and the pgmq queues exist.",
+        "operationId": "getReady",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadyRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Database unreachable or pgmq queues missing"
+          }
+        },
+        "summary": "Ready",
+        "tags": [
+          "system"
+        ]
+      }
+    }
+  }
+}
