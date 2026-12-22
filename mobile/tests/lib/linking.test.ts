@@ -139,6 +139,11 @@ describe('a link that waits', () => {
     },
   );
 
+  it('keeps a change of the account at a cold start, with its notice', () => {
+    openLink({ ref_type: 'member_status' }, ID);
+    expect(waiting()).toEqual({ target: { ref_type: 'member_status' }, noticeId: ID });
+  });
+
   it('lets the session decide about a change of the account', () => {
     const before = useSessionStore.getState().revalidations;
     useSessionStore.setState({ status: 'pending' });

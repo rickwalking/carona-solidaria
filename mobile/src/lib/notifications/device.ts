@@ -15,10 +15,19 @@ import { useSessionStore } from '@/lib/session/store';
  */
 let registered: { token: string; native: string } | null = null;
 
+/**
+ * The phone's token of the last attempt. Reading a token announces it, so after a failure the
+ * announcement must not count as news, or it would try again without a pause.
+ */
+let tried: string | null = null;
+
 /** The member is leaving: nothing registers this phone again until the next session. */
 let closed = false;
 
 const MARK = 'push-registered.v1';
+const REGISTERED = '1';
+/** Somebody left, and the phone could not turn their pushes off yet. */
+const LEAVING = 'leaving';
 /** The SDK asks Expo's server and the phone's push service without a limit of its own. */
 const SDK_PATIENCE_MS = 10_000;
 
@@ -40,12 +49,25 @@ function patiently<T>(work: Promise<T>): Promise<T> {
 
 const nativeText = ({ data }: Notifications.DevicePushToken) => JSON.stringify(data);
 
-async function readToken(projectId: string) {
-  const devicePushToken = await patiently(Notifications.getDevicePushTokenAsync());
-  const { data: token } = await patiently(
-    Notifications.getExpoPushTokenAsync({ projectId, devicePushToken }),
-  );
-  return { token, native: nativeText(devicePushToken) };
+/**
+ * With each Expo token the SDK turns on its own renewal, which writes the phone's token to storage
+ * and registers the phone again at every start, also after a sign-out. `registerDevice` renews.
+ */
+const stopSdkRenewal = () =>
+  Notifications.setAutoServerRegistrationEnabledAsync(false).catch(() => undefined);
+
+async function readToken(projectId: string, rolled?: Notifications.DevicePushToken) {
+  const devicePushToken = rolled ?? (await patiently(Notifications.getDevicePushTokenAsync()));
+  const native = nativeText(devicePushToken);
+  tried = native;
+  try {
+    const { data: token } = await patiently(
+      Notifications.getExpoPushTokenAsync({ projectId, devicePushToken }),
+    );
+    return { token, native };
+  } finally {
+    await stopSdkRenewal();
+  }
 }
 
 const mayRegister = () => !closed && useSessionStore.getState().status === 'approved';
@@ -53,20 +75,19 @@ const mayRegister = () => !closed && useSessionStore.getState().status === 'appr
 /**
  * Sends the token of this phone to the API, once per session and again when it changed. Quiet: a
  * failure is tried again at the next start, when the app returns or when it is online again.
- * `rolled` is the new token of the phone's push service. Reading a token announces it too, so one
- * that is already registered is left alone.
+ * `rolled` is the new token of the phone's push service.
  */
 export function registerDevice(rolled?: Notifications.DevicePushToken): Promise<void> {
   return enqueue(async () => {
     const projectId = getEnv().eas?.projectId;
     if (projectId === undefined || !mayRegister()) return;
-    if (registered !== null && (!rolled || nativeText(rolled) === registered.native)) return;
+    if (rolled ? nativeText(rolled) === tried : registered !== null) return;
     // Android reports a token without permission too. Nobody agreed to pushes then.
     if ((await Notifications.getPermissionsAsync()).status !== 'granted') return;
-    const device = await readToken(projectId);
+    const device = await readToken(projectId, rolled);
     if (!mayRegister()) return;
     // Before the call: its answer may get lost.
-    await AsyncStorage.setItem(MARK, '1');
+    await AsyncStorage.setItem(MARK, REGISTERED);
     await sendDevice({
       expo_push_token: device.token,
       platform: Platform.OS === 'ios' ? 'ios' : 'android',
@@ -110,19 +131,40 @@ export function forgetDevice(): Promise<void> {
   closed = true;
   registered = null;
   return enqueue(async () => {
-    await Promise.allSettled([
-      Notifications.dismissAllNotificationsAsync(),
-      Notifications.setBadgeCountAsync(0),
-    ]);
+    await Promise.allSettled([Notifications.dismissAllNotificationsAsync(), setIconBadge(0)]);
+    await stopSdkRenewal();
     if ((await AsyncStorage.getItem(MARK)) === null) return;
-    // The SDK would register the phone with Expo again at the next start.
-    await Notifications.setAutoServerRegistrationEnabledAsync(false);
-    await patiently(Notifications.unregisterForNotificationsAsync());
-    await AsyncStorage.removeItem(MARK);
+    await AsyncStorage.setItem(MARK, LEAVING);
+    await turnOff();
   }).catch(() => undefined);
 }
 
-/** The number on the icon of the app. Not every Android launcher shows one. */
+async function turnOff(): Promise<void> {
+  await patiently(Notifications.unregisterForNotificationsAsync());
+  await AsyncStorage.removeItem(MARK);
+}
+
+/** Pushes that arrive now are for somebody who left. */
+export const isLeaving = async (): Promise<boolean> =>
+  (await AsyncStorage.getItem(MARK).catch(() => null)) === LEAVING;
+
+/**
+ * For when the app returns, gets a connection, or somebody else signs in: does whatever failed
+ * before. An approved member takes the token over; anybody else waits without the pushes of the
+ * last one.
+ */
+export async function catchUpDevice(): Promise<void> {
+  if (mayRegister()) return registerDevice();
+  return enqueue(async () => {
+    if (await isLeaving()) await turnOff();
+  }).catch(() => undefined);
+}
+
+/**
+ * The number on the icon of the app. Android launchers mark waiting notifications themselves, and
+ * there the SDK takes 0 as "remove every notification" and leaves an old number standing.
+ */
 export async function setIconBadge(count: number): Promise<void> {
+  if (Platform.OS !== 'ios') return;
   await Notifications.setBadgeCountAsync(count).catch(() => undefined);
 }

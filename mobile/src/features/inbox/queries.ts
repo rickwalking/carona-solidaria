@@ -1,4 +1,9 @@
-import { useInfiniteQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query';
+import {
+  onlineManager,
+  useInfiniteQuery,
+  useQueryClient,
+  type InfiniteData,
+} from '@tanstack/react-query';
 import { useCallback } from 'react';
 
 import type { ErrorType } from '@/api/client';
@@ -10,6 +15,7 @@ import {
 import type { InboxPage, InboxRead, Problem } from '@/api/generated/model';
 import { useIdempotentMutation } from '@/api/use-idempotent-mutation';
 import { INBOX_POLICY } from '@/lib/query/client';
+import { useSessionStore } from '@/lib/session/store';
 
 const KEY = getGetInboxQueryKey();
 const PAGE_SIZE = 30;
@@ -48,23 +54,33 @@ const withCount = (inbox: Inbox, count: (old: number) => number): Inbox => ({
   pages: inbox.pages.map((page) => ({ ...page, unread_count: count(page.unread_count) })),
 });
 
-/** Shown at once, and taken back when the API did not get it. Rejects then. */
+/**
+ * Shown at once, and taken back when the API did not get it. Rejects then. Without a connection it
+ * does nothing, because nothing could take it back.
+ */
 export function useMarkRead(): (what: InboxRead) => Promise<void> {
   const client = useQueryClient();
   const { submit } = useIdempotentMutation(markInboxRead);
   return useCallback(
     async (what) => {
+      if (!onlineManager.isOnline()) return;
+      const { memberId } = useSessionStore.getState();
+      const now = new Date().toISOString();
       const known = client.getQueryData<Inbox>(KEY) !== undefined;
       // An answer that is on its way does not know about this yet.
       const loading = client.isFetching({ queryKey: KEY }) > 0;
       if (known && loading) await client.cancelQueries({ queryKey: KEY });
       const update = (change: (inbox: Inbox) => Inbox) =>
         client.setQueryData<Inbox>(KEY, (old) => old && change(old));
-      update((inbox) => withRead(inbox, what, new Date().toISOString()));
+      update((inbox) => withRead(inbox, what, now));
       try {
         const { unread_count } = await submit(what);
-        update((inbox) => withCount(inbox, () => unread_count));
-        if (loading) void client.invalidateQueries({ queryKey: KEY });
+        // Somebody else is here now.
+        if (useSessionStore.getState().memberId !== memberId) return;
+        // Marked again: the list may have been loaded from before the call.
+        update((inbox) => withCount(withRead(inbox, what, now), () => unread_count));
+        // "All" is everything the API had, which can be more or less than what is shown.
+        if (loading || what.all) void client.invalidateQueries({ queryKey: KEY });
       } catch (error) {
         void client.invalidateQueries({ queryKey: KEY });
         throw error;

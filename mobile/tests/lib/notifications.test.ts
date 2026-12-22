@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
 import { http, HttpResponse } from 'msw';
-import { Linking } from 'react-native';
+import { Linking, Platform } from 'react-native';
 
 import { getEnv } from '@/lib/config/env';
 import {
@@ -12,7 +12,9 @@ import {
   usePushStore,
 } from '@/lib/notifications';
 import {
+  catchUpDevice,
   forgetDevice,
+  isLeaving,
   openDevice,
   registerDevice,
   removeDevice,
@@ -102,6 +104,65 @@ describe('the push token', () => {
     expect(calls).toEqual([added()]);
   });
 
+  it('is not tried again by its own announcement', async () => {
+    push.set({ status: 'granted' });
+    let tries = 0;
+    server.use(
+      http.post(DEVICES, () => {
+        tries += 1;
+        return problem(503);
+      }),
+    );
+    const listener = Notifications.addPushTokenListener((token) => void registerDevice(token));
+    await openDevice();
+    for (let turn = 0; turn < 20; turn += 1) await new Promise((next) => setImmediate(next));
+    expect(tries).toBe(1);
+    // The app returns.
+    await catchUpDevice();
+    expect(tries).toBe(2);
+    listener.remove();
+  });
+
+  it('is not kept by the SDK either, whether Expo answers or not', async () => {
+    push.set({ status: 'granted' });
+    const off = sdk.setAutoServerRegistrationEnabledAsync;
+    await openDevice();
+    expect(off.mock.calls).toEqual([[false]]);
+    expect(off.mock.invocationCallOrder[0]).toBeGreaterThan(
+      sdk.getExpoPushTokenAsync.mock.invocationCallOrder[0] ?? Infinity,
+    );
+    sdk.getExpoPushTokenAsync.mockRejectedValueOnce(new Error('expo'));
+    await openDevice();
+    expect(off).toHaveBeenCalledTimes(2);
+    // Reads the token again to name it, then ends.
+    await removeDevice();
+    expect(off).toHaveBeenCalledTimes(3);
+    await forgetDevice();
+    expect(off).toHaveBeenCalledTimes(4);
+  });
+
+  it('of somebody who left is turned off as soon as it works, also for a pending member', async () => {
+    push.set({ status: 'granted' });
+    await openDevice();
+    sdk.unregisterForNotificationsAsync.mockRejectedValueOnce(new Error('offline'));
+    await forgetDevice();
+    await expect(isLeaving()).resolves.toBe(true);
+    useSessionStore.setState({ status: 'pending' });
+    await catchUpDevice();
+    expect(sdk.unregisterForNotificationsAsync).toHaveBeenCalledTimes(2);
+    await expect(isLeaving()).resolves.toBe(false);
+    await catchUpDevice();
+    expect(sdk.unregisterForNotificationsAsync).toHaveBeenCalledTimes(2);
+  });
+
+  it('stays for a member who lost the approval: news about the account still arrive', async () => {
+    push.set({ status: 'granted' });
+    await openDevice();
+    useSessionStore.setState({ status: 'suspended' });
+    await catchUpDevice();
+    expect(sdk.unregisterForNotificationsAsync).not.toHaveBeenCalled();
+  });
+
   it('is never stored: the device only knows that there is one', async () => {
     push.set({ status: 'granted' });
     await openDevice();
@@ -154,7 +215,7 @@ describe('the push token', () => {
     sdk.unregisterForNotificationsAsync.mockRejectedValueOnce(new Error('offline'));
     await forgetDevice();
     // Kept for the next start, which tries again.
-    await expect(AsyncStorage.getItem(MARK)).resolves.toBe('1');
+    await expect(AsyncStorage.getItem(MARK)).resolves.toBe('leaving');
     await forgetDevice();
     expect(sdk.setAutoServerRegistrationEnabledAsync).toHaveBeenLastCalledWith(false);
     expect(sdk.unregisterForNotificationsAsync).toHaveBeenCalledTimes(2);
@@ -182,7 +243,15 @@ describe('the push token', () => {
     expect(calls).toEqual([added()]);
   });
 
-  it('shrugs when a launcher has no badges', async () => {
+  it('leaves the icon to Android, where 0 would remove every notification', async () => {
+    const os = Platform.OS;
+    Platform.OS = 'android';
+    await setIconBadge(0);
+    Platform.OS = os;
+    expect(sdk.setBadgeCountAsync).not.toHaveBeenCalled();
+  });
+
+  it('shrugs when the phone does not take the number', async () => {
     sdk.setBadgeCountAsync.mockRejectedValueOnce(new Error('none'));
     await expect(setIconBadge(3)).resolves.toBeUndefined();
   });

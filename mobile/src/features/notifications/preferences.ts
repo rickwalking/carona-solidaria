@@ -9,6 +9,7 @@ import {
 } from '@/api/generated/endpoints/me/me';
 import type { NotificationPreferencesRead, Problem } from '@/api/generated/model';
 import { useIdempotentMutation } from '@/api/use-idempotent-mutation';
+import { useSessionStore } from '@/lib/session/store';
 
 const KEY = getGetMyNotificationPreferencesQueryKey();
 const FIVE_MINUTES = 5 * 60_000;
@@ -36,6 +37,7 @@ export function useSetPreference() {
 
   const set = useCallback(
     async (preference: Preference, value: boolean): Promise<void> => {
+      const { memberId } = useSessionStore.getState();
       setError(null);
       waiting.current += 1;
       await client.cancelQueries({ queryKey: KEY });
@@ -47,7 +49,8 @@ export function useSetPreference() {
         let failed = false;
         try {
           const saved = await submit({ [preference]: value });
-          if (waiting.current === 1) client.setQueryData(KEY, saved);
+          const mine = useSessionStore.getState().memberId === memberId;
+          if (mine && waiting.current === 1) client.setQueryData(KEY, saved);
         } catch (reason) {
           failed = true;
           setError(reason);

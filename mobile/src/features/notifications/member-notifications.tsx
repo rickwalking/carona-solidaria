@@ -10,7 +10,7 @@ import {
   takePendingLink,
   usePendingLink,
 } from '@/lib/linking';
-import { setIconBadge } from '@/lib/notifications';
+import { setIconBadge, usePushStore } from '@/lib/notifications';
 
 import { PushPrompt } from './push-prompt';
 
@@ -52,8 +52,10 @@ function useWaitingLink(): void {
 
 function useIconBadge(): void {
   const unread = useUnreadCount();
+  // The phone ignores the number until it has the permission.
+  const permission = usePushStore((state) => state.permission);
   useEffect(() => {
     if (unread === undefined) return;
     void setIconBadge(unread);
-  }, [unread]);
+  }, [unread, permission]);
 }

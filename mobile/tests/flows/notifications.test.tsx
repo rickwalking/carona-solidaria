@@ -112,6 +112,21 @@ describe('a tapped push', () => {
     expect(screen.queryByRole('header', { name: 'Culto de Domingo' })).toBeNull();
   });
 
+  it('from days ago does not open again when Android repeats it at a start', async () => {
+    push.startByTap(toEvent);
+    const tap = push.last();
+    await AsyncStorage.setItem(
+      'push-handled.v1',
+      `${tap?.notification.request.identifier}:${tap?.notification.date}`,
+    );
+    await signedInAs('approved');
+    await open();
+    await heading('Eventos');
+    await act(async () => undefined);
+    expect(screen.queryByRole('header', { name: 'Culto de Domingo' })).toBeNull();
+    expect(read).toEqual([]);
+  });
+
   it('waits for the approval of a pending member', async () => {
     await signedInAs('pending');
     await open();

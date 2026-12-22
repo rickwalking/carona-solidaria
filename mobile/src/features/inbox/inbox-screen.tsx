@@ -1,6 +1,6 @@
 import { useIsRestoring, useQueryClient } from '@tanstack/react-query';
 import { useFocusEffect } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 
@@ -43,15 +43,20 @@ export function InboxScreen() {
     }, [client]),
   );
 
-  // After an error the reader decides, or scrolling would ask again and again.
-  const more = () => {
-    if (online && hasNextPage && !isFetching && !isFetchNextPageError) void fetchNextPage();
-  };
+  // The reader reached the end when this many pages were there. Remembered, because the list may be
+  // loading just then, and at the end no more scrolling follows.
+  const [endOf, setEndOf] = useState(0);
+  const loaded = inbox.data?.pages.length ?? 0;
+  // After an error the reader decides, or it would ask again and again.
+  const ready = online && hasNextPage && !isFetching && !isFetchNextPageError;
+  useEffect(() => {
+    if (ready && loaded > 0 && endOf === loaded) void fetchNextPage();
+  }, [ready, endOf, loaded, fetchNextPage]);
   return (
     <Screen
       title={t('title')}
       refreshControl={refreshControl}
-      onEndNear={more}
+      onEndNear={() => setEndOf(loaded)}
       message={
         <>
           <NotificationsOff />

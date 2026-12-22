@@ -42,7 +42,8 @@ export function openLink(target: LinkTarget | null, noticeId: string | null = nu
   if (target?.ref_type === 'member_status') {
     // The session decides where the member belongs, whatever the link says.
     requestSessionRevalidation();
-    if (useSessionStore.getState().status !== 'approved') return;
+    const { status } = useSessionStore.getState();
+    if (status !== 'approved' && status !== 'booting') return;
   }
   generation += 1;
   const link: PendingLink = { target, noticeId };

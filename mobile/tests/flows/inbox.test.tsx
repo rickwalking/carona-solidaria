@@ -5,12 +5,15 @@ import { renderRouter } from 'expo-router/testing-library';
 import { http, HttpResponse } from 'msw';
 import { Linking } from 'react-native';
 
+import { getGetInboxQueryKey } from '@/api/generated/endpoints';
 import { NoticeKind, type EventRides, type InboxItemRead } from '@/api/generated/model';
 import { noticeText } from '@/features/inbox/notice-text';
 import { i18n } from '@/i18n';
 import inboxTexts from '@/i18n/pt-BR/inbox.json';
 import { saveAnswers } from '@/lib/notifications';
 import { queryClient } from '@/lib/query/client';
+import { resolveSession } from '@/lib/session/boot';
+import { signOut } from '@/lib/session/sign-out';
 import { ICON_MAX_SCALE } from '@/ui/theme/theme';
 
 import { push } from '../support/push';
@@ -246,6 +249,27 @@ describe('more pages', () => {
     expect(screen.getByText(/90 dias/)).toBeOnTheScreen();
   });
 
+  it('come after a refresh that was running when the end was reached', async () => {
+    serve(
+      [1, 2, 3].map((n) => notice(n)),
+      [],
+      2,
+    );
+    await open();
+    await waitFor(() => expect(rows()).toHaveLength(2));
+    let answer: () => void = () => undefined;
+    server.use(
+      http.get(INBOX, () => new Promise<undefined>((done) => (answer = () => done(undefined))), {
+        once: true,
+      }),
+    );
+    await act(async () => void queryClient.refetchQueries({ queryKey: getGetInboxQueryKey() }));
+    await scroll(3000);
+    expect(rows()).toHaveLength(2);
+    await act(async () => answer());
+    await waitFor(() => expect(rows()).toHaveLength(3));
+  });
+
   it('can be asked for again when one failed', async () => {
     serve(
       [1, 2, 3].map((n) => notice(n)),
@@ -304,6 +328,17 @@ describe('without a connection', () => {
     expect(screen.queryByRole('button', { name: 'Marcar todos como lidos' })).toBeNull();
   });
 
+  it('leaves a notice unread that it cannot mark', async () => {
+    serve([notice(1)]);
+    await open();
+    await row(/^Não lido/);
+    await online(false);
+    await userEvent.press(await row(/^Não lido/));
+    await heading('Minhas caronas');
+    expect(sent).toEqual([]);
+    expect(screen.getByRole('tab', { name: 'Avisos, 1 não lido' })).toBeOnTheScreen();
+  });
+
   it('says that there is nothing yet', async () => {
     onlineManager.setOnline(false);
     await open();
@@ -324,6 +359,19 @@ describe('when notifications are off', () => {
     expect(openSettings).toHaveBeenCalledTimes(1);
     await userEvent.press(screen.getByRole('button', { name: 'Fechar' }));
     expect(screen.queryByText(OFF)).toBeNull();
+  });
+
+  it('says so to the next member too', async () => {
+    push.set({ status: 'denied', canAskAgain: false });
+    serve([notice(1)]);
+    await open();
+    await screen.findByText(OFF);
+    await act(() => signOut('user'));
+    await heading('Carona Solidária');
+    await signedInAs('approved');
+    await act(() => resolveSession());
+    await userEvent.press(await screen.findByRole('tab', { name: /^Avisos/ }));
+    expect(await screen.findByText(OFF)).toBeOnTheScreen();
   });
 
   it('does not complain before anybody was asked, as on a new Android phone', async () => {
