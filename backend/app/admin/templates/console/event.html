@@ -28,7 +28,7 @@
   {% endif %}
   <div><button class="btn btn-primary">{{ t("event.save") }}</button> <a class="btn" href="/admin/events">{{ t("back") }}</a></div>
 </form>
-{% if event and event.is_active %}
+{% if can_cancel %}
 <h2 class="mt-4">{{ t("event.cancel") }}</h2>
 <p>{{ t("event.cancel_help") }}</p>
 <form method="post" action="/admin/events/{{ event.id }}/cancel">

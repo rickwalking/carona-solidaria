@@ -188,6 +188,7 @@ class RideMember:
 
     is_approved: bool
     has_required_consents: bool
+    is_test: bool
 
     @property
     def can_ride(self) -> bool:
@@ -229,7 +230,7 @@ class MemberDirectory:
         offers later (plan section 4)."""
         members = await self._repository.lock_members(member_ids)
         return {
-            m.id: RideMember(m.status is MemberStatus.APPROVED, not m.missing_consents)
+            m.id: RideMember(m.status is MemberStatus.APPROVED, not m.missing_consents, m.is_test)
             for m in members
         }
 
@@ -892,7 +893,7 @@ class ConsoleService:
     async def change_cohort(self, member_id: uuid.UUID, is_test: bool, by: uuid.UUID) -> Change:
         """Only for a member without rides, whatever their state: the database keeps rides and
         members in one cohort, so it refuses the rest (plan section 10)."""
-        member, admin = await self._lock_pair(member_id, by)
+        member, admin = await self._lock_pair(member_id, by, changes_key=True)
         member.check_cohort_change(admin)
         before = member.is_test
         if not await self._repository.change_cohort(member, is_test=is_test):
@@ -938,10 +939,15 @@ class ConsoleService:
             after={"status": member.status},
         )
 
-    async def _lock_pair(self, member_id: uuid.UUID, by: uuid.UUID) -> tuple[Member, Member]:
+    async def _lock_pair(
+        self, member_id: uuid.UUID, by: uuid.UUID, *, changes_key: bool = False
+    ) -> tuple[Member, Member]:
         members: dict[uuid.UUID, Member] = {}
         for i in sorted({member_id, by}):  # Always in id order (plan section 4).
-            member = await self._repository.lock_member(i)
+            if changes_key and i == member_id:
+                member = await self._repository.lock_member_key(i)
+            else:
+                member = await self._repository.lock_member(i)
             if member is None or member.status is MemberStatus.PURGED:
                 raise MemberNotFoundError
             members[i] = member

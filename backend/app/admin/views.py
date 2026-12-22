@@ -282,6 +282,9 @@ class EventsView(BaseView):
             status,
             form=form,
             event=event,
+            can_cancel=event is not None
+            and event.is_active
+            and event.ends_at > ctx.request.app.state.auth.clock.now(),
             errors=errors,
             refused=refused.code if refused else None,
         )

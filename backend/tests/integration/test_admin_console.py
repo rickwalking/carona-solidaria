@@ -33,6 +33,7 @@ from app.worker.subscriptions import build_registry
 from tests.helpers.admin import Console, text_of
 from tests.helpers.database import Database
 from tests.helpers.events import make_event
+from tests.helpers.server import access_token
 from tests.helpers.settings import make_worker_settings
 
 ADDRESSED: dict[str, Any] = {"birth_date": date(1984, 2, 29), "email": "x@example.com"}
@@ -343,6 +344,49 @@ async def test_the_cohort_changes_only_without_rides(console: Console) -> None:
     ]
 
 
+async def test_a_cohort_change_waits_for_a_ride_that_has_its_key(console: Console) -> None:
+    """An `Idempotency-Key` holds `FOR KEY SHARE` on the member before the ride locks them."""
+    _, token = await console.operator(Role.ADMIN)
+    member = await console.member()
+    one = {"id": member.id}
+    async with console.server.sessions.begin() as session:
+        await session.execute(text("SELECT 1 FROM users WHERE id = :id FOR KEY SHARE"), one)
+        running = asyncio.create_task(console.act(member, "cohort", token, is_test="true"))
+        await console.server.until_blocked()
+        await session.execute(text("SELECT 1 FROM users WHERE id = :id FOR NO KEY UPDATE"), one)
+    assert (await running).status_code == 303
+    assert (await console.reload(member)).is_test
+
+
+async def test_a_ride_during_a_cohort_change_finds_no_event(console: Console) -> None:
+    member = await console.member()
+    event = make_event(console.clock.now(), member.id)
+    await console.server.add(event)
+    offer = {
+        "departure_at": (event.starts_at - timedelta(minutes=30)).isoformat(),
+        "direction": "to_event",
+        "seats_total": 3,
+        "vehicle_description": "Gol prata",
+        "origin_point": {"lat": -10.5, "lng": -50.25},
+    }
+    async with console.server.sessions.begin() as session:
+        await session.execute(
+            text("UPDATE users SET is_test = true WHERE id = :id"), {"id": member.id}
+        )
+        running = asyncio.create_task(
+            console.client.post(
+                f"/api/v1/events/{event.id}/offers",
+                json=offer,
+                headers={"Authorization": f"Bearer {access_token(console.app, member)}"},
+            )
+        )
+        await console.server.until_blocked()
+    response = await running
+    assert (response.status_code, response.json()["type"]) == (404, "event-not-found"), (
+        response.text
+    )
+
+
 async def test_an_admin_does_not_become_a_test_account(console: Console) -> None:
     _, token = await console.operator(Role.ADMIN)
     other = await console.member(Role.ADMIN)
@@ -559,6 +603,17 @@ async def test_cancelling_an_event_ends_its_rides(console: Console) -> None:
     assert await console.server.scalar(live) == 0
     assert await console.server.scalar("SELECT status::text FROM ride_offers") == "cancelled"
     assert (await console.post(path, token, {"confirmed": "true"})).status_code == 409
+
+
+async def test_cancelling_is_offered_until_the_event_ends(console: Console) -> None:
+    coordinator, token = await console.operator()
+    event = make_event(console.clock.now(), coordinator.id)
+    await console.server.add(event)
+    for ended in (False, True):
+        page = await console.get(f"/events/{event.id}", token)
+        assert ("Cancelar o evento" in page.text) is not ended
+        console.clock.current = event.ends_at
+        token = await console.session(coordinator)
 
 
 # --- dead letters -------------------------------------------------------------------------

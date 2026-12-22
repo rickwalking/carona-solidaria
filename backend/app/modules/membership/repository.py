@@ -220,6 +220,14 @@ class MembershipRepository:
             return False
         return True
 
+    async def lock_member_key(self, member_id: uuid.UUID) -> Member | None:
+        """For `change_cohort`: `is_test` is part of a key that other rows point at, so the
+        change needs the strongest lock. Asked for at once, it waits for a request that holds
+        `FOR KEY SHARE` (an `Idempotency-Key`), instead of deadlocking with it later."""
+        return await self._session.get(
+            Member, member_id, populate_existing=True, with_for_update=True
+        )
+
     async def list_by_status(
         self,
         cohorts: Collection[bool],
