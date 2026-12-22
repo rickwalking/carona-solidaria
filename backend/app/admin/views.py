@@ -21,18 +21,19 @@ from app.shared.queues import Queue
 from app.worker.dead_letters import DeadLetterNotFoundError
 
 PAGE_SIZE = 50
+MAX_MESSAGE_NUMBER = 2**63 - 1  # `bigint`
 MEMBER = "/admin/members/{member_id}"
 EVENT = "/admin/events/{event_id}"
 LISTED_STATUSES = [status for status in MemberStatus if status is not MemberStatus.PURGED]
 
 
-async def _text(request: Request, name: str) -> str:
-    value = (await request.form()).get(name)
-    return value if isinstance(value, str) else ""
+def _text(request: Request, name: str) -> str:
+    value: str = request.state.form.get(name, "")
+    return value
 
 
-async def _is_test(request: Request) -> bool:
-    return await _text(request, "is_test") == "true"
+def _is_test(request: Request) -> bool:
+    return _text(request, "is_test") == "true"
 
 
 class HomeView(BaseView):
@@ -69,7 +70,7 @@ class MembersView(BaseView):
 
     @page("/members/search", method="POST")
     async def search(self, ctx: Context) -> Response:
-        text = (await _text(ctx.request, "text"))[:120]
+        text = (_text(ctx.request, "text"))[:120]
         members = await ctx.console.search_members(ctx.operator, text)
         return await ctx.render(
             "members", members=members, cursor=None, status=None, statuses=LISTED_STATUSES
@@ -80,7 +81,7 @@ class MembersView(BaseView):
         member = await ctx.console.review(_member_id(ctx), ctx.operator)
         return await ctx.render("member", member=member, roles=list(Role))
 
-    @page("/members/{member_id:uuid}/deletion")
+    @page("/members/{member_id:uuid}/deletion", fresh=True)
     async def confirm_deletion(self, ctx: Context) -> Response:
         member = await ctx.console.review(_member_id(ctx), ctx.operator, to_identify=True)
         return await ctx.render("member_deletion", member=member)
@@ -107,20 +108,20 @@ class MembersView(BaseView):
 
     @action("/members/{member_id:uuid}/delete", back=MEMBER, fresh=True)
     async def delete(self, ctx: Context) -> Change | Response:
-        if await _text(ctx.request, "verified") != "true":
+        if _text(ctx.request, "verified") != "true":
             return redirect(f"/admin/members/{_member_id(ctx)}/deletion")
         return await ctx.console.request_deletion(_member_id(ctx), ctx.operator.id)
 
     @action("/members/{member_id:uuid}/role", back=MEMBER, fresh=True, admin_only=True)
     async def change_role(self, ctx: Context) -> Change:
-        role = await _text(ctx.request, "role")
+        role = _text(ctx.request, "role")
         if role not in Role:
             raise InvalidFormError
         return await ctx.console.change_role(_member_id(ctx), Role(role), ctx.operator.id)
 
     @action("/members/{member_id:uuid}/cohort", back=MEMBER, fresh=True, admin_only=True)
     async def change_cohort(self, ctx: Context) -> Change:
-        is_test = await _is_test(ctx.request)
+        is_test = _is_test(ctx.request)
         return await ctx.console.change_cohort(_member_id(ctx), is_test, ctx.operator.id)
 
     # Not `fresh`: whoever contains a leaked session must not have to wait.
@@ -221,7 +222,7 @@ class EventsView(BaseView):
 
     @action("/events/new", back="/admin/events")
     async def create(self, ctx: Context) -> Change | Response:
-        form = {name: await _text(ctx.request, name) for name in EVENT_FIELDS}
+        form = {name: _text(ctx.request, name) for name in EVENT_FIELDS}
         try:
             event = await ctx.events.create(_to_event(form), ctx.operator.id)
         except ValidationError as exc:
@@ -233,7 +234,7 @@ class EventsView(BaseView):
     @action("/events/{event_id:uuid}", back=EVENT)
     async def edit(self, ctx: Context) -> Change | Response:
         event = await ctx.events.get_managed(_event_id(ctx), ctx.operator.cohorts)
-        form = {name: await _text(ctx.request, name) for name in EVENT_FIELDS}
+        form = {name: _text(ctx.request, name) for name in EVENT_FIELDS}
         # The inputs hold minutes: an unchanged time must not count as a new one.
         shown = _to_form(event)
         try:
@@ -250,7 +251,7 @@ class EventsView(BaseView):
 
     @action("/events/{event_id:uuid}/cohort", back=EVENT, fresh=True, admin_only=True)
     async def change_cohort(self, ctx: Context) -> Change:
-        is_test = await _is_test(ctx.request)
+        is_test = _is_test(ctx.request)
         return await ctx.events.change_cohort(_event_id(ctx), is_test, ctx.operator.id)
 
     @staticmethod
@@ -306,7 +307,7 @@ def _check_real(ctx: Context) -> None:
 
 def _letter(ctx: Context) -> tuple[Queue, int]:
     queue, number = ctx.request.path_params["queue"], ctx.request.path_params["number"]
-    if queue not in Queue:
+    if queue not in Queue or number > MAX_MESSAGE_NUMBER:
         raise DeadLetterNotFoundError
     return Queue(queue), number
 

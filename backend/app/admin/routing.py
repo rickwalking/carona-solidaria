@@ -1,7 +1,9 @@
 """What a page and an action of the console are.
 
 Both need a live session. An action also needs its CSRF token, counts against the member's
-limit of mutations, and may need a fresh sign-in. It returns the `Change` to audit: the
+limit of mutations, and may need a fresh sign-in. Whoever sends a form decides when its last
+byte arrives, so the session is checked again after that, and for an action once more under
+the member's lock, just before the commit. It returns the `Change` to audit: the
 action and its audit entry are committed together, or neither is.
 """
 
@@ -15,7 +17,7 @@ from sqladmin import BaseView, expose
 from starlette.requests import Request
 from starlette.responses import Response
 
-from app.admin.session import actor, check_csrf, redirect
+from app.admin.session import SESSION_COOKIE, actor, read_form, redirect, to_login
 from app.core.db import session_scope
 from app.core.errors import AppError
 from app.core.system.audit import AuditAction, Change, record
@@ -104,6 +106,22 @@ async def _context(request: Request, session: Any) -> Context:
     )
 
 
+async def _operator(request: Request, session: Any, *, lock: bool = False) -> Operator | None:
+    """The caller as they are now, and not when the request began."""
+    operator = await get_console_service(request, session).authenticate(
+        request.cookies[SESSION_COOKIE], lock=lock
+    )
+    request.state.operator = operator
+    return operator
+
+
+def _check(operator: Operator, return_to: str, *, admin_only: bool, fresh: bool) -> None:
+    if admin_only and not operator.is_admin:
+        raise NotAnAdminError
+    if fresh and not operator.is_fresh:
+        raise FreshAuthRequiredError(return_to)
+
+
 def _expose[V](path: str, rule: Rule, endpoint: Endpoint[V], name: str) -> Endpoint[V]:
     exposed: Endpoint[V] = expose(path, methods=list(rule.methods), identity=name)(endpoint)
     exposed.rule = rule  # type: ignore[attr-defined]  # read by the structural test (CS-006)
@@ -115,7 +133,7 @@ def _name(func: Callable[..., Any]) -> str:
 
 
 def page[V: BaseView](
-    path: str, *, admin_only: bool = False, method: str = "GET"
+    path: str, *, admin_only: bool = False, fresh: bool = False, method: str = "GET"
 ) -> Callable[[Page[V]], Endpoint[V]]:
     """Shows something and changes no data. POST is for signing out, and for a search: what is
     typed there can be personal data, which must stay out of URLs."""
@@ -123,14 +141,17 @@ def page[V: BaseView](
     def decorate(func: Page[V]) -> Endpoint[V]:
         @functools.wraps(func)
         async def endpoint(view: V, request: Request) -> Response:
-            if admin_only and not request.state.operator.is_admin:
-                raise NotAnAdminError
             if method != "GET":
-                await check_csrf(request)
+                await read_form(request)
             async with session_scope(request) as session:
+                operator = await _operator(request, session)
+                if operator is None:
+                    return to_login()
+                _check(operator, request.url.path, admin_only=admin_only, fresh=fresh)
                 return await func(view, await _context(request, session))
 
-        return _expose(path, Rule((method,), admin_only=admin_only), endpoint, _name(func))
+        rule = Rule((method,), admin_only=admin_only, fresh=fresh)
+        return _expose(path, rule, endpoint, _name(func))
 
     return decorate
 
@@ -144,20 +165,25 @@ def action[V: BaseView](
     def decorate(func: Action[V]) -> Endpoint[V]:
         @functools.wraps(func)
         async def endpoint(view: V, request: Request) -> Response:
-            operator: Operator = request.state.operator
             state = request.app.state
-            await check_csrf(request)
-            state.auth.limits.mutation.check(str(operator.id))
-            if admin_only and not operator.is_admin:
-                raise NotAnAdminError
             return_to = back.format(**request.path_params)
-            if fresh and not operator.is_fresh:
-                raise FreshAuthRequiredError(return_to)
+            await read_form(request)
+            state.auth.limits.mutation.check(str(request.state.operator.id))
             try:
                 async with session_scope(request, atomic=True) as session:
+                    operator = await _operator(request, session)
+                    if operator is None:
+                        raise _AbandonedError(to_login())
+                    _check(operator, return_to, admin_only=admin_only, fresh=fresh)
                     result = await func(view, await _context(request, session))
                     if isinstance(result, Response):
                         raise _AbandonedError(result)
+                    # After the service, which takes its locks in its own order. A revocation
+                    # either is visible now, or waits until this action is committed.
+                    operator = await _operator(request, session, lock=True)
+                    if operator is None:
+                        raise _AbandonedError(to_login())
+                    _check(operator, return_to, admin_only=admin_only, fresh=fresh)
                     now = state.auth.clock.now()
                     await record(session, actor(request, operator), result, now)
             except _AbandonedError as abandoned:

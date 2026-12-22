@@ -177,7 +177,7 @@ async def test_nobody_acts_on_themselves(console: Console, name: str, role: Role
     assert (await console.reload(member)).status is APPROVED
 
 
-@pytest.mark.parametrize("name", ["role", "cohort"])
+@pytest.mark.parametrize("name", ["role", "cohort", "revoke-sessions"])
 async def test_admins_change_neither_their_role_nor_their_cohort(
     console: Console, name: str
 ) -> None:
@@ -419,7 +419,7 @@ async def test_search_and_pages(console: Console, monkeypatch: pytest.MonkeyPatc
     for words in ("joana", "PRADO", "99887"):
         page = await console.post("/members/search", token, {"text": words})
         assert str(joana.id) in page.text, words
-    for words in ("%", "_", " ", "nobody"):
+    for words in ("%", "_", " ", "nobody", "\0", "nobody\0"):
         page = await console.post("/members/search", token, {"text": words})
         assert "Ninguém nesta lista" in text_of(page), words
 
@@ -599,6 +599,8 @@ async def test_replay_and_discard(console: Console) -> None:
         ),
     ]
     for name in ("replay", "discard"):
+        huge = await console.post(f"/dead-letters/jobs_dlq/{2**70}/{name}", token)
+        assert huge.status_code == 404
         again = await console.post(f"/dead-letters/jobs_dlq/{first}/{name}", token)
         assert again.status_code == 404
 

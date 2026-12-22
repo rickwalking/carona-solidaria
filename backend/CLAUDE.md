@@ -188,6 +188,8 @@ class MembersView(BaseView):
   and keeps exact lists of what is open, needs no fresh sign-in, or is for admins only.
 - An action calls one domain service, which returns a `Change`. The action and its audit row are
   committed together: `commit()` in the service only releases a savepoint.
+- The sender of a form decides when its body ends, so the caller is read again after the body, and
+  once more under the member's lock before the commit. Read a form from `request.state.form`.
 - The rules live in the aggregate (`Member.check_managed_by`): nobody acts on themselves, and
   coordinators and admins answer to admins only. The console adds none of its own.
 - `admin_audit_log` takes enums, numbers and flags under allowlisted names (`core/system/audit.py`).

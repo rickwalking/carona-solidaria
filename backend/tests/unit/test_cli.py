@@ -38,7 +38,7 @@ def test_create_admin(monkeypatch: pytest.MonkeyPatch, by_id: bool) -> None:
         return member_id
 
     monkeypatch.setattr(cli, "create_first_admin", create)
-    monkeypatch.setattr(cli, "WorkerSettings", make_worker_settings)
+    monkeypatch.setattr(cli, "ProcessSettings", make_worker_settings)
     monkeypatch.setattr(cli, "configure_logging", lambda _level: None)
     monkeypatch.setattr("builtins.input", lambda _prompt: " +5511912345678 ")
     cli.main(["create-admin", *(["--member-id", str(member_id)] if by_id else [])])

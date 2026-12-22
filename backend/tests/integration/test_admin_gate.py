@@ -4,20 +4,23 @@
 routes inside the mount: each one, with each of its methods, needs a live admin session.
 """
 
-from collections.abc import Awaitable, Callable
+import asyncio
+from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import timedelta
 
 import httpx
 import pytest
 from fastapi import FastAPI
+from sqlalchemy import text
 from starlette.responses import PlainTextResponse
 from starlette.routing import BaseRoute, Mount, Route
 
 from app.admin.routing import Rule
+from app.admin.session import SESSION_COOKIE, csrf_token
 from app.main import create_app
 from app.modules.membership.models import ADMIN_SESSION_TTL, MemberStatus, Role
 from app.shared.ids import new_id
-from tests.helpers.admin import STALE, Console, text_of
+from tests.helpers.admin import ORIGIN, STALE, Console, text_of
 
 # Everything that answers without a session. Exact: adding a route here needs a review like a
 # change to `PUBLIC_ROUTES`.
@@ -178,6 +181,9 @@ def test_what_each_route_asks_for() -> None:
     assert {path for (method, path) in found if method == "POST"} == actions | PLAIN_POSTS
     assert {p for p in actions if not found["POST", p].fresh} == WITHOUT_FRESH_SIGN_IN
     assert {key for key, rule in found.items() if rule.admin_only} == ADMINS_ONLY
+    # The page shows a birth date and an email.
+    fresh_pages = {path for (_, path), r in found.items() if r.fresh and not r.is_action}
+    assert fresh_pages == {"/members/{member_id:uuid}/deletion"}
 
 
 async def _posts(console: Console) -> list[str]:
@@ -216,10 +222,11 @@ async def test_high_impact_actions_need_a_fresh_sign_in(
 ) -> None:
     admin = await console.member(Role.ADMIN)
     token = await console.session(admin, signed_in_ago)
-    for (_, path), rule in rules(console.app).items():
+    for (method, path), rule in rules(console.app).items():
         if rule.fresh:
             console.reset_limits()
-            assert refused(await console.post(url_of(path), token), "Confirme que é você"), path
+            call = console.post if method == "POST" else console.get
+            assert refused(await call(url_of(path), token), "Confirme que é você"), path
     assert await console.audited() == []
 
 
@@ -234,3 +241,97 @@ async def test_plain_members_cannot_use_a_session(console: Console) -> None:
     member = await console.member(Role.MEMBER, MemberStatus.APPROVED)
     token = await console.session(member)
     assert (await console.get("/members", token)).headers["location"] == "/admin/login"
+
+
+# --- a session that ends during a request -------------------------------------------------
+
+
+async def held_post(
+    console: Console, path: str, token: str, change: Callable[[], Awaitable[None]]
+) -> httpx.Response:
+    """A POST whose sender keeps the last bytes back until `change` has happened."""
+
+    async def body() -> AsyncIterator[bytes]:
+        yield b"text=x&role=coordinator&verified=true&"
+        await change()
+        yield f"csrf={csrf_token(token)}".encode()
+
+    headers = {
+        "Cookie": f"{SESSION_COOKIE}={token}",
+        "Origin": ORIGIN,
+        "Content-Type": "application/x-www-form-urlencoded",
+    }
+    return await console.client.post(f"/admin{path}", content=body(), headers=headers)
+
+
+@pytest.mark.parametrize("how", ["revoked", "suspended", "expired"])
+async def test_a_held_body_does_not_outlive_the_session(console: Console, how: str) -> None:
+    async def end() -> None:
+        if how == "revoked":
+            await console.server.execute("UPDATE admin_sessions SET revoked_at = now()")
+        elif how == "suspended":
+            await console.server.execute(
+                "UPDATE users SET status = 'suspended', suspension_reason = 'coordinator'"
+                " WHERE role = 'admin'"
+            )
+        else:
+            console.clock.advance(ADMIN_SESSION_TTL)
+
+    for path in await _posts(console):
+        await console.server.execute("UPDATE users SET role = 'member'")  # The limit is 3.
+        _, token = await console.operator(Role.ADMIN)
+        console.reset_limits()
+        response = await held_post(console, url_of(path), token, end)
+        assert response.headers.get("location") == "/admin/login", path
+    assert await console.audited() == []
+
+
+async def test_a_held_body_does_not_keep_a_sign_in_fresh(console: Console) -> None:
+    _, token = await console.operator(Role.ADMIN)
+    target = await console.member()
+
+    async def wait() -> None:
+        console.clock.advance(timedelta(minutes=5))
+
+    response = await held_post(console, f"/members/{target.id}/suspend", token, wait)
+    assert refused(response, "Confirme que é você")
+    assert (await console.reload(target)).status is MemberStatus.APPROVED
+
+
+@pytest.mark.parametrize("name", ["suspend", "discard"])
+async def test_a_revocation_during_an_action_undoes_it(console: Console, name: str) -> None:
+    """The last check waits for the lock that the revocation holds."""
+    admin, token = await console.operator(Role.ADMIN)
+    target = await console.member()
+    await console.server.execute("SELECT pgmq.send('jobs_dlq', '{}'::jsonb)")
+    number = await console.server.scalar("SELECT msg_id FROM pgmq.q_jobs_dlq")
+    path = (
+        f"/members/{target.id}/{name}"
+        if name == "suspend"
+        else f"/dead-letters/jobs_dlq/{number}/{name}"
+    )
+    async with console.server.sessions.begin() as session:
+        await session.execute(
+            text("SELECT 1 FROM users WHERE id = :id FOR NO KEY UPDATE"), {"id": admin.id}
+        )
+        await session.execute(text("UPDATE admin_sessions SET revoked_at = now()"))
+        running = asyncio.create_task(console.post(path, token))
+        await console.server.until_blocked()
+    assert (await running).headers["location"] == "/admin/login"
+    assert (await console.reload(target)).status is MemberStatus.APPROVED
+    assert await console.server.scalar("SELECT count(*) FROM pgmq.q_jobs_dlq") == 1
+    assert await console.audited() == []
+
+
+async def test_forms_are_small_and_quick(console: Console, monkeypatch: pytest.MonkeyPatch) -> None:
+    _, token = await console.operator()
+    large = await console.post("/members/search", token, {"text": "x" * 70_000})
+    many = await console.post("/members/search", token, {f"f{n}": "x" for n in range(40)})
+    assert (large.status_code, many.status_code) == (400, 400)
+
+    async def wait() -> None:
+        await asyncio.sleep(5)
+
+    monkeypatch.setattr("app.admin.session.FORM_SECONDS", 0.2)
+    slow = await held_post(console, "/members/search", token, wait)
+    assert slow.status_code == 400

@@ -30,6 +30,9 @@ Set the values in the environment only (`.env.example` lists them). Never commit
 
 ### Both
 
+- [ ] Behind the reverse proxy, set `FORWARDED_ALLOW_IPS` to the address that the API's container
+      sees for the proxy (CS-013). If it is wrong, the audit log shows the proxy's address for
+      everybody, and all sign-ins share one limit. Check it on **Registro de ações**.
 - [ ] Set `ADMIN_BASE_URL`: it ends in `/admin`, and must use https in production.
 
 High-impact actions are: roles, suspend, reactivate, deletion for a member, test accounts and

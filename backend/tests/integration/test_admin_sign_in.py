@@ -1,9 +1,11 @@
 """Signing in to the console with Google and Apple, faked at the HTTP transport."""
 
+import asyncio
 from datetime import timedelta
 from typing import Any
 
 import pytest
+from sqlalchemy import text
 
 from app.admin.session import ATTEMPT_COOKIE, SESSION_COOKIE
 from app.core.identity import APPLE_TOKEN_URL, Provider
@@ -239,3 +241,29 @@ async def test_a_provider_without_credentials_is_not_offered() -> None:
         assert (await client.get("/admin/login/apple")).status_code == 400
         assert (await client.get("/admin/login/other")).status_code == 400
         assert (await client.get("/admin")).status_code in (303, 307)
+
+
+async def test_a_sign_in_takes_the_member_before_the_old_session(console: Console) -> None:
+    """As a suspension does. The other order would deadlock with it."""
+    member, old = await console.operator(Role.ADMIN)
+    await console.with_identity(member, "s-1")
+    asked = await console.start()
+    console.answer(asked, "s-1", console.clock.now())
+    cookies = dict(console.client.cookies.items())
+    header = "; ".join(f"{k}={v}" for k, v in (cookies | {SESSION_COOKIE: old}).items())
+    console.client.cookies.clear()
+    async with console.server.sessions.begin() as session:
+        await session.execute(
+            text("SELECT 1 FROM users WHERE id = :id FOR NO KEY UPDATE"), {"id": member.id}
+        )
+        running = asyncio.create_task(
+            console.client.get(
+                CALLBACK,
+                params={"code": "c", "state": asked["state"]},
+                headers={"Cookie": header},
+            )
+        )
+        await console.server.until_blocked()
+        await session.execute(text("UPDATE admin_sessions SET revoked_at = now()"))
+    assert (await running).status_code == 303
+    assert await console.server.scalar(LIVE) == 1

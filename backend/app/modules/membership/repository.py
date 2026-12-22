@@ -102,6 +102,13 @@ class MembershipRepository:
                 .values(revoked_at=now)
             )
 
+    async def revoke_admin_session(self, token_hash: bytes, now: datetime) -> None:
+        await self._session.execute(
+            update(AdminSession)
+            .where(AdminSession.token_hash == token_hash, AdminSession.revoked_at.is_(None))
+            .values(revoked_at=now)
+        )
+
     async def rollback(self) -> None:
         await self._session.rollback()
 

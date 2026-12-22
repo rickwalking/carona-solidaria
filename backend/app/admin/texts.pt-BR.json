@@ -141,6 +141,7 @@
   "error.invalid-id-token": "O login não foi concluído. Comece de novo.",
   "error.invalid-authorization-code": "O login não foi concluído. Comece de novo.",
   "error.provider-unavailable": "O Google ou a Apple não respondeu. Tente de novo em alguns minutos.",
+  "error.unreadable-form": "O envio demorou demais ou é grande demais. Tente de novo.",
   "error.fresh-auth-required": "Esta ação precisa de um login recente.",
   "error.fresh-auth-not-confirmed": "O Google ou a Apple não confirmou um login dos últimos 5 minutos. Saia da sua conta no site deles, entre de novo com a senha e repita.",
   "error.not-a-coordinator": "Esta conta não tem acesso a isto.",

@@ -1,5 +1,6 @@
 """Who is using the console: its cookies, the CSRF token and the sign-in pages."""
 
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -8,6 +9,7 @@ import re
 from dataclasses import asdict, dataclass
 from http import HTTPStatus
 from typing import Any
+from urllib.parse import parse_qsl
 
 from sqladmin.authentication import AuthenticationBackend
 from starlette.requests import Request
@@ -29,6 +31,7 @@ SESSION_COOKIE = "__Host-carona_admin"
 ATTEMPT_COOKIE = "__Host-carona_admin_sign_in"
 ATTEMPT_SECONDS = 600
 HOME = "/admin/"
+FORM_BYTES, FORM_FIELDS, FORM_SECONDS = 64 * 1024, 30, 10
 # Where a sign-in may return to: a path of the console, never another site.
 _LOCAL_PATH = re.compile(r"/admin(/[A-Za-z0-9_-]+)*/?")
 
@@ -47,6 +50,13 @@ class FreshAuthNotConfirmedError(AppError):
     code = "fresh-auth-not-confirmed"
 
 
+class UnreadableFormError(AppError):
+    """Too large, too slow, or not a form of the console."""
+
+    status = HTTPStatus.BAD_REQUEST
+    code = "unreadable-form"
+
+
 class CsrfError(AppError):
     status = HTTPStatus.FORBIDDEN
     code = "csrf"
@@ -57,17 +67,32 @@ def csrf_token(session_token: str) -> str:
     return hmac.new(session_token.encode(), b"csrf", hashlib.sha256).hexdigest()
 
 
-async def check_csrf(request: Request) -> None:
-    """The form must carry the token of this session, and come from our own page."""
+async def _read_form(request: Request) -> dict[str, str]:
+    body = b""
+    try:
+        async with asyncio.timeout(FORM_SECONDS):
+            async for chunk in request.stream():
+                body += chunk
+                if len(body) > FORM_BYTES:
+                    raise UnreadableFormError
+        fields = parse_qsl(body.decode(), keep_blank_values=True, max_num_fields=FORM_FIELDS)
+    except (TimeoutError, ValueError) as exc:
+        raise UnreadableFormError from exc
+    # PostgreSQL text cannot hold a NUL.
+    return {name: value.replace("\0", "") for name, value in fields}
+
+
+async def read_form(request: Request) -> None:
+    """Into `request.state.form`. It must carry the token of this session, and come from our
+    own page. The body may arrive long after the session was checked: check it again."""
     origin = request.headers.get("origin")
     base = request.app.state.settings.admin_base_url
     if origin is not None and origin != str(base).removesuffix("/").removesuffix("/admin"):
         raise CsrfError
-    sent = (await request.form()).get("csrf")
-    if not isinstance(sent, str) or not hmac.compare_digest(
-        sent.encode(), request.state.csrf.encode()
-    ):
+    form = await _read_form(request)
+    if not hmac.compare_digest(form.get("csrf", "").encode(), request.state.csrf.encode()):
         raise CsrfError
+    request.state.form = form
 
 
 def actor(request: Request, operator: Operator) -> Actor:
@@ -93,8 +118,12 @@ def redirect(path: str) -> RedirectResponse:
     return RedirectResponse(path, HTTPStatus.SEE_OTHER)
 
 
+def to_login() -> Response:
+    return redirect("/admin/login")
+
+
 def signed_out() -> Response:
-    response = redirect("/admin/login")
+    response = to_login()
     _delete_cookie(response, SESSION_COOKIE)
     return response
 
@@ -151,7 +180,7 @@ class ConsoleSessions(AuthenticationBackend):
             if operator is not None:
                 request.state.operator, request.state.csrf = operator, csrf_token(token)
                 return True
-        return redirect("/admin/login")
+        return to_login()
 
     async def get_user_id(self, request: Request) -> Any:
         return request.state.operator.id
@@ -205,10 +234,11 @@ class ConsoleSessions(AuthenticationBackend):
         )
         async with session_scope(request, atomic=True) as session:
             console = get_console_service(request, session)
-            if old := request.cookies.get(SESSION_COOKIE):
-                await console.close_session(old)
             token, operator = await console.open_session(
-                provider, identity.subject, identity.authenticated_at
+                provider,
+                identity.subject,
+                identity.authenticated_at,
+                replaces=request.cookies.get(SESSION_COOKIE),
             )
             change = Change(AuditAction.SIGNED_IN, AuditTarget.MEMBER, operator.id)
             now = request.app.state.auth.clock.now()

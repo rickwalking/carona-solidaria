@@ -67,6 +67,7 @@ from app.modules.membership.models import (
     RefreshToken,
     Role,
     RoleNotAllowedError,
+    SelfActionError,
     StepStatus,
     SuspensionReason,
     TooManyAdminsError,
@@ -641,26 +642,45 @@ class ConsoleService:
     # --- sessions -----------------------------------------------------------------------
 
     async def open_session(
-        self, provider: Provider, subject: str, authenticated_at: datetime | None
+        self,
+        provider: Provider,
+        subject: str,
+        authenticated_at: datetime | None,
+        *,
+        replaces: str | None = None,
     ) -> tuple[str, Operator]:
-        """For a verified provider account. It never creates a member."""
+        """For a verified provider account. It never creates a member. `replaces` is the token
+        that the browser had, maybe of someone else: its session ends."""
         identity = await self._repository.find_identity(provider, subject)
-        member = await self._repository.lock_member(identity.user_id) if identity else None
+        old = await self._repository.find_admin_session(hash_token(replaces)) if replaces else None
+        owners = {row.user_id for row in (identity, old) if row is not None}
+        # Members before their sessions, and in id order, as everywhere.
+        locked = {i: await self._repository.lock_member(i) for i in sorted(owners)}
+        member = locked[identity.user_id] if identity else None
         if member is None or not member.is_coordinator:
             logger.warning(
                 "admin sign-in refused", extra={"member_id": str(member.id) if member else None}
             )
             raise NotACoordinatorError
         now, token = self._clock.now(), secrets.token_urlsafe(32)
+        if replaces and old:
+            await self._repository.revoke_admin_session(hash_token(replaces), now)
         admin_session = AdminSession.open(member.id, hash_token(token), authenticated_at, now)
         self._repository.add_admin_session(admin_session)
         await self._repository.commit()
         return token, self._operator(member, admin_session, now)
 
-    async def authenticate(self, token: str) -> Operator | None:
-        """None unless the session is live and its member still is a coordinator."""
-        now = self._clock.now()
+    async def authenticate(self, token: str, *, lock: bool = False) -> Operator | None:
+        """None unless the session is live and its member still is a coordinator. With `lock`,
+        that stays true until the caller's transaction ends."""
         admin_session = await self._repository.find_admin_session(hash_token(token))
+        if admin_session is None:
+            return None
+        if lock:
+            await self._repository.lock_member(admin_session.user_id)
+            # Whoever revokes it holds that lock, so only now is the answer final.
+            admin_session = await self._repository.find_admin_session(hash_token(token))
+        now = self._clock.now()
         if admin_session is None or not admin_session.is_live(now):
             return None
         member = await self._repository.get_member(admin_session.user_id)
@@ -670,8 +690,9 @@ class ConsoleService:
 
     async def close_session(self, token: str) -> None:
         admin_session = await self._repository.find_admin_session(hash_token(token))
-        if admin_session is not None and admin_session.revoked_at is None:
-            admin_session.revoked_at = self._clock.now()
+        if admin_session is not None:
+            await self._repository.lock_member(admin_session.user_id)
+            await self._repository.revoke_admin_session(hash_token(token), self._clock.now())
             await self._repository.commit()
 
     @staticmethod
@@ -810,6 +831,8 @@ class ConsoleService:
     async def revoke_sessions(self, member_id: uuid.UUID, by: uuid.UUID) -> Change:
         """Every device and browser of a coordinator: a lost phone, a leaked cookie."""
         member, admin = await self._lock_pair(member_id, by)
+        if member.id == admin.id:
+            raise SelfActionError
         if not admin.is_admin:
             raise NotAnAdminError
         if member.role is Role.MEMBER:

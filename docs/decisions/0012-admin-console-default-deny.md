@@ -44,6 +44,9 @@ What protects the mount instead:
 - **Server-side sessions** (`admin_sessions`, 12 h). The cookie is a random token, stored as a
   hash. A session works only while its member is an approved coordinator or admin, and every way
   of losing that also revokes it.
+- **A session that ends during a request ends the request.** The session, the role and the age of
+  the sign-in are checked again after the form has arrived, and once more under the member's lock
+  just before the commit.
 - **Writes** need the page's CSRF token, and are refused if the browser names another `Origin`.
   High-impact ones need a sign-in of the last 5 minutes, as signed by the provider in `auth_time`. If the
   provider does not say, the action is refused.
