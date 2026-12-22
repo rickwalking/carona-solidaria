@@ -34,7 +34,9 @@ def local(day: int, hour: int, minute: int = 0) -> datetime:
         (local(10, 9), [local(10, 7), local(10, 8), local(10, 8, 30)]),
         (local(10, 8, 59), [local(10, 7, 59), local(10, 8, 29)]),
         (local(10, 7, 30), [local(10, 7)]),
-        (local(10, 23, 59), [local(10, 21, 59)]),
+        # So close to the night that a late worker would miss it: a little earlier.
+        (local(10, 23, 59), [local(10, 21, 55)]),
+        (local(10, 23, 55), [local(10, 21, 55)]),
         (local(10, 23), [local(10, 21)]),
         (local(10, 22, 20), [local(10, 20, 20), local(10, 21, 20), local(10, 21, 50)]),
         # Nothing is left: the evening before it.
@@ -96,13 +98,13 @@ def test_none_counts_at_night() -> None:
     ("left", "said", "ttl"),
     [
         (120, "em cerca de 2 horas", 10),
-        (111, "em cerca de 2 horas", 10),
+        (111, "em cerca de 2 horas", 1),
         (60, "em cerca de 1 hora", 10),
         (30, "em cerca de 30 minutos", 10),
-        (29, "em cerca de 30 minutos", 10),
-        # Too far from any of them to say one, and never delivered after the departure.
-        (90, None, 90),
-        (10 * 60, None, 10 * 60),
+        (29, "em cerca de 30 minutos", 9),
+        # Too far from any of them to say one. It waits until the next one, or the departure.
+        (90, None, 30),
+        (10 * 60, None, 8 * 60),
         (5, None, 5),
     ],
 )

@@ -289,6 +289,21 @@ async def test_a_way_back_follows_the_end_of_its_event(rides: Rides, notices: No
     assert await remind(notices, end) == []
 
 
+async def test_an_event_that_ends_earlier_repeats_nothing(rides: Rides, notices: Notices) -> None:
+    driver, passenger = await notices.member(), await notices.member()
+    end = rides.event.ends_at
+    offer = await rides.offer(driver, direction="from_event", departure_at=end.isoformat())
+    await rides.accepted(driver, passenger, offer, direction="from_event")
+    assert len(await remind(notices, end - 2 * HOUR)) == 2
+    await rides.execute(
+        "UPDATE church_events SET ends_at = ends_at - interval '10 minutes' WHERE id = :id",
+        id=rides.event.id,
+    )
+    end -= 10 * MINUTE
+    assert await remind(notices, end - 105 * MINUTE) == []
+    assert len(await remind(notices, end - HOUR)) == 2
+
+
 # --- a departure that changes ------------------------------------------------------------
 
 

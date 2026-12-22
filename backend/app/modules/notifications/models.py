@@ -46,6 +46,9 @@ RECEIPT_WINDOW = timedelta(hours=24)
 REMINDER_STEPS = (timedelta(hours=2), timedelta(hours=1), timedelta(minutes=30))
 # ...and if all of them are in the quiet hours, one this long before those begin.
 REMINDER_BEFORE_QUIET = timedelta(hours=1)
+# A reminder due right before the quiet hours goes out this much ahead of them, because the worker
+# may be a moment late.
+REMINDER_MARGIN = timedelta(minutes=5)
 # A text that says how long is left may be this wrong. A later one does not say it.
 REMINDER_TOLERANCE = timedelta(minutes=10)
 # No reminder is due longer than this before its departure.
@@ -60,12 +63,20 @@ def is_quiet(now: datetime) -> bool:
     return hour >= QUIET_FROM or hour < QUIET_UNTIL
 
 
+def _before_quiet(moment: datetime) -> datetime:
+    if not is_quiet(moment + REMINDER_MARGIN):
+        return moment
+    local = (moment + REMINDER_MARGIN).astimezone(LOCAL_TIME)
+    night = local.replace(minute=0, second=0, microsecond=0)
+    return (night - REMINDER_MARGIN).astimezone(UTC)
+
+
 def reminder_times(departure: datetime) -> list[datetime]:
     """When the people of a ride are reminded of it, the earliest first."""
     steps = sorted(departure - step for step in REMINDER_STEPS)
     awake = [step for step in steps if not is_quiet(step)]
     if awake:
-        return awake
+        return [_before_quiet(step) for step in awake]
     local = steps[0].astimezone(LOCAL_TIME)
     night = local.replace(hour=QUIET_FROM, minute=0, second=0, microsecond=0)
     if local.hour < QUIET_UNTIL:
@@ -85,10 +96,13 @@ def due_reminder(departure: datetime, agreed_at: datetime, now: datetime) -> dat
     return max(passed, default=None)
 
 
-def spoken_step(left: timedelta) -> timedelta | None:
-    """What a text may say is left until the departure."""
-    near = (step for step in REMINDER_STEPS if abs(left - step) <= REMINDER_TOLERANCE)
-    return next(near, None)
+def spoken_step(left: timedelta) -> tuple[timedelta | None, timedelta]:
+    """What a text may say is left until the departure, and how long a push with it may wait for
+    a phone: until that is not true any more, or the next reminder comes."""
+    for step in REMINDER_STEPS:
+        if abs(left - step) <= REMINDER_TOLERANCE:
+            return step, left - (step - REMINDER_TOLERANCE)
+    return None, left - max((s for s in REMINDER_STEPS if s < left), default=timedelta())
 
 
 class Category(StrEnum):
@@ -220,6 +234,8 @@ class Notice:
     matches: int = 1
     # Of a reminder: when the ride leaves. It is read again before every push.
     leaves_at: datetime | None = field(default=None, compare=False)
+    # Of a reminder: its time, which may have passed.
+    due_at: datetime | None = field(default=None, compare=False)
 
     def dedupe_key(self, device_id: uuid.UUID) -> str:
         """One push per source and device. 32 characters: Apple allows 64 bytes."""

@@ -13,6 +13,7 @@ from app.core.pagination import Cursor
 from app.modules.notifications.models import (
     DISCOVERY_INTERVAL,
     MAX_DEVICES,
+    REMINDERS,
     Category,
     Delivery,
     DeliveryStatus,
@@ -130,16 +131,16 @@ class NotificationsRepository:
                 execution_options={"synchronize_session": False},
             )
 
-    async def already_told(
-        self, source_ids: Collection[uuid.UUID]
-    ) -> set[tuple[uuid.UUID, uuid.UUID]]:
-        """(source, recipient) of the items there are. The push was claimed with the item."""
+    async def last_reminded(
+        self, ref_ids: Collection[uuid.UUID]
+    ) -> dict[tuple[uuid.UUID, uuid.UUID], datetime]:
+        """When each (ride, member) had a reminder. The push was claimed with the item."""
         rows = await self._session.execute(
-            select(InboxItem.source_id, InboxItem.user_id).where(
-                InboxItem.source_id.in_(source_ids)
+            select(InboxItem.ref_id, InboxItem.user_id, InboxItem.created_at).where(
+                InboxItem.ref_id.in_(ref_ids), InboxItem.kind.in_(REMINDERS)
             )
         )
-        return {(row.source_id, row.user_id) for row in rows}
+        return {(row.ref_id, row.user_id): row.created_at for row in rows}
 
     async def list_inbox(
         self, member_id: uuid.UUID, *, since: datetime, after: Cursor | None, limit: int

@@ -86,7 +86,6 @@ from app.modules.notifications.models import (
     PAUSE,
     RECEIPT_WINDOW,
     REMINDER_HORIZON,
-    REMINDER_TOLERANCE,
     REMINDERS,
     RESEND_WINDOW,
     RETENTION,
@@ -162,9 +161,9 @@ def write_push(
     body = text["body_many"] if notice.matches > 1 and "body_many" in text else text["body"]
     ttl = TTL
     if left is not None:
-        ttl = min(TTL, left)
-        if step := spoken_step(left):
-            body, ttl = text[f"body_{step // timedelta(minutes=1)}"], REMINDER_TOLERANCE
+        step, ttl = spoken_step(left)
+        if step is not None:
+            body = text[f"body_{step // timedelta(minutes=1)}"]
     is_own = notice.kind.category is Category.TRANSACTIONAL
     return PushMessage(
         token=token,
@@ -414,6 +413,7 @@ class Courier:
                         ref_id=ref_id,
                         is_test=seat.is_test,
                         leaves_at=leaves_at,
+                        due_at=due,
                     )
         return list(notices.values())
 
@@ -845,8 +845,14 @@ class NotificationTasks:
         crash and on a phone that was registered since."""
         courier = self._courier(session)
         due = await courier.due_reminders()
-        told = await NotificationsRepository(session).already_told([n.source_id for n in due])
-        await courier.tell([n for n in due if (n.source_id, n.recipient_id) not in told])
+        last = await NotificationsRepository(session).last_reminded([n.ref_id for n in due])
+
+        def is_ahead(notice: Notice) -> bool:
+            """Not told, and not one that a moved event put before what was told."""
+            told_at = last.get((notice.ref_id, notice.recipient_id))
+            return told_at is None or notice.due_at is None or told_at < notice.due_at
+
+        await courier.tell([n for n in due if is_ahead(n)])
 
     async def resolve_stale(self, session: AsyncSession) -> None:
         """Every minute: pushes without an outcome for 2 minutes. Notices about the member's own
