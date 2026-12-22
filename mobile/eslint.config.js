@@ -29,6 +29,10 @@ const BOUNDARIES = {
     regex: '^(@react-native-firebase|firebase)(/|$)',
     message: 'Only src/lib/analytics imports the analytics SDK; call its track() instead.',
   },
+  signInSdks: {
+    regex: '^(@react-native-google-signin/|expo-apple-authentication$)',
+    message: 'Only src/lib/sign-in talks to Google and Apple; their buttons are in @/ui.',
+  },
   transport: {
     regex: '(^|/)api/transport$|^\\./transport$|^expo/fetch$',
     message: 'Call the API through src/api/client.ts.',
@@ -151,7 +155,16 @@ const TEST_SYNTAX = ban(
   'Identifier[name=/^(fit|fdescribe|xit|xtest|xdescribe)$/]',
 );
 
-const ALL_CODE = ['secureStore', 'tokens', 'transport', 'analytics', 'sentry', 'storage', 'routes'];
+const ALL_CODE = [
+  'secureStore',
+  'tokens',
+  'transport',
+  'analytics',
+  'sentry',
+  'storage',
+  'signInSdks',
+  'routes',
+];
 
 function restrict(files, names, extraPatterns = []) {
   const patterns = [...names.map((name) => BOUNDARIES[name]), ...extraPatterns];
@@ -255,6 +268,11 @@ module.exports = defineConfig([
   restrict(
     [`src/lib/session/**/*.${CODE}`],
     [...without('storage', 'tokens', 'transport'), 'anyFeature'],
+  ),
+  restrict([`src/lib/sign-in/**/*.${CODE}`], [...without('storage', 'signInSdks'), 'anyFeature']),
+  restrict(
+    ['src/ui/components/google-button.tsx', 'src/ui/components/apple-button.tsx'],
+    [...without('signInSdks'), 'anyFeature'],
   ),
   restrict(['src/lib/session/tokens.ts'], [...without('secureStore', 'tokens'), 'anyFeature']),
   restrict([`src/lib/analytics/**/*.${CODE}`], [...without('storage', 'analytics'), 'anyFeature']),

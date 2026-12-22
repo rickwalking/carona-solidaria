@@ -42,7 +42,8 @@ and `get_approved_user` on every member route checked by a structural test.
   - **Apple:** nonce and `authorization_code` required. The backend exchanges the code, stores
     the Apple refresh token encrypted (`identities.apple_refresh_token_enc`) for revoke on
     deletion, and verifies Apple's server-to-server notifications.
-  - **Google iOS:** nonce required.
+  - **Google iOS:** nonce required. The free module cannot send it by itself; we patch it (see
+    the correction below).
   - **Google Android:** no nonce (free module limitation), but signature, `iss`, `aud` (web,
     iOS and Android client IDs) and `exp` must pass and `iat` must be at most 5 min old.
 - **Identity model:** `identities(provider, subject)` unique; the user is created `pending`.
@@ -58,6 +59,22 @@ and `get_approved_user` on every member route checked by a structural test.
   roles only), server-side sessions, 12 h timeout, CSRF, fresh re-auth for high-impact actions,
   at most 3 admins, 2-step verification required on their provider accounts.
 
+### Correction (2026-12-21, CS-015)
+
+Research R3 assumed that the free module sends a nonce on iOS. It does not: version 17.0.0 has no
+such option, although Google's iOS SDK, which it wraps, does. The decision (R3-A) and the check in
+the API stay as they are. Instead:
+
+- `mobile/patches/` adds a `nonce` option to `signIn` on iOS and hands it to Google's SDK. It is
+  applied by `patch-package` after every `npm ci`, also on EAS, which installs development
+  dependencies and runs install scripts.
+- The module is pinned to the exact version of the patch. The install fails when the patch does
+  not apply, and `mobile/tests/config/google-sign-in-patch.test.ts` fails when the version, the
+  patch or the patched code is missing, so an update cannot drop the nonce unnoticed.
+- `expo-crypto` makes the random value and its SHA-256, for Google and Apple.
+
+Not proven until an iOS build runs: see `docs/qa/smoke-checklist.md`, check 1.
+
 ## Consequences
 
 ### Good
@@ -72,6 +89,7 @@ and `get_approved_user` on every member route checked by a structural test.
   Upgrading to the paid module later leaves the API contract unchanged.
 - Apple code exchange adds a secret (`.p8`, Team ID, Key ID) on the server and a 5 min window.
 - Prod admin OAuth needs the church domain; sslip.io cannot be verified for Google OAuth (A10).
+- We maintain a small patch of the Google module, to be redone with every update of it.
 
 ### Neutral
 

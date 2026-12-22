@@ -1,7 +1,7 @@
 import { onlineManager } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
+import { Platform, View } from 'react-native';
 
 import {
   AppText,
@@ -20,6 +20,7 @@ import {
   type FilterOption,
 } from '@/ui';
 import { useOnline } from '@/lib/query/online';
+import { AppleButton } from '@/ui/components/apple-button';
 import { GoogleButton } from '@/ui/components/google-button';
 
 import { Section, Shelf } from './section';
@@ -116,6 +117,7 @@ export function ActionSections() {
       <Section title={t('sections.google')}>
         <GoogleButton onPress={nothing} />
         <GoogleButton disabled onPress={nothing} />
+        {Platform.OS === 'ios' && <AppleButton onPress={nothing} />}
       </Section>
     </>
   );

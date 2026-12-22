@@ -1,8 +1,9 @@
+import { getGetMeQueryKey } from '@/api/generated/endpoints/me/me';
 import { ApiProblem, NetworkError } from '@/api/problem';
+import { queryClient } from '@/lib/query/client';
 
 import { fetchMember } from './member';
 import { readCachedMember, writeCachedMember } from './member-cache';
-import { mockedStatus } from './mock';
 import { signOut } from './sign-out';
 import { useSessionStore } from './store';
 import { getTokens, sessionEpoch } from './tokens';
@@ -37,12 +38,6 @@ export function resolveSession(): Promise<void> {
 }
 
 async function resolveOnce(): Promise<void> {
-  const mocked = mockedStatus();
-  if (mocked !== null) {
-    useSessionStore.setState({ status: mocked, offline: false });
-    return;
-  }
-
   const tokens = await getTokens();
   if (!tokens) {
     useSessionStore.setState({
@@ -61,8 +56,10 @@ async function resolveOnce(): Promise<void> {
       ? setTimeout(() => void showCachedStatus(startedAt), SPLASH_LIMIT_MS)
       : undefined;
   try {
-    const member = await fetchMember();
+    const { member, profile } = await fetchMember();
     if (sessionEpoch() !== startedAt) return;
+    // First, so that the screen the status leads to finds what it shows.
+    queryClient.setQueryData(getGetMeQueryKey(), profile);
     useSessionStore.setState({
       ...member,
       tokensPresent: true,

@@ -45,7 +45,8 @@ Plan of the mobile app: `_bmad-output/arch/CS-003.arch-plan.md`; screens and cop
   replaces the navigator), session, connection, theme. Read the church's settings from
   `useConfigStore` (`src/lib/config/app-config.ts`).
 - Import boundaries are ESLint rules: features only through their `index.ts`, secure storage
-  only in `lib/session/tokens.ts`, Sentry only in `lib/sentry`, analytics only in
+  only in `lib/session/tokens.ts`, the Google and Apple SDKs only in `lib/sign-in` (their
+  buttons in `ui`), Sentry only in `lib/sentry`, analytics only in
   `lib/analytics`.
 
 ## Design system
@@ -89,6 +90,9 @@ Look and rules: `_bmad-output/design/DESIGN.md`; reference pictures next to it.
 - Base URLs and church identity come from `app.config.ts` / EAS env, never hard-coded.
 - A new native module requires a new dev build: note it in the PR ("needs dev build")
   and in the story's Dev Agent Record.
+- `patches/` changes `@react-native-google-signin/google-signin`, which is pinned: without the patch
+  the API refuses every Google sign-in on iPhones (ADR 0004). To update the module, redo the patch
+  (`npx patch-package <name>`), then update the version in `tests/config/google-sign-in-patch.test.ts`.
 - Accessibility: support large text (much of the audience is older); every touchable has
   an accessible label.
 
@@ -97,7 +101,8 @@ Look and rules: `_bmad-output/design/DESIGN.md`; reference pictures next to it.
 Expo Go does not work: the app needs its own dev client (`eas build --profile development`).
 The first one already contains every native module approved in CS-003 plan section 4, so
 later stories need no rebuild for them. CS-014 needs a new one: `react-native-svg`, the embedded
-fonts, and the new icon and splash. **A rebuild is needed** when a change adds
+fonts, and the new icon and splash. CS-015 needs one too: `expo-crypto` and the patched Google
+module. **A rebuild is needed** when a change adds
 or upgrades a native module, or touches `app.config.ts` plugins, `firebase.json`, icons or
 permissions; the free plan allows 15 iOS builds a month.
 
@@ -108,5 +113,5 @@ permissions; the free plan allows 15 iOS builds a month.
   `ios.config.googleMapsApiKey` produces a Podfile entry this version no longer ships.
 - Every variable is documented in the root `.env.example`. On an EAS builder a missing Firebase
   file, Maps key or iOS sign-in scheme fails the build instead of shipping without the module.
-- `MOCK_SESSION=approved npx expo start` opens a development build in that session state
-  without an API, until CS-015.
+- Signing in needs the client ids of `.env.example` in `mobile/.env` and an API that has the
+  same ones. Without them only the gallery (`/gallery`) and the sign-in screen open.

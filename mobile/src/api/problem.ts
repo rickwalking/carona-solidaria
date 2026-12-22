@@ -12,6 +12,11 @@ export const KNOWN_PROBLEM_TYPES = [
   'direction-mismatch',
   'location-required',
   'location-change-limit',
+  'consent-required',
+  'not-onboarded',
+  'deletion-requested',
+  'invalid-id-token',
+  'invalid-authorization-code',
 ] as const;
 
 export type KnownProblemType = (typeof KNOWN_PROBLEM_TYPES)[number];
@@ -26,6 +31,11 @@ const HANDLED_BY_STATUS = new Set([
   'invalid-refresh-token',
   'rate-limited',
   'validation-error',
+  'already-onboarded',
+  'consents-missing',
+  'consent-version-outdated',
+  'deletion-not-requested',
+  'restore-window-closed',
   'event-not-found',
   'member-not-found',
   'offer-not-found',
@@ -35,6 +45,9 @@ const HANDLED_BY_STATUS = new Set([
   'database-unavailable',
   'request-in-progress',
 ]);
+
+/** The member gets a text, and we get a report: the sign-in setup or its nonce may be broken. */
+const REPORTED_TOO = new Set<string>(['invalid-id-token', 'invalid-authorization-code']);
 
 const problemSchema = z.object({
   type: z.string().optional().catch(undefined),
@@ -93,6 +106,7 @@ function slugOf(rawType: string | undefined): string | undefined {
 }
 
 export function isExpectedProblem(problem: ApiProblem): boolean {
+  if (REPORTED_TOO.has(problem.type)) return false;
   return problem.type !== 'unknown' || HANDLED_BY_STATUS.has(problem.slug ?? '');
 }
 

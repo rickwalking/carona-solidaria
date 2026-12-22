@@ -46,6 +46,10 @@ describe('scrubText', () => {
 
   it.each([
     '{"refresh_token":"opaque-abc"}',
+    '{"id_token":"opaque-abc","provider":"apple"}',
+    '{"authorization_code":"opaque-abc"}',
+    'authorizationCode=opaque-abc',
+    'nonce: opaque-abc',
     'refresh_token=opaque-abc',
     'refresh_token=opaque 11912345678-opaque'.replace(' ', '-'),
     'access_token: Bearer opaque-abc',

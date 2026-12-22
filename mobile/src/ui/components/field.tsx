@@ -102,6 +102,8 @@ export interface TextFieldProps
   value: string;
   onChangeText: (value: string) => void;
   onBlur?: () => void;
+  /** For a screen reader, when the label or the error belongs to a group: "Data de nascimento, dia". */
+  spoken?: { label: string; error?: string | undefined };
   /** A form focuses the first field with an error through this. */
   ref?: Ref<ComponentRef<typeof TextInput>>;
 }
@@ -119,6 +121,7 @@ export function TextField({
   leading,
   trailing,
   style,
+  spoken,
   ...input
 }: TextFieldProps) {
   const { t } = useTranslation('ui');
@@ -142,8 +145,8 @@ export function TextField({
             onBlur?.();
           }}
           editable={!disabled}
-          accessibilityLabel={label}
-          accessibilityHint={spokenHint(error, help)}
+          accessibilityLabel={spoken?.label ?? label}
+          accessibilityHint={spokenHint(spoken?.error ?? error, help)}
           accessibilityState={{ disabled }}
           maxFontSizeMultiplier={INPUT_MAX_SCALE}
           cursorColor={colors.text}

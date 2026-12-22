@@ -2,7 +2,7 @@ import { create } from 'zustand';
 
 import type { SessionStatus } from './status';
 
-export type SignOutReason = 'user' | 'expired';
+export type SignOutReason = 'user' | 'expired' | 'deleted';
 
 export interface SessionState {
   status: SessionStatus;
@@ -14,6 +14,8 @@ export interface SessionState {
   /** The status came from the device cache, or could not be read, because the API was unreachable. */
   offline: boolean;
   signOutReason: SignOutReason | null;
+  /** The member just cancelled the deletion of the account; the next screen says so once. */
+  justRestored: boolean;
   /** Bumped when an API answer shows the cached status is stale; `useSessionLifecycle` re-reads `/me`. */
   revalidations: number;
 }
@@ -26,6 +28,7 @@ export const initialSessionState: SessionState = {
   tokensPresent: false,
   offline: false,
   signOutReason: null,
+  justRestored: false,
   revalidations: 0,
 };
 

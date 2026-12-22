@@ -50,11 +50,39 @@ export function bearer(request: Request): string | undefined {
   return request.headers.get('Authorization')?.replace('Bearer ', '');
 }
 
+const KINDS = ['terms', 'privacy', 'location', 'church_membership', 'analytics'] as const;
+
+/** The consents of a member who agreed to `active`, all texts in version `version`. */
+export const consents = (active: readonly string[] = [], version = '1') =>
+  KINDS.map((kind) => ({
+    kind,
+    required: kind !== 'analytics',
+    current_version: version,
+    active: active.includes(kind),
+  }));
+
+/** `GET /me`, as the API answers for a member who has not told anything yet. */
+export const memberBody = (changes: object = {}) => ({
+  id: MEMBER_ID,
+  name: null,
+  email: 'maria.silva@example.org',
+  phone: null,
+  birth_date: null,
+  role: 'member',
+  status: 'approved',
+  suspension_reason: null,
+  needs_onboarding: false,
+  deletion_requested_at: null,
+  purge_due_at: null,
+  consents: consents(),
+  ...changes,
+});
+
 /** `/me` for a member with this status; 401 unless the token is one of `accepted`. */
-export function meHandler(status: string, accepted?: string[], needsOnboarding = false) {
+export function meHandler(status: string, accepted?: string[], changes: object = {}) {
   return http.get(url('/api/v1/me'), ({ request }) =>
     accepted && !accepted.includes(bearer(request) ?? '')
       ? unauthorized()
-      : HttpResponse.json({ id: MEMBER_ID, status, needs_onboarding: needsOnboarding }),
+      : HttpResponse.json(memberBody({ status, ...changes })),
   );
 }

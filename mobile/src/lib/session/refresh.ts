@@ -1,5 +1,4 @@
-import { z } from 'zod';
-
+import { RefreshSessionResponse } from '@/api/generated/zod/auth/auth.zod';
 import { NetworkError } from '@/api/problem';
 import { requestWithTimeout } from '@/api/transport';
 
@@ -8,13 +7,9 @@ import { getTokens, rotateTokens, sessionEpoch } from './tokens';
 
 export const REFRESH_PATH = '/api/v1/auth/refresh';
 
-/**
- * `POST /auth/refresh` as CS-000 plan section 6 describes it. The endpoint arrives with
- * CS-004; CS-015 replaces this schema with the generated one.
- */
-const refreshResponseSchema = z.object({
-  access_token: z.string().min(1),
-  refresh_token: z.string().min(1),
+const refreshResponseSchema = RefreshSessionResponse.pick({
+  access_token: true,
+  refresh_token: true,
 });
 
 let inFlight: { session: number; result: Promise<string | null> } | null = null;

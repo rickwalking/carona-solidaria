@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 
+import { AccountRestoredMessage } from '@/features/auth';
 import { devotionalFor, useConfigStore } from '@/lib/config/app-config';
 import { EmptyState, EventRow, Heading, Screen } from '@/ui';
 
@@ -26,7 +27,12 @@ export function EventsScreen({ nextRide }: EventsScreenProps) {
     <Screen
       title={t('title')}
       refreshControl={refreshControl}
-      message={events.data && <DataMessage events={events} rides={rides} />}
+      message={
+        <>
+          <AccountRestoredMessage />
+          {events.data && <DataMessage events={events} rides={rides} />}
+        </>
+      }
       content={events.data ? <EventList /> : <NothingYet query={events} />}
     >
       {nextRide}

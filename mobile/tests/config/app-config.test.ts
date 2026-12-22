@@ -48,14 +48,24 @@ describe('app.config.ts', () => {
     [{ SENTRY_DSN: 'https://k@o1.ingest.us.sentry.io/1' }, 'EU'],
     [{ EAS_BUILD: 'true', EAS_BUILD_PLATFORM: 'ios' }, 'GOOGLE_SERVICE_INFO_PLIST'],
     [{ EAS_BUILD: 'true', EAS_BUILD_PLATFORM: 'android' }, 'GOOGLE_SERVICES_JSON'],
+    [
+      {
+        EAS_BUILD: 'true',
+        EAS_BUILD_PLATFORM: 'android',
+        GOOGLE_SERVICES_JSON: '/tmp/g.json',
+        GOOGLE_MAPS_ANDROID_KEY: 'maps',
+      },
+      'GOOGLE_WEB_CLIENT_ID',
+    ],
   ])('refuses %j', (env, message) => {
     expect(() => configWith(env as Record<string, string>)).toThrow(message);
   });
 
-  it('passes the environment on, and the mocked session only to development', () => {
+  it('passes the environment on, and the public Google client ids', () => {
     const env = {
       API_BASE_URL,
-      MOCK_SESSION: 'approved',
+      GOOGLE_WEB_CLIENT_ID: 'web-client',
+      GOOGLE_IOS_CLIENT_ID: 'ios-client',
       SENTRY_DSN: 'https://k@o1.ingest.de.sentry.io/1',
       EAS_PROJECT_ID: 'project',
       CHURCH_APP_NAME: 'Caronas',
@@ -66,11 +76,13 @@ describe('app.config.ts', () => {
       name: 'Caronas (Dev)',
       updates: { url: 'https://u.expo.dev/project' },
       android: { googleServicesFile: '/tmp/g.json' },
-      extra: { mockSession: 'approved', sentryDsn: env.SENTRY_DSN, eas: { projectId: 'project' } },
+      extra: {
+        googleWebClientId: 'web-client',
+        googleIosClientId: 'ios-client',
+        sentryDsn: env.SENTRY_DSN,
+        eas: { projectId: 'project' },
+      },
     });
-    for (const APP_VARIANT of ['preview', 'production']) {
-      expect(configWith({ ...env, APP_VARIANT }).extra).not.toHaveProperty('mockSession');
-    }
   });
 
   it('embeds exactly the four fonts, and starts on the colours of the page', () => {
