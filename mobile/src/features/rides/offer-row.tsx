@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next';
 
-import type { Counterpart, NearbyOfferPublic } from '@/api/generated/model';
+import type { BookingRead, Counterpart, NearbyOfferPublic } from '@/api/generated/model';
 import { RideRow } from '@/ui';
 
 import { departureOf } from './ride';
@@ -15,6 +15,13 @@ export function useDriverName() {
 export function usePassengerName() {
   const { t } = useTranslation('rides');
   return ({ first_name }: Counterpart): string => first_name ?? t('passenger');
+}
+
+/** The other person of a booking of mine, by whichever side they are on. */
+export function useCounterpartName() {
+  const [driver, passenger] = [useDriverName(), usePassengerName()];
+  return ({ role, counterpart }: BookingRead): string =>
+    (role === 'driver' ? passenger : driver)(counterpart);
 }
 
 interface OfferRowProps {

@@ -17,6 +17,7 @@ import { track } from '@/lib/analytics';
 import { formatDate, isSameDay } from '@/lib/format';
 import { askForNotificationsAfterRide } from '@/lib/notifications';
 import { devotionalFor, useConfigStore } from '@/lib/config/app-config';
+import { useBlockedNow } from '@/lib/query/blocked';
 import {
   AppText,
   Car,
@@ -46,6 +47,7 @@ import {
   useRideAction,
 } from './queries';
 import {
+  canMarkNoShow,
   canStillCancel,
   departureOf,
   endsWithOffer,
@@ -57,6 +59,7 @@ import {
   warnsLate,
 } from './ride';
 import { toEditOffer, type OfferNews } from './routes';
+import { MoreAboutPassenger, NoShow } from './safety-actions';
 import { SentMessage } from './sent-message';
 
 const CAR_LENGTH = 104;
@@ -125,6 +128,7 @@ function Offer({ event, offer, query, now, onBack }: OfferProps) {
   const router = useRouter();
   const when = useWhen(event);
   const facts = useFacts();
+  const nameOf = usePassengerName();
   const refreshControl = usePullToRefresh([query]);
   const [refusal, setRefusal] = useState<Refusal | null>(null);
   const keepCancelled = useKeepCancelledOffer();
@@ -158,7 +162,8 @@ function Offer({ event, offer, query, now, onBack }: OfferProps) {
   const isSame = refused !== undefined && refused.status === refusal?.status;
   const isListed = isSame && [...requests, ...invitations, ...passengers].includes(refused);
   // After a lost answer the ride shows what was done, so there is nothing left to say.
-  const isLost = refusal !== null && !isListed && (isSame || !refusal.isUnknown);
+  const isBlocked = useBlockedNow().some((block) => block.booking === refusal?.id);
+  const isLost = refusal !== null && !isBlocked && !isListed && (isSame || !refusal.isUnknown);
   const reasonFor = (one: BookingRead) => (isSame && one === refused ? refusal.reason : null);
   const isEmpty = requests.length + invitations.length + passengers.length === 0;
   return (
@@ -216,6 +221,7 @@ function Offer({ event, offer, query, now, onBack }: OfferProps) {
               key={booking.id}
               booking={booking}
               open={hasContact(booking, event, now)}
+              missable={canMarkNoShow(booking, event, now)}
               now={now}
               refused={reasonFor(booking)}
               onRefused={setRefusal}
@@ -231,6 +237,7 @@ function Offer({ event, offer, query, now, onBack }: OfferProps) {
                 refused={reasonFor(booking)}
                 onRefused={setRefusal}
               />
+              <MoreAboutPassenger booking={booking} name={nameOf(booking.counterpart)} />
               <Rule seed={booking.id} />
             </View>
           ))}
@@ -344,6 +351,7 @@ function Request({ booking, offer, refused, onRefused }: AboutPassenger & { offe
           />
         )}
       </View>
+      <MoreAboutPassenger booking={booking} name={name} />
       <Rule seed={booking.id} />
     </View>
   );
@@ -352,10 +360,12 @@ function Request({ booking, offer, refused, onRefused }: AboutPassenger & { offe
 interface ConfirmedProps extends AboutPassenger {
   /** The contact can be seen. */
   open: boolean;
+  /** It can be said that they did not come. */
+  missable: boolean;
   now: Date;
 }
 
-function Confirmed({ booking, open, now, refused, onRefused }: ConfirmedProps) {
+function Confirmed({ booking, open, missable, now, refused, onRefused }: ConfirmedProps) {
   const { t } = useTranslation('rides');
   const name = usePassengerName()(booking.counterpart);
   return (
@@ -367,6 +377,8 @@ function Confirmed({ booking, open, now, refused, onRefused }: ConfirmedProps) {
       ) : (
         <AppText>{t('booking.until')}</AppText>
       )}
+      {missable && <NoShow booking={booking} name={name} />}
+      <MoreAboutPassenger booking={booking} name={name} />
       <Rule seed={booking.id} />
     </View>
   );

@@ -34,3 +34,4 @@ export type { Departure } from './speech';
 export { ThemeProvider, useTextScale, useTheme } from './theme/context';
 export { mapStyle } from './theme/map-style';
 export { layout, space, type ColorScheme } from './theme/theme';
+export { ScreenMessage, useScrollToTop } from './hooks/use-screen-message';

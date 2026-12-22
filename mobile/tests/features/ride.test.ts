@@ -3,6 +3,7 @@ import { departureAt, fitsEvent, usualDeparture } from '@/features/rides/departu
 import { endingOf, situationOf } from '@/features/rides/progress';
 import {
   bookingFor,
+  canMarkNoShow,
   canStillCancel,
   contactEndsAt,
   departureOf,
@@ -238,4 +239,15 @@ it('can be cancelled until the event is over, a way back one day longer', () => 
   expect(canStillCancel(offer(), WORSHIP, ended)).toBe(true);
   expect(canStillCancel(offer(), WORSHIP, new Date('2027-01-11T12:00:00-03:00'))).toBe(false);
   expect(canStillCancel(offer({ status: 'cancelled' }), WORSHIP, ended)).toBe(false);
+});
+
+it.each([
+  ['2027-01-10T08:14:59-03:00', {}, true, false],
+  ['2027-01-10T08:15:00-03:00', {}, true, true],
+  ['2027-01-11T11:30:00-03:00', {}, true, true],
+  ['2027-01-11T11:30:01-03:00', {}, true, false],
+  ['2027-01-10T09:00:00-03:00', {}, false, false],
+  ['2027-01-10T09:00:00-03:00', { status: 'completed' }, true, false],
+] as const)('takes a no-show at %s, %j, active %s: %s', (now, changes, is_active, expected) => {
+  expect(canMarkNoShow(booking(changes), { ...WORSHIP, is_active }, new Date(now))).toBe(expected);
 });

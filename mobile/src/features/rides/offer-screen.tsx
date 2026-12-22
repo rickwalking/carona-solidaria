@@ -5,6 +5,7 @@ import { View } from 'react-native';
 import type { NearbyOfferPublic } from '@/api/generated/model';
 import { DataMessage, NothingYet, useEvent, useMyRides } from '@/features/events';
 import { useMyLocation } from '@/features/home-area';
+import { useIsBlocked } from '@/lib/query/blocked';
 import type { CachedEvent } from '@/lib/query/persistence';
 import {
   AppText,
@@ -37,7 +38,11 @@ export function useOffer() {
   const location = useMyLocation();
   const nearby = useNearbyOffers(eventId);
   const eventQuery = useEvent(eventId);
-  const offer = useLast(nearby.data?.items.find((item) => item.id === id));
+  const isBlocked = useIsBlocked();
+  const offer = useLast(
+    nearby.data?.items.find((item) => item.id === id),
+    ({ driver }) => isBlocked(driver),
+  );
   const onBack = () => (router.canGoBack() ? router.back() : router.replace('/events'));
   // Without a region there is no search, and so no offer.
   const waitsFor = [eventQuery, location, nearby].find(

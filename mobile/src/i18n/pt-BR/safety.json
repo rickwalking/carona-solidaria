@@ -1,0 +1,54 @@
+{
+  "report": {
+    "action": "Denunciar",
+    "question": "O que aconteceu?",
+    "reasons": {
+      "safety": "Segurança",
+      "harassment": "Assédio",
+      "no_show": "Não compareceu",
+      "inappropriate": "Conteúdo inadequado",
+      "other": "Outro"
+    },
+    "required": "Escolha o que aconteceu.",
+    "details": "Conte o que aconteceu (opcional)",
+    "detailsHelp": "Até 1000 caracteres.",
+    "emergency": "Se for uma emergência, ligue 190.",
+    "call": "Ligar para 190",
+    "callFailed": "Não conseguimos abrir o telefone. Ligue 190 direto do seu aparelho.",
+    "note": "Sua denúncia vai só para a coordenação. A pessoa não sabe quem denunciou.",
+    "send": "Enviar denúncia",
+    "sent": "Denúncia enviada. A coordenação vai analisar.",
+    "alsoBlock": "Bloquear também",
+    "offline": "Conecte-se para denunciar."
+  },
+  "block": {
+    "action": "Bloquear",
+    "effects": {
+      "hidden": "Vocês não vão mais ver as caronas um do outro.",
+      "cancelled": "Caronas marcadas entre vocês serão canceladas.",
+      "untold": "A pessoa não é avisada de que foi você."
+    },
+    "send": "Bloquear {{name}}",
+    "sendUnnamed": "Bloquear esta pessoa",
+    "done": "Bloqueio feito.",
+    "offline": "Conecte-se para bloquear."
+  },
+  "blocked": {
+    "title": "Pessoas bloqueadas",
+    "empty": "Você não bloqueou ninguém.",
+    "since": "Bloqueio em {{date}}",
+    "deleted": "Conta excluída",
+    "unblock": "Desbloquear",
+    "consequence": "Vocês vão poder ver as caronas um do outro de novo. As caronas canceladas não voltam.",
+    "keep": "Manter bloqueio",
+    "done": "Pessoa desbloqueada.",
+    "offline": "Conecte-se para ver as pessoas que você bloqueou."
+  },
+  "noShow": {
+    "action": "Não compareceu",
+    "confirm": "Marcar que {{name}} não apareceu",
+    "note": "A coordenação acompanha esses registros. Não aparece para outras pessoas.",
+    "keep": "Agora não",
+    "done": "Registro enviado. Só a coordenação vê."
+  }
+}

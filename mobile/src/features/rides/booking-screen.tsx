@@ -1,4 +1,5 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { StyleSheet, View } from 'react-native';
 
@@ -9,6 +10,7 @@ import { DataMessage, NothingYet, useEvent, useNow, usePullToRefresh } from '@/f
 import { track } from '@/lib/analytics';
 import { devotionalFor, useConfigStore } from '@/lib/config/app-config';
 import { formatMoment } from '@/lib/format';
+import { blockedAt, useBlockedNow } from '@/lib/query/blocked';
 import type { CachedEvent } from '@/lib/query/persistence';
 import {
   AppText,
@@ -29,13 +31,15 @@ import { ConfirmAction } from './confirm-action';
 import { DriverContact } from './contact';
 import { useFacts, useWhen } from './facts';
 import { Invitation } from './invitation';
-import { useDriverName, usePassengerName } from './offer-row';
+import { useCounterpartName } from './offer-row';
 import { peopleOf, peopleText } from './people';
 import { endingOf, situationOf } from './progress';
 import { isId, useBooking, useKeepBooking, useRideAction } from './queries';
 import {
+  canMarkNoShow,
   contactEndsAt,
   departureOf,
+  endsWithOffer,
   hasContact,
   isInvitation,
   isLate,
@@ -43,6 +47,7 @@ import {
   warnsLate,
 } from './ride';
 import { toManage } from './routes';
+import { NoShow, ReportAndBlock } from './safety-actions';
 import { SentMessage } from './sent-message';
 import { useYou } from './use-you';
 
@@ -54,13 +59,23 @@ export function BookingScreen() {
   const query = useBooking(id);
   const event = useEvent(query.data?.event_id ?? '');
   const refreshControl = usePullToRefresh([query]);
+  const blocks = useBlockedNow();
+  const [openedAt] = useState(() => Date.now());
+  const blocked = query.data ? blockedAt(blocks, query.data) : null;
   const onBack = () => (router.canGoBack() ? router.back() : router.replace('/events'));
   const isGone =
     !isId(id) ||
+    // The person was blocked from here: they are taken off the screens that are still open.
+    (blocked !== null && blocked >= openedAt) ||
     (query.error instanceof ApiProblem && query.error.status === 404) ||
     (event.error instanceof ApiProblem && event.error.status === 404);
   if (!isGone && query.data && event.data) {
-    return <Booking booking={query.data} event={event.data} query={query} onBack={onBack} />;
+    const isEnding = blocked !== null && endsWithOffer(query.data, event.data, new Date());
+    // The API ends it a moment after the block, as if I had left. It must not look active till then.
+    const booking: BookingRead = isEnding
+      ? { ...query.data, status: `cancelled_by_${query.data.role}` }
+      : query.data;
+    return <Booking booking={booking} event={event.data} query={query} onBack={onBack} />;
   }
   return (
     <Screen
@@ -96,13 +111,11 @@ function Booking({ booking, event, query, onBack }: BookingProps) {
   const when = useWhen(event);
   const facts = useFacts();
   const refreshControl = usePullToRefresh([query]);
-  const driverName = useDriverName();
-  const passengerName = usePassengerName();
   const devotional = useConfigStore(({ config }) => devotionalFor(config, 'confirmation'));
   const keep = useKeepBooking();
   const { status, role } = booking;
   const isDriver = role === 'driver';
-  const name = (isDriver ? passengerName : driverName)(booking.counterpart);
+  const name = useCounterpartName()(booking);
   const isOver = contactEndsAt(event, booking.direction) <= now;
   const isConfirmed = hasContact(booking, event, now);
   const isOpen = isConfirmed || (status === 'pending' && !isOver && event.is_active);
@@ -180,6 +193,8 @@ function Booking({ booking, event, query, onBack }: BookingProps) {
               onConfirm={() => void cancel.run()}
             />
           )}
+          {canMarkNoShow(booking, event, now) && <NoShow booking={booking} name={name} />}
+          <ReportAndBlock booking={booking} name={name} />
         </>
       }
     >

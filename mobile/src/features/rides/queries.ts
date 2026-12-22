@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { z } from 'zod';
 
 import type { ErrorType } from '@/api/client';
@@ -28,9 +28,15 @@ import type {
 } from '@/api/generated/model';
 import { ApiProblem, NetworkError } from '@/api/problem';
 import { useIdempotentMutation } from '@/api/use-idempotent-mutation';
-import { useMyRides, useWaysBack } from '@/features/events';
+import { useJustEnded, useMyRides } from '@/features/events';
 import { useMyLocation } from '@/features/home-area';
 import { track } from '@/lib/analytics';
+import {
+  nearbyWithoutBlocked,
+  offerWithoutBlocked,
+  ridesWithoutBlocked,
+  useBlockedNow,
+} from '@/lib/query/blocked';
 import { BOOKING_POLICY, NEARBY_POLICY, REVEAL_POLICY } from '@/lib/query/client';
 import { useAppInUse, useOnline } from '@/lib/query/online';
 import { isWhole, type CachedRidesPage } from '@/lib/query/persistence';
@@ -54,7 +60,8 @@ export function useNearbyOffers(eventId: string) {
   const centre = area ?? NOWHERE;
   return useQuery<NearbyOffers, LoadError>({
     queryKey: getFindNearbyOffersQueryKey(eventId, centre),
-    queryFn: ({ signal }) => findNearbyOffers(eventId, centre, { signal }),
+    queryFn: async ({ client, signal }) =>
+      nearbyWithoutBlocked(client, await findNearbyOffers(eventId, centre, { signal })),
     enabled: area !== null && isId(eventId),
     ...NEARBY_POLICY,
   });
@@ -66,7 +73,8 @@ export function useNearbyRequests(eventId: string) {
   const centre = area ?? NOWHERE;
   return useQuery<NearbyRequests, LoadError>({
     queryKey: getFindNearbyRequestsQueryKey(eventId, centre),
-    queryFn: ({ signal }) => findNearbyRequests(eventId, centre, { signal }),
+    queryFn: async ({ client, signal }) =>
+      nearbyWithoutBlocked(client, await findNearbyRequests(eventId, centre, { signal })),
     enabled: area !== null && isId(eventId),
     ...NEARBY_POLICY,
   });
@@ -81,21 +89,24 @@ const withOffer = (items: readonly EventRides[] | undefined, id: string) =>
 
 /**
  * My own offer with everything of its event. After the event the list of rides to come does not
- * have it any more, while people may still be on the way back.
+ * have it any more, while people may still be on the way back or somebody did not come.
  */
 export function useMyOffer(id: string) {
   const rides = useMyRides();
   const coming = withOffer(rides.data?.items, id);
-  const waysBack = useWaysBack(isId(id) && rides.data !== undefined && coming === undefined);
-  const mine = coming ?? withOffer(waysBack.data, id);
+  const ended = useJustEnded(isId(id) && rides.data !== undefined && coming === undefined);
+  const mine = coming ?? withOffer(ended.data, id);
+  const found = mine?.offers.find((offer) => offer.id === id);
+  const blocks = useBlockedNow();
+  const offer = useMemo(() => found && offerWithoutBlocked(blocks, found), [blocks, found]);
   // The list of rides to come may be too old to have it, so a failure there counts too.
-  const query = rides.data === undefined || rides.error ? rides : waysBack;
-  const isLoading = rides.isFetching || waysBack.isFetching;
+  const query = rides.data === undefined || rides.error ? rides : ended;
+  const isLoading = rides.isFetching || ended.isFetching;
   return {
     mine,
-    offer: mine?.offers.find((offer) => offer.id === id),
+    offer,
     /** Of what is on screen. */
-    shown: coming ? rides : waysBack,
+    shown: coming ? rides : ended,
     /** Set while the offer may still come: the list can be older than the offer. */
     waitsFor:
       isId(id) && !mine && (query.data === undefined || query.error !== null || isLoading)
@@ -188,7 +199,10 @@ function withBooking(offer: OfferRead, booking: BookingRead): OfferRead {
 const changeRides = (client: QueryClient, change: (rides: EventRides) => EventRides): void => {
   client.setQueriesData<CachedRidesPage>({ queryKey: getListMyRidesQueryKey() }, (old) =>
     // A summary from the device has no ids of passengers to go by. It is loaded again anyway.
-    old && isWhole(old) ? { ...old, items: old.items.map(change) } : old,
+    // The answer to a change can still have the booking of somebody I blocked.
+    old && isWhole(old)
+      ? { ...old, items: ridesWithoutBlocked(client, old.items.map(change)) }
+      : old,
   );
 };
 
@@ -214,7 +228,8 @@ export function useKeepOffer() {
         const mine = old.items.find((rides) => rides.event.id === event.id);
         const others = old.items.filter((rides) => rides !== mine);
         const rides = mine ?? { event, offers: [], requests: [], bookings: [] };
-        return { ...old, items: [...others, { ...rides, offers: [...rides.offers, offer] }] };
+        const changed = { ...rides, offers: [...rides.offers, offer] };
+        return { ...old, items: ridesWithoutBlocked(queryClient, [...others, changed]) };
       });
     },
     [queryClient],
@@ -271,9 +286,19 @@ export function useKeepBooking() {
   );
 }
 
-/** The last value there was. A form keeps its offer when the offer leaves the list. */
-export function useLast<T>(value: T | undefined): T | undefined {
+/**
+ * The last value there was. A form keeps its offer when the offer leaves the list, unless
+ * `isGone` says that it must go from the screen too.
+ */
+export function useLast<T>(
+  value: T | undefined,
+  isGone: (last: T) => boolean = () => false,
+): T | undefined {
   const [last, setLast] = useState(value);
+  if (value === undefined && last !== undefined && isGone(last)) {
+    setLast(undefined);
+    return undefined;
+  }
   if (value !== undefined && value !== last) setLast(value);
   return value ?? last;
 }

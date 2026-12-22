@@ -10,6 +10,10 @@ interface ConfirmActionProps {
   about?: string;
   /** What happens to me and to the other person. */
   consequence: string;
+  /** Of the second step, when it says more than the first. */
+  confirmLabel?: string;
+  /** The way out, when nothing is cancelled. */
+  keepLabel?: string;
   /** In bold: a reason to think twice. */
   warning?: string | null;
   busy: boolean;
@@ -22,6 +26,8 @@ export function ConfirmAction({
   label,
   about,
   consequence,
+  confirmLabel,
+  keepLabel,
   warning,
   busy,
   error,
@@ -39,8 +45,16 @@ export function ConfirmAction({
     <View style={{ gap: space.m }}>
       <AppText accessibilityRole="alert">{consequence}</AppText>
       {warning != null && <AppText variant="strong">{warning}</AppText>}
-      <OnlineSignpost label={label} busy={busy} error={error} {...spoken} onPress={onConfirm} />
-      {!busy && <LineAction label={t('confirm.keep')} onPress={() => setAsking(false)} />}
+      <OnlineSignpost
+        label={confirmLabel ?? label}
+        busy={busy}
+        error={error}
+        {...(confirmLabel === undefined && spoken)}
+        onPress={onConfirm}
+      />
+      {!busy && (
+        <LineAction label={keepLabel ?? t('confirm.keep')} onPress={() => setAsking(false)} />
+      )}
     </View>
   );
 }

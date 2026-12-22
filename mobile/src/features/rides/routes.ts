@@ -37,6 +37,16 @@ export const toBooking = (id: string, message: Partial<typeof SENT> = {}): Href 
   pathname: '/booking/[id]',
   params: { id, ...message },
 });
+/** Where the way to S-70 or S-71 began: my offer. Otherwise the page of the booking. */
+export type SafetyOrigin = 'offer';
+export const toReport = (id: string, from?: SafetyOrigin): Href => ({
+  pathname: '/booking/[id]/report',
+  params: { id, ...(from && { from }) },
+});
+export const toBlock = (id: string, from?: SafetyOrigin): Href => ({
+  pathname: '/booking/[id]/block',
+  params: { id, ...(from && { from }) },
+});
 /** What the page of my offer says once: it was published, changed, or somebody was invited. */
 export type OfferNews = 'sent' | 'saved' | 'invited';
 export const toManage = (id: string, sent?: OfferNews): Href => ({

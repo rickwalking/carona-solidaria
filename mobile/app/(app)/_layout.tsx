@@ -1,5 +1,6 @@
 import { Redirect, Stack } from 'expo-router';
 
+import { LandingMessages } from '@/features/landing';
 import { MemberNotifications } from '@/features/notifications';
 import { MemberCache } from '@/lib/query/member-cache';
 import { useSessionGate } from '@/lib/session/gate';
@@ -10,7 +11,9 @@ export default function AppLayout() {
   if (redirect !== null) return <Redirect href={redirect} />;
   return (
     <MemberCache>
-      <Stack screenOptions={{ headerShown: false }} />
+      <LandingMessages>
+        <Stack screenOptions={{ headerShown: false }} />
+      </LandingMessages>
       <MemberNotifications />
     </MemberCache>
   );

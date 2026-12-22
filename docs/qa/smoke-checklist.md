@@ -129,3 +129,19 @@ their checks; CS-023 completes the list and records the run on a preview build.
 | 6 | Flight mode, close the app and open it again: "Próximas" shows the kept rides with the time, and an offer opens with "Conecte-se para ver esta oferta" | Android, iOS | |
 | 7 | TalkBack and VoiceOver: each row is one sentence, the tab says "2 para responder" | Android, iOS | |
 | 8 | Largest text (200%) on both tabs, light and dark | Android, iOS | |
+
+## Reporting, blocking and no-shows (CS-022)
+
+**Not done.** No phone was available. Needs two test members on two phones with a confirmed ride, and the
+worker of the API running.
+
+| # | Check | Platform | Passed on (build, date) |
+| --- | --- | --- | --- |
+| 1 | "Segurança" on the report: "Ligar para 190" opens the phone with the number in it and does not call by itself. Do not press call | Android, iOS | |
+| 2 | The keyboard does not hide the text of the report, and the page scrolls to "Enviar denúncia" | Android, iOS | |
+| 3 | Block from the page of a booking and from "Minha oferta": the list before appears without the person, with "Bloqueio feito." at the top for 6 seconds, and "Voltar" never leads to their name or contact | Android, iOS | |
+| 4 | The phone of the blocked person: the ride is cancelled, and no notice, text or list says that there was a block | Android, iOS | |
+| 5 | Unblock from "Perfil": both see each other's new rides again; the cancelled ride stays cancelled | Android, iOS | |
+| 6 | After the departure, "Não compareceu" appears on both phones; after a mark by one, the other sees no difference | Android, iOS | |
+| 7 | TalkBack and VoiceOver: the reasons read as radio options, the line about 190 is announced, each action on "Minha oferta" says whom it is about, "Bloqueio feito." is heard once after a block | Android, iOS | |
+| 8 | Largest text (200%) on the three screens and on the menu of a passenger, light and dark | Android, iOS | |
