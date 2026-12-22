@@ -1,6 +1,6 @@
 import type { ComponentRef, ReactNode, Ref } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View, type ScrollViewProps } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { usePressState } from '../hooks/use-press-state';
@@ -91,16 +91,26 @@ interface ScreenProps extends HeaderProps {
   /** Fixed below the content: a continue bar. */
   footer?: ReactNode;
   scrollRef?: Ref<ComponentRef<typeof ScrollView>>;
+  /** Pull to refresh, on screens that show data. */
+  refreshControl?: ScrollViewProps['refreshControl'];
 }
 
 /** Header plus scrolling content on the page colour. Phones and a centred column on tablets. */
-export function Screen({ message, content, footer, scrollRef, ...header }: ScreenProps) {
+export function Screen({
+  message,
+  content,
+  footer,
+  scrollRef,
+  refreshControl,
+  ...header
+}: ScreenProps) {
   const { colors } = useTheme();
   const { bottom } = useSafeAreaInsets();
   return (
     <View style={[styles.screen, { backgroundColor: colors.page }]}>
       <ScrollView
         ref={scrollRef}
+        {...(refreshControl && { refreshControl })}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ paddingBottom: bottom + space.xl }}
       >

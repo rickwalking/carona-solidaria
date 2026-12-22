@@ -7,9 +7,17 @@ const format = (options: Intl.DateTimeFormatOptions) =>
 const weekdayShort = format({ weekday: 'short' });
 const weekdayLong = format({ weekday: 'long' });
 const dayAndMonthLong = format({ day: 'numeric', month: 'long' });
+const monthShort = format({ month: 'short' });
 const day = format({ day: 'numeric' });
 const clock = format({ hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 const isoWeekday = new Intl.DateTimeFormat('en-US', { timeZone: TIME_ZONE, weekday: 'short' });
+
+const numericDate = new Intl.DateTimeFormat('en-US', {
+  timeZone: TIME_ZONE,
+  year: 'numeric',
+  month: 'numeric',
+  day: 'numeric',
+});
 
 const WEEK = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const withDot = (text: string) => (text.endsWith('.') ? text : `${text}.`);
@@ -44,3 +52,27 @@ export const speakDate = (date: Date): string =>
 
 /** Monday is 0. */
 export const weekdayIndex = (date: Date): number => WEEK.indexOf(isoWeekday.format(date));
+
+/** "Quarta, 6 de jan." */
+export function formatDate(date: Date): string {
+  const [weekday = ''] = weekdayLong.format(date).split('-');
+  const name = weekday.charAt(0).toUpperCase() + weekday.slice(1);
+  return `${name}, ${day.format(date)} de ${withDot(monthShort.format(date))}`;
+}
+
+const DAY_MS = 24 * 60 * 60_000;
+/** Days since 1970 on the calendar of the church. */
+function dayNumber(date: Date): number {
+  // By part: how a phone joins them is up to its own language data.
+  const parts = numericDate.formatToParts(date);
+  const part = (type: string) => Number(parts.find((item) => item.type === type)?.value);
+  return Date.UTC(part('year'), part('month') - 1, part('day')) / DAY_MS;
+}
+
+export const isSameDay = (one: Date, other: Date): boolean => dayNumber(one) === dayNumber(other);
+
+/** In how many calendar weeks, from Monday to Sunday: 0 is this week, 1 is the next one. */
+export function weeksAhead(date: Date, now: Date): number {
+  const monday = (when: Date) => dayNumber(when) - weekdayIndex(when);
+  return (monday(date) - monday(now)) / 7;
+}

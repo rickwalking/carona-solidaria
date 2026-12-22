@@ -73,6 +73,11 @@ Look and rules: `_bmad-output/design/DESIGN.md`; reference pictures next to it.
   of the fields it keeps. Extend `tests/lib/persistence.test.tsx` with every new query.
 - Analytics: only events of `src/lib/analytics/events.ts`, with the name written at the call.
 
+- `src/features/events`: `useEvents`, `useEvent` and `useMyRides` read every page and set the query
+  policy. An event restored from the device has no position, so `useEvent` treats it as old.
+  `EventsScreen` takes the next ride (CS-019) and `EventScreen` the offers and choices (CS-017) as a
+  prop; `onClosed` of the latter handles `event-closed`.
+
 ## Rules
 
 - Tokens live only in `expo-secure-store`. Never in AsyncStorage, logs, Sentry or state
