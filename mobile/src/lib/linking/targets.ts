@@ -33,10 +33,7 @@ function refOf(link: string): unknown {
 const EVENTS = '/events' satisfies Href;
 export const INBOX = '/inbox' satisfies Href;
 
-/**
- * The screen of a target. My own offer gets its screen with CS-018; until then "Minhas caronas" says
- * that the ride is not available.
- */
+/** The screen of a target. Each one says itself when the thing is gone. */
 export function hrefFor(to: LinkTarget | null): Href {
   switch (to?.ref_type) {
     case 'event':
@@ -46,7 +43,7 @@ export function hrefFor(to: LinkTarget | null): Href {
     case 'booking':
       return { pathname: '/booking/[id]', params: { id: to.ref_id } };
     case 'offer':
-      return { pathname: '/my-rides', params: { gone: 'ride' } };
+      return { pathname: '/offer/[id]/manage', params: { id: to.ref_id } };
     case 'admin':
       return INBOX;
     default:

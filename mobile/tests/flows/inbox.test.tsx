@@ -186,19 +186,31 @@ it('does not mark a notice twice', async () => {
   expect(sent).toEqual([]);
 });
 
-it('says that a ride cannot be shown, until the member leaves', async () => {
-  serve([]);
+it('leads a driver to the offer, where the request can be answered', async () => {
+  const asked = booking({
+    role: 'driver',
+    status: 'pending',
+    counterpart: { first_name: 'José', tile: 21 },
+  });
+  serve([notice(1, { ref_type: 'booking', ref_id: asked.id })]);
+  const mine = ridesFor(WORSHIP, { offers: [offer({ bookings: [asked] })] });
+  server.use(
+    http.get(url('/api/v1/me/rides'), () =>
+      HttpResponse.json({ items: [mine], next_cursor: null }),
+    ),
+    http.get(url('/api/v1/me/location'), () =>
+      HttpResponse.json({ area_point: null, changes_left_today: 3 }),
+    ),
+    http.get(url('/api/v1/bookings/:id'), () => HttpResponse.json(asked)),
+  );
   await open();
-  await heading('Avisos');
-  // Only a link can name an offer, whose screen does not exist yet.
-  await act(async () => openLink({ ref_type: 'offer', ref_id: id(8) }));
-  await heading('Minhas caronas');
-  expect(screen.getByRole('alert')).toHaveTextContent('Esta carona não está mais disponível.');
-  await userEvent.press(screen.getByRole('tab', { name: 'Eventos' }));
-  await heading('Eventos');
-  await userEvent.press(screen.getByRole('tab', { name: 'Minhas caronas' }));
-  await heading('Minhas caronas');
-  await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  await userEvent.press(await row(/^Não lido/));
+  await userEvent.press(await screen.findByRole('button', { name: 'Ver minha oferta' }));
+  expect(await screen.findByRole('button', { name: 'Aceitar: José' })).toBeOnTheScreen();
+  // A link can name the offer itself.
+  await userEvent.press(screen.getByRole('button', { name: 'Voltar' }));
+  await act(async () => openLink({ ref_type: 'offer', ref_id: id(51) }));
+  expect(await screen.findByRole('button', { name: 'Recusar: José' })).toBeOnTheScreen();
 });
 
 it('marks all as read, on the tab and the icon too', async () => {

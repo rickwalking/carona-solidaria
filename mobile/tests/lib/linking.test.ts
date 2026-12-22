@@ -29,7 +29,7 @@ describe('parseLink', () => {
     [event, { pathname: '/event/[id]', params: { id: ID } }],
     [
       { ref_type: 'offer', ref_id: ID },
-      { pathname: '/my-rides', params: { gone: 'ride' } },
+      { pathname: '/offer/[id]/manage', params: { id: ID } },
     ],
     [
       { ref_type: 'request', ref_id: ID },

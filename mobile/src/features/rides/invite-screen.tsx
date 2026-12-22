@@ -8,6 +8,7 @@ import type { Direction, InviteCreate, NearbyRequestPublic } from '@/api/generat
 import { problemMessageKey } from '@/api/problem';
 import { DataMessage, NothingYet, useEvent, useMyRides, useNow } from '@/features/events';
 import { useMyLocation } from '@/features/home-area';
+import { askForNotificationsAfterRide } from '@/lib/notifications';
 import type { CachedEvent } from '@/lib/query/persistence';
 import {
   AppText,
@@ -119,6 +120,7 @@ function Invite({ request, event, onBack }: InviteProps) {
     (booking) => {
       keep(booking);
       router.replace(toManage(booking.offer_id, 'invited'));
+      void askForNotificationsAfterRide();
     },
   );
   const send = () => {

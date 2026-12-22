@@ -6,6 +6,7 @@ import type { Direction, OfferCreate } from '@/api/generated/model';
 import { ApiProblem, NetworkError, problemMessageKey } from '@/api/problem';
 import { LEGS, legStatus, NothingYet, useEvent, useMyRides } from '@/features/events';
 import { seatsBucket, track } from '@/lib/analytics';
+import { askForNotificationsAfterRide } from '@/lib/notifications';
 import type { CachedEvent } from '@/lib/query/persistence';
 import { ErrorText, Screen } from '@/ui';
 
@@ -68,6 +69,7 @@ function NewOffer({ event, onBack }: { event: CachedEvent; onBack: () => void })
     ({ id, direction, seats_total }) => {
       track('offer_created', { direction, seats_bucket: seatsBucket(seats_total) });
       router.replace(toManage(id, 'sent'));
+      void askForNotificationsAfterRide();
     },
   );
   return (

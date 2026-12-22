@@ -13,6 +13,7 @@ import type { BookingRead, EventRides, OfferRead } from '@/api/generated/model';
 import { problemMessageKey } from '@/api/problem';
 import { DataMessage, NothingYet, useNow, usePullToRefresh } from '@/features/events';
 import { track } from '@/lib/analytics';
+import { askForNotificationsAfterRide } from '@/lib/notifications';
 import { devotionalFor, useConfigStore } from '@/lib/config/app-config';
 import {
   AppText,
@@ -283,6 +284,7 @@ function Request({ booking, offer, refused, onRefused }: AboutPassenger & { offe
   const answered = (decision: 'accepted' | 'declined') => (answer: BookingRead) => {
     keep(answer);
     track('booking_decided', { decision, initiated_by: 'passenger' });
+    if (decision === 'accepted') void askForNotificationsAfterRide();
   };
   const accept = useRideAction(
     (_: void, request) => acceptBooking(booking.id, request),
