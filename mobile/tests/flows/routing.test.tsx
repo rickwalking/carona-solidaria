@@ -1,14 +1,15 @@
-import { act, screen } from '@testing-library/react-native';
+import { act, screen, userEvent } from '@testing-library/react-native';
+import { addBreadcrumb } from '@sentry/react-native';
 import * as SecureStore from 'expo-secure-store';
 import { renderRouter } from 'expo-router/testing-library';
 import { http } from 'msw';
-import { AppState, type AppStateStatus } from 'react-native';
+import { AppState, Linking, type AppStateStatus } from 'react-native';
 
 import { apiFetch } from '@/api/client';
 import { resetTokenMemory, saveTokens } from '@/lib/session/tokens';
 
-import { setMockSession } from '../support/env';
-import { meHandler, problem, server, url } from '../support/server';
+import { pretendBuild, setMockSession } from '../support/env';
+import { configHandler, meHandler, problem, server, url } from '../support/server';
 
 const open = (initialUrl = '/') => renderRouter('./app', { initialUrl });
 const heading = (name: string) => screen.findByRole('header', { name });
@@ -114,9 +115,79 @@ describe('returning to the foreground', () => {
   });
 });
 
-it('reaches the update screen from any state', async () => {
-  await open('/update-required');
-  expect(await heading('Precisamos de uma atualização')).toBeOnTheScreen();
+describe('an app that is too old', () => {
+  it.each(['/', '/events', '/sign-in', '/gallery', '/nope'])(
+    'shows only the update screen for %s',
+    async (path) => {
+      setMockSession('approved');
+      server.use(configHandler({ min_supported_version: { android: '1.4.0', ios: '1.4.0' } }));
+      await open(path);
+      expect(await heading('Precisamos de uma atualização')).toBeOnTheScreen();
+      expect(screen.queryByRole('tab')).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Voltar' })).toBeNull();
+
+      const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue();
+      await userEvent.press(screen.getByRole('button', { name: 'Atualizar agora' }));
+      expect(openURL).toHaveBeenCalledWith('https://example.org/i');
+    },
+  );
+
+  it('has no button until the app is in the store', async () => {
+    server.use(
+      configHandler({
+        min_supported_version: { android: '1.4.0', ios: '1.4.0' },
+        store_urls: { android: null, ios: null },
+      }),
+    );
+    await open();
+    await heading('Precisamos de uma atualização');
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+});
+
+it('goes on with the default colour when the one of the church cannot be used', async () => {
+  server.use(configHandler({ accent_color: 'blue' }));
+  await open();
+  await heading('Entrar');
+  expect(addBreadcrumb).toHaveBeenCalledWith(
+    expect.objectContaining({ message: 'config-accent-rejected' }),
+  );
+});
+
+describe('the development gallery', () => {
+  let restore = () => undefined as void;
+  afterEach(() => restore());
+
+  it('opens in a development build', async () => {
+    await open('/gallery');
+    expect(await heading('Galeria')).toBeOnTheScreen();
+  });
+
+  it.each([
+    ['production', false],
+    ['preview', false],
+    // A release bundle of the development variant, and a development bundle of another one.
+    ['development', false],
+    ['preview', true],
+  ] as const)('is not reachable in a %s build (dev bundle: %s)', async (variant, dev) => {
+    restore = pretendBuild(variant, dev);
+    await open('/gallery');
+    expect(await heading('Entrar')).toBeOnTheScreen();
+    expect(screen.queryByText('Galeria')).toBeNull();
+  });
+});
+
+it('moves between the tabs, and opens the licences without the tab bar', async () => {
+  setMockSession('approved');
+  await open();
+  await heading('Eventos');
+  await userEvent.press(screen.getByRole('tab', { name: 'Perfil' }));
+  expect(await heading('Perfil')).toBeOnTheScreen();
+  expect(screen.getByRole('tab', { name: 'Perfil' })).toBeSelected();
+  await userEvent.press(screen.getByRole('button', { name: 'Licenças' }));
+  expect(await heading('Piazzolla')).toBeOnTheScreen();
+  await userEvent.press(screen.getByRole('button', { name: 'Voltar' }));
+  expect(await heading('Perfil')).toBeOnTheScreen();
 });
 
 it('explains an unknown link', async () => {

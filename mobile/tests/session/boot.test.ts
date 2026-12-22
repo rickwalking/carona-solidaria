@@ -10,7 +10,7 @@ import { useSessionStore } from '@/lib/session/store';
 import { getTokens, resetTokenMemory, saveTokens } from '@/lib/session/tokens';
 
 import { setMockSession } from '../support/env';
-import { meHandler, problem, server, url } from '../support/server';
+import { MEMBER_ID, meHandler, problem, server, url } from '../support/server';
 
 const ME = url('/api/v1/me');
 const state = () => useSessionStore.getState();
@@ -69,12 +69,17 @@ it('starts offline from the last status, and keeps the session', async () => {
   useSessionStore.setState({ status: 'booting' });
   offline();
   await resolveSession();
-  expect(state()).toMatchObject({ status: 'approved', offline: true, tokensPresent: true });
+  expect(state()).toMatchObject({
+    status: 'approved',
+    memberId: MEMBER_ID,
+    offline: true,
+    tokensPresent: true,
+  });
 });
 
 it('shows sign-in when offline with no known status', async () => {
   await signIn();
-  await AsyncStorage.setItem('session.status.v1', 'nonsense');
+  await AsyncStorage.setItem('session.member.v1', 'nonsense');
   offline();
   await resolveSession();
   expect(state()).toMatchObject({ status: 'anonymous', offline: true, tokensPresent: true });
@@ -93,7 +98,7 @@ it('ignores an answer that arrives after signing out', async () => {
   server.use(
     http.get(ME, async () => {
       await delay(30);
-      return HttpResponse.json({ status: 'approved' });
+      return HttpResponse.json({ id: MEMBER_ID, status: 'approved' });
     }),
   );
   const running = resolveSession();
@@ -110,7 +115,7 @@ it('reads /me again when asked while a read is running', async () => {
     http.get(ME, async () => {
       const status = answers.shift();
       await delay(20);
-      return HttpResponse.json({ status });
+      return HttpResponse.json({ id: MEMBER_ID, status });
     }),
   );
   await Promise.all([resolveSession(), resolveSession(), resolveSession()]);
@@ -158,6 +163,33 @@ it.each([1, 2])('does not come back after a sign-out whose delete failed %i time
   await expect(SecureStore.getItemAsync('session.v1')).resolves.toBe(n === 1 ? null : '');
   resetTokenMemory();
   await expect(getTokens()).resolves.toBeNull();
+});
+
+it.each([
+  [true, false, true],
+  [true, true, false],
+  // The API does not say who is a test member yet, so nobody is measured.
+  [true, undefined, false],
+  [false, false, false],
+])('with consent %s and is_test %s allows analytics: %s', async (active, isTest, allowed) => {
+  await signIn();
+  server.use(
+    http.get(ME, () =>
+      HttpResponse.json({
+        id: MEMBER_ID,
+        status: 'approved',
+        consents: [
+          { kind: 'terms', active: true },
+          { kind: 'analytics', active },
+        ],
+        is_test: isTest,
+      }),
+    ),
+  );
+  await resolveSession();
+  expect(state().analyticsAllowed).toBe(allowed);
+  await signOut('user');
+  expect(state()).toMatchObject({ analyticsAllowed: false, memberId: null });
 });
 
 describe('mocked session (until CS-015)', () => {

@@ -31,8 +31,10 @@ import { Drawing } from './drawing';
 const HALF_BOX = `0 0 ${UNIT} ${2 * UNIT}`;
 const WHOLE_BOX = `0 0 ${2 * UNIT} ${2 * UNIT}`;
 const HALF_GROUND = `M0 0H${UNIT}V${2 * UNIT}H0Z`;
+const RIGHT_GROUND = `M${UNIT} 0H${2 * UNIT}V${2 * UNIT}H${UNIT}Z`;
 const WHOLE_GROUND = `M0 0H${2 * UNIT}V${2 * UNIT}H0Z`;
 const GHOST_LINE = 2;
+const MIRRORED = 'scale(-1 1)';
 
 const CORNERS_FROM = 24;
 const RIDGES_FROM = 60;
@@ -101,7 +103,7 @@ function GhostHalf({ side, radius, style }: GhostProps) {
     >
       <Path
         d={ghostPath(2)}
-        {...(side === 'left' && { scaleX: -1 })}
+        {...(side === 'left' && { transform: MIRRORED })}
         fill="none"
         stroke={colors.text}
         strokeWidth={line}
@@ -280,7 +282,7 @@ export function AppMark({ size, style }: { size: number; style?: StyleProp<ViewS
     <Drawing width={size} height={size} viewBox={WHOLE_BOX} style={style}>
       <Path d={HALF_GROUND} fill={colors.you} />
       <Ink paths={left} ground={colors.you} figure={colors.onYou} />
-      <Path d={HALF_GROUND} x={UNIT} fill={colors.other} />
+      <Path d={RIGHT_GROUND} fill={colors.other} />
       <Ink paths={right} ground={colors.other} figure={colors.onOther} />
       <Path d={`M${UNIT - 1.4} 0h2.8v${2 * UNIT}h-2.8Z`} fill={colors.seam} />
     </Drawing>

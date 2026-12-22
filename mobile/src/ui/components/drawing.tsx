@@ -79,6 +79,7 @@ interface CutSurfaceProps {
 }
 
 const PRESS_INSET = 6;
+const PRESSED_AT = `translate(${PRESS_INSET} ${PRESS_INSET})`;
 const FOCUS_OUTSET = 4 + layout.lineFocus;
 
 /** Fills its parent with a cut shape. Put it first, so the content lies on top. */
@@ -120,8 +121,7 @@ export function CutSurface({
           {pressed && !outlined && (
             <Path
               d={path(size.width - 2 * PRESS_INSET, size.height - 2 * PRESS_INSET)}
-              x={PRESS_INSET}
-              y={PRESS_INSET}
+              transform={PRESSED_AT}
               fill="none"
               stroke={colors[carve]}
               strokeWidth={layout.lineThin}

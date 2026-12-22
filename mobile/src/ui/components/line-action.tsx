@@ -53,7 +53,7 @@ export function LineAction({
         onPress={() => {
           if (!busy) onPress();
         }}
-        style={styles.action}
+        style={[styles.action, styles.hug]}
       >
         {focused && <FocusFrame />}
         <AppText variant={quiet ? 'body' : 'strong'}>{text}</AppText>

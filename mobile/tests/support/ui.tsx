@@ -1,0 +1,105 @@
+import { act, render, type RenderResult } from '@testing-library/react-native';
+import type { ReactElement } from 'react';
+import { Dimensions, StyleSheet, type ViewStyle } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+
+import { ThemeProvider, type ColorScheme } from '@/ui';
+
+const PHONE = { width: 390, height: 844, scale: 3 };
+const METRICS = {
+  frame: { x: 0, y: 0, ...PHONE },
+  insets: { top: 47, right: 0, bottom: 34, left: 0 },
+};
+
+export function setFontScale(fontScale: number, width = PHONE.width): void {
+  const size = { ...PHONE, width, fontScale };
+  Dimensions.set({ window: size, screen: size });
+}
+
+interface UiOptions {
+  fontScale?: number;
+  width?: number;
+  scheme?: ColorScheme;
+}
+
+export function wrapUi(ui: ReactElement, scheme: ColorScheme = 'light') {
+  return (
+    <SafeAreaProvider initialMetrics={METRICS}>
+      <ThemeProvider scheme={scheme}>{ui}</ThemeProvider>
+    </SafeAreaProvider>
+  );
+}
+
+export async function renderUi(
+  ui: ReactElement,
+  { fontScale = 1, width, scheme }: UiOptions = {},
+): Promise<RenderResult> {
+  setFontScale(fontScale, width);
+  return render(wrapUi(ui, scheme));
+}
+
+export interface Node {
+  type: string;
+  props: Record<string, unknown>;
+  children: (Node | string)[] | null;
+}
+
+const styleOf = (node: Node) =>
+  (StyleSheet.flatten(node.props.style as ViewStyle) ?? {}) as ViewStyle;
+
+export function nodesOf(tree: ReturnType<RenderResult['toJSON']>): Node[] {
+  const visit = (node: Node | string | null): Node[] =>
+    node === null || typeof node === 'string'
+      ? []
+      : [node, ...(node.children ?? []).flatMap(visit)];
+  return (Array.isArray(tree) ? tree : [tree]).flatMap((node) => visit(node as Node | null));
+}
+
+const inside = (node: Node) => nodesOf(node as unknown as ReturnType<RenderResult['toJSON']>);
+
+/**
+ * Text that can be cut: a limit on its lines, a scale limit below the token's, or a parent with
+ * a height that does not grow. Only the count inside a tag has a box, which grows with it.
+ */
+export function cutTexts(tree: ReturnType<RenderResult['toJSON']>, iconMaxScale: number): string[] {
+  const problems: string[] = [];
+  const visit = (node: Node | string, fixed: boolean) => {
+    if (typeof node === 'string') return;
+    const { height, maxHeight, overflow } = styleOf(node);
+    if (node.type === 'Text') {
+      const { numberOfLines, ellipsizeMode, allowFontScaling, maxFontSizeMultiplier } = node.props;
+      const limit = Number(maxFontSizeMultiplier);
+      const text = JSON.stringify(node.children);
+      if (numberOfLines !== undefined || ellipsizeMode !== undefined)
+        problems.push(`lines ${text}`);
+      if (allowFontScaling === false || !(limit >= iconMaxScale)) problems.push(`scale ${text}`);
+      if (fixed && limit > iconMaxScale) problems.push(`height ${text}`);
+    }
+    const isFixed =
+      fixed || typeof height === 'number' || maxHeight !== undefined || overflow === 'hidden';
+    (node.children ?? []).forEach((child) => visit(child, isFixed));
+  };
+  nodesOf(tree)
+    .slice(0, 1)
+    .forEach((node) => visit(node, false));
+  return problems;
+}
+
+const TOUCH_ROLES = new Set(['button', 'link', 'tab', 'radio', 'checkbox']);
+
+/** Labels of controls whose guaranteed height is below 48 dp. */
+export function smallTargets(tree: ReturnType<RenderResult['toJSON']>): unknown[] {
+  return nodesOf(tree)
+    .filter((node) => TOUCH_ROLES.has(String(node.props.accessibilityRole ?? node.props.role)))
+    .filter((node) => !inside(node).some((part) => Number(styleOf(part).minHeight ?? 0) >= 48))
+    .map((node) => node.props.accessibilityLabel);
+}
+
+/** Gives every shape a size, which the test renderer never does, so it is drawn. */
+export async function layOut({ container }: RenderResult, width = 320, height = 56): Promise<void> {
+  const event = { nativeEvent: { layout: { x: 0, y: 0, width, height } } };
+  const waiting = container.queryAll(({ props }) => typeof props.onLayout === 'function');
+  await act(async () => {
+    for (const { props } of waiting) (props.onLayout as (e: typeof event) => void)(event);
+  });
+}
