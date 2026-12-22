@@ -14,10 +14,6 @@ def t(key: str) -> str:
     return _TEXTS[key]
 
 
-def has_text(key: str) -> bool:
-    return key in _TEXTS
-
-
 def error_text(code: str) -> str:
     key = f"error.{code}"
     return _TEXTS[key] if key in _TEXTS else _TEXTS["error.other"]

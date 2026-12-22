@@ -53,6 +53,8 @@ class AuditTarget(StrEnum):
 class AppleRevocation(StrEnum):
     """What became of the member's Apple authorization when the account was deleted."""
 
+    # The member signed in with Apple, and we hold no authorization any more. It may have been
+    # revoked before, or Apple never gave us one.
     REVOKED = "revoked"
     # The member never signed in with Apple.
     NOT_NEEDED = "not_needed"

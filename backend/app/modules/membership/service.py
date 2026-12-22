@@ -702,8 +702,8 @@ class ConsoleService:
     async def review(
         self, member_id: uuid.UUID, by: Operator, *, to_identify: bool = False
     ) -> MemberReview:
-        """`to_identify` is for a request that came from outside the app: the coordinator has
-        to make sure that it comes from this person."""
+        """`to_identify` is for a deletion that was asked for outside the app: the coordinator
+        has to make sure that it comes from this person. Only who may start it sees the data."""
         member = await self._repository.get_member(member_id)
         if (
             member is None
@@ -711,6 +711,13 @@ class ConsoleService:
             or member.is_test not in by.cohorts
         ):
             raise MemberNotFoundError
+        if to_identify:
+            operator = await self._repository.get_member(by.id)
+            if operator is None:
+                raise MemberNotFoundError
+            member.check_managed_by(operator)
+            if member.status is MemberStatus.DELETION_REQUESTED:
+                raise InvalidMemberTransitionError
         same_phone = (
             await self._repository.shared_phones([member.phone], by.cohorts) if member.phone else ()
         )
@@ -729,7 +736,6 @@ class ConsoleService:
                 and active.version == self._versions[kind]
                 for kind in REQUIRED_CONSENTS
             ),
-            waiting_since=member.pending_since,
             approved_at=member.approved_at,
             rejected_at=member.rejected_at,
             purge_due_at=member.purge_due_at,
@@ -790,6 +796,8 @@ class ConsoleService:
         before = member.is_test
         if not await self._repository.change_cohort(member, is_test=is_test):
             raise CohortLockedError
+        if member.role is not Role.MEMBER:  # They no longer coordinate their old cohort.
+            await self._repository.revoke_all_sessions(member.id, self._clock.now())
         await self._repository.commit()
         return Change(
             AuditAction.MEMBER_COHORT_CHANGED,

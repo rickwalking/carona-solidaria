@@ -59,12 +59,15 @@ The app cannot check two-step verification: neither provider reports it. A perso
    phone number. If two accounts have that number, use `--member-id` with the account's id.
 3. The command refuses while there is an active admin. That admin grants the role instead.
 
-If the only admin loses access, the same command lets another member in.
+Then make a second admin at once. If the only admin loses their Google or Apple account, the
+command still refuses, because that admin is still active: nobody can use the high-impact
+actions until somebody changes the role in the database by hand.
 
 ## When something goes wrong
 
 - **Lost device or account of a coordinator:** an admin opens the member and chooses **Encerrar
-  todas as sessões**. It works at once in the app and in the console. Suspend the account too,
+  todas as sessões**. The console closes at once, and no device can renew its session in
+  the app; a page of the app that is already open can keep working for up to 15 minutes. Suspend the account too,
   if somebody else may have the password.
 - **Someone stops coordinating:** an admin sets the role back to member the same day.
 - **Twice a year:** the admins go through the people with a role, and check two-step verification

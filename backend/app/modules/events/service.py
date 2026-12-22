@@ -71,13 +71,6 @@ class Coordinators(Protocol):
     async def require_admin(self, member_id: uuid.UUID) -> None: ...
 
 
-@dataclass(frozen=True, slots=True)
-class EventEdit:
-    event: EventRead
-    # What to audit: the names of the fields that changed, never their values.
-    change: Change
-
-
 class EventsService:
     def __init__(self, repository: Repository, coordinators: Coordinators, clock: Clock) -> None:
         self._repository, self._coordinators, self._clock = repository, coordinators, clock
@@ -167,8 +160,9 @@ class EventsService:
         await self._repository.commit()
         return EventRead.model_validate(event)
 
-    async def update(self, event_id: uuid.UUID, data: EventUpdate, by: uuid.UUID) -> EventEdit:
-        """Edit an open event. Its times can only change before it starts."""
+    async def update(self, event_id: uuid.UUID, data: EventUpdate, by: uuid.UUID) -> Change:
+        """Edit an open event. Its times can only change before it starts. The result names the
+        fields that changed, never their values."""
         event = await self._lock(event_id, by)
         now = self._clock.now()
         event.check_open(now)
@@ -179,8 +173,7 @@ class EventsService:
         after = EventUpdate.model_validate(event, from_attributes=True)
         await self._repository.commit()
         changed = {n for n in EventUpdate.model_fields if getattr(before, n) != getattr(after, n)}
-        change = Change(AuditAction.EVENT_EDITED, AuditTarget.EVENT, event_id, fields=changed)
-        return EventEdit(EventRead.model_validate(event), change)
+        return Change(AuditAction.EVENT_EDITED, AuditTarget.EVENT, event_id, fields=changed)
 
     async def cancel(self, event_id: uuid.UUID, by: uuid.UUID) -> None:
         event = await self._lock(event_id, by)

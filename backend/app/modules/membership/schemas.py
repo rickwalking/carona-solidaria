@@ -191,7 +191,6 @@ class MemberReview(BaseModel):
     is_test: bool
     is_onboarded: bool
     has_current_consents: bool
-    waiting_since: datetime
     approved_at: datetime | None
     rejected_at: datetime | None
     purge_due_at: datetime | None

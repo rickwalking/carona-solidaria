@@ -44,8 +44,8 @@ What protects the mount instead:
 - **Server-side sessions** (`admin_sessions`, 12 h). The cookie is a random token, stored as a
   hash. A session works only while its member is an approved coordinator or admin, and every way
   of losing that also revokes it.
-- **Writes** need the page's CSRF token and the console's own `Origin`. High-impact ones
-  need a sign-in of the last 5 minutes, as signed by the provider in `auth_time`. If the
+- **Writes** need the page's CSRF token, and are refused if the browser names another `Origin`.
+  High-impact ones need a sign-in of the last 5 minutes, as signed by the provider in `auth_time`. If the
   provider does not say, the action is refused.
 - **Every action writes `admin_audit_log`** in the same transaction, or does not happen.
 - **Off by default:** without the console's address and a provider's web credentials, everything

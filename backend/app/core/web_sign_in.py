@@ -64,7 +64,6 @@ class WebAttempt:
 
 @dataclass(frozen=True, slots=True)
 class WebIdentity:
-    provider: Provider
     subject: str = field(repr=False)
     # None if the provider did not say.
     authenticated_at: datetime | None
@@ -115,7 +114,7 @@ class WebSignIn:
     async def complete(self, code: str, attempt: WebAttempt) -> WebIdentity:
         claims = await self._verifier.verify(await self._exchange(code, attempt.verifier))
         check_nonce(claims, attempt.nonce)
-        return WebIdentity(self._provider, claims["sub"], self._auth_time(claims.get("auth_time")))
+        return WebIdentity(claims["sub"], self._auth_time(claims.get("auth_time")))
 
     def _auth_time(self, value: object) -> datetime | None:
         if value is None:

@@ -239,14 +239,14 @@ class EventsView(BaseView):
         try:
             data = _to_event(form)
             kept = {n: getattr(event, n) for n in ("starts_at", "ends_at") if form[n] == shown[n]}
-            edited = await ctx.events.update(
+            change = await ctx.events.update(
                 event.id, data.model_copy(update=kept), ctx.operator.id
             )
         except ValidationError as exc:
             return await self._form(ctx, form, event, invalid=exc)
         except AppError as exc:
             return await self._form(ctx, form, event, refused=exc)
-        return edited.change
+        return change
 
     @action("/events/{event_id:uuid}/cohort", back=EVENT, fresh=True, admin_only=True)
     async def change_cohort(self, ctx: Context) -> Change:

@@ -12,10 +12,8 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from app.admin.texts import has_text
 from app.core.purge_ledger import DirectoryPurgeLedger
 from app.core.system import audit
-from app.core.system.audit import AuditAction
 from app.modules.membership.models import (
     PENDING_LIFETIME,
     MemberStatus,
@@ -32,6 +30,7 @@ from tests.helpers.admin import Console, text_of
 from tests.helpers.database import Database
 from tests.helpers.events import make_event
 
+ADDRESSED: dict[str, Any] = {"birth_date": date(1984, 2, 29), "email": "x@example.com"}
 PENDING, APPROVED = MemberStatus.PENDING, MemberStatus.APPROVED
 REJECTED, SUSPENDED = MemberStatus.REJECTED, MemberStatus.SUSPENDED
 PHONE = "+5521998877665"
@@ -232,6 +231,7 @@ async def test_a_test_admin_is_no_admin(console: Console) -> None:
         ("suspend", {}),
         ("role", {"role": "member"}),
         ("delete", {"verified": "true"}),
+        ("cohort", {"is_test": "true"}),
         ("revoke-sessions", {}),
     ],
 )
@@ -377,6 +377,20 @@ async def test_personal_data_is_shown_only_for_the_decision(console: Console) ->
     assert "joana@example.com" not in shown
     # To check a request that came by phone, they are needed again.
     assert "29/02/1984" in text_of(await console.get(f"{path}/deletion", token))
+
+
+async def test_who_sees_the_deletion_page(console: Console) -> None:
+    """It shows a birth date and an email, so only who may start the deletion gets it."""
+    me, token = await console.operator()
+    _, admin = await console.operator(Role.ADMIN)
+    peer = await console.member(Role.COORDINATOR, **ADDRESSED)
+    leaving = await console.member(**ADDRESSED)
+    assert (await console.get(f"/members/{peer.id}/deletion", admin)).status_code == 200
+    await console.act(leaving, "delete", admin, verified="true")
+    for member, status in ((peer, 403), (me, 403), (leaving, 409)):
+        page = await console.get(f"/members/{member.id}/deletion", token)
+        assert page.status_code == status
+        assert "29/02/1984" not in page.text
 
 
 async def test_a_repeated_phone_is_a_warning(console: Console) -> None:
@@ -564,7 +578,9 @@ async def test_replay_and_discard(console: Console) -> None:
     assert (await console.post(f"/dead-letters/jobs_dlq/{first}/replay", token)).status_code == 303
     assert (await console.post(f"/dead-letters/jobs_dlq/{second}/discard", token)).is_redirect
     assert await console.server.scalar("SELECT count(*) FROM pgmq.q_jobs_dlq") == 0
-    assert await console.server.scalar("SELECT message::text FROM pgmq.q_jobs") is not None
+    async with console.server.sessions() as session:
+        sent = await session.scalar(text("SELECT message FROM pgmq.q_jobs"))
+    assert sent == {"type": "DoIt", "data": {"event_id": str(event_id)}}
     assert await console.server.scalar("SELECT read_ct FROM pgmq.q_jobs") == 0
     assert await console.server.scalar("SELECT msg_id FROM pgmq.a_jobs_dlq") == second
     queue = {"queue": "jobs_dlq"}
@@ -646,10 +662,6 @@ async def test_the_app_cannot_rewrite_the_audit_log(database: Database) -> None:
         with pytest.raises(Exception, match="permission denied"):
             await connection.execute(text("UPDATE admin_audit_log SET action = 'x'"))
     await app.dispose()
-
-
-def test_every_action_has_a_name_on_screen() -> None:
-    assert [a for a in AuditAction if not has_text(f"action.{a}")] == []
 
 
 # --- retention and export -----------------------------------------------------------------

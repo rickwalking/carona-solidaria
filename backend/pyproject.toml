@@ -154,8 +154,8 @@ protected_modules = ["app.core.system.repository", "app.worker.repository"]
 allowed_importers = ["app.core.system", "app.worker"]
 
 # A context exposes only `service` and `deps` to the others. A test makes sure that every
-# other module of a context is listed here. `main` mounts routers and
-# SQLAdmin views (CS-006) are declared over models.
+# other module of a context is listed here. `main` mounts routers, and
+# the admin console uses the enums, schemas and errors of a context.
 [[tool.importlinter.contracts]]
 name = "membership internals are private"
 type = "protected"
