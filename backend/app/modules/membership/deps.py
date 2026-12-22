@@ -1,23 +1,22 @@
 """Who is calling, and the approval gate (ADR 0004). Other contexts import these."""
 
-from http import HTTPStatus
 from typing import Annotated
 
 from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_session
-from app.core.errors import AppError
 from app.core.security import get_bearer_token
 from app.core.system.idempotency import reserve_key
 from app.modules.membership.models import ConsentRequiredError, MemberStatus
 from app.modules.membership.repository import MembershipRepository
-from app.modules.membership.service import AccountService, CurrentMember, MembershipService
-
-
-class MemberNotApprovedError(AppError):
-    status = HTTPStatus.FORBIDDEN
-    code = "member-not-approved"
+from app.modules.membership.service import (
+    AccountService,
+    CurrentMember,
+    MemberDirectory,
+    MemberNotApprovedError,
+    MembershipService,
+)
 
 
 async def get_membership_service(
@@ -30,6 +29,15 @@ async def get_membership_service(
 
 
 Membership = Annotated[MembershipService, Depends(get_membership_service)]
+
+
+async def get_member_directory(
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> MemberDirectory:
+    return MemberDirectory.on(session)
+
+
+Directory = Annotated[MemberDirectory, Depends(get_member_directory)]
 
 
 async def get_account_service(

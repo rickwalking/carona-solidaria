@@ -9,7 +9,10 @@ import httpx
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.modules.caronas import service as caronas
 from app.modules.membership.service import ContinueDeletion
+from app.shared.events import DomainEvent
+from app.shared.ids import new_id
 from app.worker.alerts import REPEAT_SECONDS, Alerts
 from app.worker.consumer import describe_error
 from app.worker.registry import Registry, UnknownMessageError
@@ -41,11 +44,33 @@ async def test_the_application_registry_builds() -> None:
         "forget-subject-hashes": timedelta(days=1),
         "delete-expired-sessions": timedelta(hours=1),
         "purge-idempotency-keys": timedelta(hours=1),
+        "expire-pending-bookings": timedelta(minutes=1),
     }
     job = ContinueDeletion(member_id=uuid.uuid7())
     message, subscriptions = registry.resolve(job.to_queue())
     assert message == job
     assert len(subscriptions) == 1
+
+
+async def test_every_event_of_the_contexts_has_a_handler() -> None:
+    """One without a handler would be retried, dead-lettered and alerted on."""
+    async with httpx.AsyncClient() as http:
+        registry = build_registry(make_worker_settings(), http)
+    published = [
+        event
+        for event in DomainEvent.__subclasses__()
+        if event.__module__.startswith("app.modules.")
+    ]
+    assert len(published) > 10
+    handled: dict[str, list[object]] = {}
+    for event in published:
+        fields = {name: str(new_id()) for name in event.model_fields}
+        _, handlers = registry.resolve({"type": event.__name__, "data": fields})
+        handled[event.__name__] = [handler.handler for handler in handlers]
+    assert all(handled.values())
+    # These two may never end up with the no-op that waits for CS-009.
+    assert handled["EventCancelled"] == [caronas.on_event_cancelled]
+    assert handled["MemberSuspended"] == [caronas.on_member_suspended]
 
 
 @pytest.mark.parametrize(

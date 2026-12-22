@@ -1,0 +1,388 @@
+"""Caronas queries. Everything that locks takes rows in id order."""
+
+import uuid
+from collections.abc import Awaitable, Callable, Collection, Iterable, Sequence
+from dataclasses import dataclass
+from datetime import datetime
+from http import HTTPStatus
+from typing import ClassVar
+
+from sqlalchemy import ColumnElement, literal, select, union, update
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import InstrumentedAttribute
+
+from app.core.errors import AppError
+from app.modules.caronas.models import (
+    ACTIVE,
+    RUNNING,
+    Booking,
+    BookingStatus,
+    CommitmentKind,
+    Direction,
+    EventCommitment,
+    LegsType,
+    MemberLocation,
+    RequestStatus,
+    RideOffer,
+    RideRequest,
+)
+from app.shared.clock import local_date
+from app.shared.events import Message, publish
+
+# Deadlock, unique violation and exclusion violation.
+_LOST_RACE = frozenset({"40P01", "23505", "23P01"})
+
+
+class RidesBusyError(AppError):
+    """Lost against other changes twice. Nothing was changed, so the app can repeat it."""
+
+    status = HTTPStatus.SERVICE_UNAVAILABLE
+    code = "rides-busy"
+    headers: ClassVar[dict[str, str]] = {"Retry-After": "1"}
+
+
+# These columns never change, so they are safe to read before the locks: they tell what to lock.
+
+
+@dataclass(frozen=True, slots=True)
+class OfferRef:
+    event_id: uuid.UUID
+    driver_id: uuid.UUID
+
+
+@dataclass(frozen=True, slots=True)
+class RequestRef:
+    event_id: uuid.UUID
+    passenger_id: uuid.UUID
+
+
+@dataclass(frozen=True, slots=True)
+class BookingRef:
+    offer_id: uuid.UUID
+    event_id: uuid.UUID
+    driver_id: uuid.UUID
+    passenger_id: uuid.UUID
+    direction: Direction
+
+
+def _overlaps(
+    column: InstrumentedAttribute[Direction], direction: Direction
+) -> ColumnElement[bool]:
+    return column.bool_op("&&")(literal(direction, LegsType))
+
+
+class CaronasRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def run[T](self, change: Callable[[], Awaitable[T]]) -> T:
+        """Run a whole change and commit it, or undo all of it.
+
+        The locks keep changes of the same people apart. If one still loses a race (a
+        conflicting commitment, or a deadlock), it runs again, once: it then sees what the other
+        one did, and its own checks give the reason. So it must load everything it uses.
+        """
+        for _ in range(2):
+            try:
+                return await self._run_once(change)
+            except DBAPIError as error:
+                if getattr(error.orig, "sqlstate", None) not in _LOST_RACE:
+                    raise
+        raise RidesBusyError
+
+    async def _run_once[T](self, change: Callable[[], Awaitable[T]]) -> T:
+        try:
+            result = await change()
+            await self._session.commit()
+        except BaseException:
+            await self._session.rollback()
+            raise
+        return result
+
+    async def publish(self, messages: Iterable[Message]) -> None:
+        await publish(self._session, messages)
+
+    def add(self, ride: RideOffer | RideRequest) -> None:
+        self._session.add(ride)
+
+    # --- what to lock -------------------------------------------------------------------
+
+    async def offer_ref(self, offer_id: uuid.UUID, *, is_test: bool) -> OfferRef | None:
+        result = await self._session.execute(
+            select(RideOffer.event_id, RideOffer.driver_id).where(
+                RideOffer.id == offer_id, RideOffer.is_test == is_test
+            )
+        )
+        row = result.one_or_none()
+        return None if row is None else OfferRef(row.event_id, row.driver_id)
+
+    async def request_ref(self, request_id: uuid.UUID, *, is_test: bool) -> RequestRef | None:
+        result = await self._session.execute(
+            select(RideRequest.event_id, RideRequest.passenger_id).where(
+                RideRequest.id == request_id, RideRequest.is_test == is_test
+            )
+        )
+        row = result.one_or_none()
+        return None if row is None else RequestRef(row.event_id, row.passenger_id)
+
+    async def booking_ref(self, booking_id: uuid.UUID, *, is_test: bool) -> BookingRef | None:
+        result = await self._session.execute(
+            select(
+                Booking.offer_id,
+                Booking.event_id,
+                RideOffer.driver_id,
+                Booking.passenger_id,
+                Booking.direction,
+            )
+            .join(RideOffer, RideOffer.id == Booking.offer_id)
+            .where(Booking.id == booking_id, Booking.is_test == is_test)
+        )
+        row = result.one_or_none()
+        return None if row is None else BookingRef(*row)
+
+    async def open_request_ids(
+        self, passenger_id: uuid.UUID, event_id: uuid.UUID, direction: Direction
+    ) -> Sequence[uuid.UUID]:
+        ids = await self._session.scalars(
+            select(RideRequest.id).where(
+                RideRequest.passenger_id == passenger_id,
+                RideRequest.event_id == event_id,
+                RideRequest.status == RequestStatus.OPEN,
+                _overlaps(RideRequest.legs, direction),
+            )
+        )
+        return ids.all()
+
+    async def offers_awaiting(
+        self, passenger_id: uuid.UUID, event_id: uuid.UUID, direction: Direction
+    ) -> Sequence[uuid.UUID]:
+        """Offers with a pending booking of the passenger for some of these legs."""
+        ids = await self._session.scalars(
+            select(Booking.offer_id).where(
+                Booking.passenger_id == passenger_id,
+                Booking.event_id == event_id,
+                Booking.status == BookingStatus.PENDING,
+                _overlaps(Booking.direction, direction),
+            )
+        )
+        return ids.all()
+
+    async def offers_booked_for(self, request_id: uuid.UUID) -> Sequence[uuid.UUID]:
+        """Offers with a pending booking for the request."""
+        ids = await self._session.scalars(
+            select(Booking.offer_id).where(
+                Booking.request_id == request_id, Booking.status == BookingStatus.PENDING
+            )
+        )
+        return ids.all()
+
+    async def expired_offer_ids(self, now: datetime) -> Sequence[uuid.UUID]:
+        """Offers that departed with bookings still pending."""
+        ids = await self._session.scalars(
+            select(RideOffer.id)
+            .join(Booking, Booking.offer_id == RideOffer.id)
+            .where(Booking.status == BookingStatus.PENDING, RideOffer.departure_at <= now)
+            .distinct()
+        )
+        return ids.all()
+
+    async def rides_of_event(
+        self, event_id: uuid.UUID
+    ) -> tuple[Sequence[uuid.UUID], Sequence[uuid.UUID]]:
+        """Ids of its running offers and open requests."""
+        offers = await self._session.scalars(
+            select(RideOffer.id).where(
+                RideOffer.event_id == event_id, RideOffer.status.in_(RUNNING)
+            )
+        )
+        requests = await self._session.scalars(
+            select(RideRequest.id).where(
+                RideRequest.event_id == event_id, RideRequest.status == RequestStatus.OPEN
+            )
+        )
+        return offers.all(), requests.all()
+
+    async def rides_of_member(
+        self,
+        member_id: uuid.UUID,
+        event_ids: Collection[uuid.UUID],
+        *,
+        returning: Collection[uuid.UUID],
+    ) -> tuple[Sequence[uuid.UUID], Sequence[uuid.UUID]]:
+        """Ids of the offers they drive or have an active booking on, and of their open
+        requests: all of `event_ids`, and the ones with a way back of `returning`."""
+        back = Direction.FROM_EVENT
+        offers = await self._session.scalars(
+            select(RideOffer.id)
+            .where(
+                RideOffer.driver_id == member_id,
+                RideOffer.status.in_(RUNNING),
+                RideOffer.event_id.in_(event_ids)
+                | (RideOffer.event_id.in_(returning) & (RideOffer.direction != Direction.TO_EVENT)),
+            )
+            .union(
+                select(Booking.offer_id).where(
+                    Booking.passenger_id == member_id,
+                    Booking.status.in_(ACTIVE),
+                    Booking.event_id.in_(event_ids)
+                    | (Booking.event_id.in_(returning) & _overlaps(Booking.direction, back)),
+                )
+            )
+        )
+        requests = await self._session.scalars(
+            select(RideRequest.id).where(
+                RideRequest.passenger_id == member_id,
+                RideRequest.status == RequestStatus.OPEN,
+                RideRequest.event_id.in_(event_ids)
+                | (RideRequest.event_id.in_(returning) & _overlaps(RideRequest.legs, back)),
+            )
+        )
+        return offers.all(), requests.all()
+
+    # --- locks: requests first, then offers -----------------------------------------------
+
+    async def lock_requests(self, ids: Collection[uuid.UUID]) -> dict[uuid.UUID, RideRequest]:
+        if not ids:
+            return {}
+        rows = await self._session.scalars(
+            select(RideRequest)
+            .where(RideRequest.id.in_(ids))
+            .order_by(RideRequest.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        return {request.id: request for request in rows}
+
+    async def lock_offers(self, ids: Collection[uuid.UUID]) -> dict[uuid.UUID, RideOffer]:
+        """With their bookings, which change only under this lock."""
+        if not ids:
+            return {}
+        rows = await self._session.scalars(
+            select(RideOffer)
+            .where(RideOffer.id.in_(ids))
+            .order_by(RideOffer.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        return {offer.id: offer for offer in rows}
+
+    # --- reads --------------------------------------------------------------------------
+
+    async def commitment(
+        self,
+        member_id: uuid.UUID,
+        event_id: uuid.UUID,
+        direction: Direction,
+        *,
+        besides: uuid.UUID | None = None,
+    ) -> CommitmentKind | None:
+        """What the member already does on some of these legs. `besides` is an offer to leave
+        out."""
+        query = select(EventCommitment.kind).where(
+            EventCommitment.member_id == member_id,
+            EventCommitment.event_id == event_id,
+            _overlaps(EventCommitment.legs, direction),
+        )
+        if besides is not None:
+            query = query.where(EventCommitment.offer_id.is_distinct_from(besides))
+        return await self._session.scalar(query.limit(1))
+
+    async def find_offer(self, offer_id: uuid.UUID) -> RideOffer:
+        return await self._session.get_one(RideOffer, offer_id)
+
+    async def event_ids_of(self, member_id: uuid.UUID) -> Sequence[uuid.UUID]:
+        """Every event the member has ever had a ride for."""
+        ids = await self._session.execute(
+            union(
+                select(RideOffer.event_id).where(RideOffer.driver_id == member_id),
+                select(RideRequest.event_id).where(RideRequest.passenger_id == member_id),
+                select(Booking.event_id).where(Booking.passenger_id == member_id),
+            )
+        )
+        return ids.scalars().all()
+
+    async def offers_of(
+        self, member_id: uuid.UUID, event_ids: Collection[uuid.UUID]
+    ) -> Sequence[RideOffer]:
+        """The offers they drive or have a booking on, with all the bookings."""
+        booked = select(Booking.offer_id).where(Booking.passenger_id == member_id)
+        rows = await self._session.scalars(
+            select(RideOffer)
+            .where(
+                RideOffer.event_id.in_(event_ids),
+                (RideOffer.driver_id == member_id) | RideOffer.id.in_(booked),
+            )
+            .order_by(RideOffer.created_at, RideOffer.id)
+        )
+        return rows.all()
+
+    async def requests_of(
+        self, member_id: uuid.UUID, event_ids: Collection[uuid.UUID]
+    ) -> Sequence[RideRequest]:
+        rows = await self._session.scalars(
+            select(RideRequest)
+            .where(RideRequest.event_id.in_(event_ids), RideRequest.passenger_id == member_id)
+            .order_by(RideRequest.created_at, RideRequest.id)
+        )
+        return rows.all()
+
+    # --- export and purge ----------------------------------------------------------------
+
+    async def all_offers_of(self, member_id: uuid.UUID) -> Sequence[RideOffer]:
+        rows = await self._session.scalars(
+            select(RideOffer).where(RideOffer.driver_id == member_id).order_by(RideOffer.id)
+        )
+        return rows.all()
+
+    async def all_requests_of(self, member_id: uuid.UUID) -> Sequence[RideRequest]:
+        rows = await self._session.scalars(
+            select(RideRequest)
+            .where(RideRequest.passenger_id == member_id)
+            .order_by(RideRequest.id)
+        )
+        return rows.all()
+
+    async def all_bookings_of(self, member_id: uuid.UUID) -> Sequence[Booking]:
+        """As a passenger."""
+        rows = await self._session.scalars(
+            select(Booking).where(Booking.passenger_id == member_id).order_by(Booking.id)
+        )
+        return rows.all()
+
+    async def erase_member(self, member_id: uuid.UUID) -> None:
+        """Every place, area and text of the member, whatever the status of the ride. The rides
+        stay, for the history of the other people."""
+        await self._session.flush()
+        for statement in (
+            update(MemberLocation)
+            .where(MemberLocation.member_id == member_id)
+            .values(point=None, area_point=None),
+            update(RideRequest)
+            .where(RideRequest.passenger_id == member_id)
+            .values(pickup_point=None, pickup_area_point=None, notes=None),
+            update(RideOffer)
+            .where(RideOffer.driver_id == member_id)
+            .values(origin_point=None, origin_area_point=None, vehicle_description="", notes=None),
+            update(Booking)
+            .where(Booking.passenger_id == member_id)
+            .values(pickup_point=None, pickup_area_point=None),
+        ):
+            await self._session.execute(statement, execution_options={"synchronize_session": False})
+
+    # --- saved location -----------------------------------------------------------------
+
+    async def find_location(self, member_id: uuid.UUID) -> MemberLocation | None:
+        return await self._session.get(MemberLocation, member_id, populate_existing=True)
+
+    async def lock_location(self, member_id: uuid.UUID, now: datetime) -> MemberLocation:
+        """Creates an empty one if needed, so that there is always a row to lock."""
+        await self._session.execute(
+            insert(MemberLocation)
+            .values(member_id=member_id, changed_on=local_date(now), changes=0)
+            .on_conflict_do_nothing()
+        )
+        return await self._session.get_one(
+            MemberLocation, member_id, populate_existing=True, with_for_update=True
+        )

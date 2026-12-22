@@ -2,6 +2,7 @@
 
 import uuid
 
+import pytest
 from sqlalchemy import Index, MetaData, func, insert, literal, select, text
 from sqlalchemy.ext.asyncio import AsyncConnection
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -25,6 +26,17 @@ class Place(UUIDPrimaryKey, _LocalBase):
 
 NEAR = GeoPoint(lat=-23.5505, lng=-46.6333)
 FAR = GeoPoint(lat=-22.9068, lng=-43.1729)
+
+
+async def test_distance_is_close_to_the_one_of_postgis(owner: AsyncConnection) -> None:
+    points = (NEAR, FAR, GeoPoint(lat=-23.6, lng=-46.6333), GeoPoint(lat=2.8, lng=-60.7))
+    for one in points:
+        for other in points:
+            distance = func.ST_Distance(
+                literal(one, GeoPointType()), literal(other, GeoPointType())
+            )
+            exact = await owner.scalar(select(distance))
+            assert one.distance_m(other) == pytest.approx(exact, rel=0.006)
 
 
 async def test_geo_point_column(owner: AsyncConnection) -> None:

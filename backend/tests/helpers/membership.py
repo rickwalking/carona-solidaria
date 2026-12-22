@@ -1,6 +1,7 @@
 """An in-memory membership repository and ready-made members for unit tests."""
 
 import uuid
+from collections.abc import Iterable
 from datetime import date, datetime
 
 from app.core.identity import Provider
@@ -14,6 +15,7 @@ from app.modules.membership.models import (
     RefreshToken,
     Role,
 )
+from app.shared.events import Message
 from app.shared.ids import new_id
 
 
@@ -41,10 +43,14 @@ class FakeRepository:
         self.locked: list[uuid.UUID] = []
         self.steps: dict[tuple[uuid.UUID, str], DeletionStep] = {}
         self.saved = 0
+        self.messages: list[Message] = []
         self.concurrent_sign_up: tuple[Member, Identity] | None = None
 
     async def commit(self) -> None:
         self.saved += 1
+
+    async def publish(self, messages: Iterable[Message]) -> None:
+        self.messages += messages
 
     async def flush(self) -> None:
         live = [token.family_id for token in self.tokens if token.revoked_at is None]
