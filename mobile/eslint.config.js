@@ -45,6 +45,10 @@ const BOUNDARIES = {
     regex: '^@react-native-async-storage/',
     message: 'Device storage goes through src/lib.',
   },
+  exportFile: {
+    regex: '^expo-(file-system|sharing)(/|$)',
+    message: 'Only src/lib/export writes or shares a file: it also deletes it.',
+  },
   featureInternals: {
     regex: '(^@/|/)features/[^/]+/.+',
     message: "Import a feature through its index, not its internals ('@/features/<name>').",
@@ -163,6 +167,7 @@ const ALL_CODE = [
   'sentry',
   'storage',
   'signInSdks',
+  'exportFile',
   'routes',
 ];
 
@@ -276,6 +281,7 @@ module.exports = defineConfig([
   ),
   restrict(['src/lib/session/tokens.ts'], [...without('secureStore', 'tokens'), 'anyFeature']),
   restrict([`src/lib/analytics/**/*.${CODE}`], [...without('storage', 'analytics'), 'anyFeature']),
+  restrict([`src/lib/export/**/*.${CODE}`], [...without('exportFile'), 'anyFeature']),
   restrict([`src/lib/sentry/**/*.${CODE}`], [...without('storage', 'sentry'), 'anyFeature']),
   restrict(['src/api/client.ts'], [...without('tokens', 'transport'), 'anyFeature']),
   ...FEATURES.map((name) => {

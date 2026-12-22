@@ -79,6 +79,11 @@ jest.mock('expo-apple-authentication', () => {
     signInAsync: jest.fn(),
   };
 });
+jest.mock(
+  'expo-file-system',
+  () => jest.requireActual<typeof import('./support/files')>('./support/files').fileSystem,
+);
+jest.mock('expo-sharing', () => ({ shareAsync: jest.fn(async () => undefined) }));
 jest.mock('expo-web-browser', () => ({ openBrowserAsync: jest.fn(async () => ({})) }));
 
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
