@@ -1,6 +1,7 @@
 export { contactFields, maskPhone, refusedFields, toApiPhone } from './about-form';
 export { OnboardingAboutScreen } from './about-screen';
 export { ContactRow } from './account-actions';
+export { AccountExport } from './account-export';
 export { AccountRestoredMessage } from './account-messages';
 export { AwaitingApprovalScreen } from './awaiting-approval-screen';
 export { NameField, PhoneField } from './contact-fields';

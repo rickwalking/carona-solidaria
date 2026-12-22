@@ -1,6 +1,7 @@
 import { act, screen, userEvent, waitFor } from '@testing-library/react-native';
 import { onlineManager } from '@tanstack/react-query';
 import { renderRouter } from 'expo-router/testing-library';
+import * as Sharing from 'expo-sharing';
 import { http, HttpResponse } from 'msw';
 import { Linking } from 'react-native';
 
@@ -8,6 +9,7 @@ import { queryClient } from '@/lib/query/client';
 import { resolveSession } from '@/lib/session/boot';
 import { initialSessionState, useSessionStore } from '@/lib/session/store';
 
+import { files } from '../support/files';
 import {
   bearer,
   configHandler,
@@ -19,7 +21,7 @@ import {
   url,
 } from '../support/server';
 import { signedInAs } from '../support/session';
-import { readStep } from '../support/time';
+import { readStep, settle } from '../support/time';
 import { loadUiFirst } from '../support/ui';
 
 // Whole flows, measured for coverage on a busy machine.
@@ -173,6 +175,125 @@ describe('S-22, suspended', () => {
     expect(versions).toEqual(['1', '2']);
   });
 });
+
+describe('S-22, the download of the own data', () => {
+  const EXPORT = { profile: { name: 'Maria Silva' } };
+  const DOWNLOAD = 'Baixar meus dados';
+  const share = jest.mocked(Sharing.shareAsync);
+  const exports = (answer: () => Response | Promise<Response>) =>
+    server.use(http.get(url('/api/v1/me/export'), answer));
+
+  /** An export that is asked for, and answers when the test says so. */
+  async function startSlowExport(): Promise<() => Promise<void>> {
+    let answer: () => void = () => undefined;
+    const asked = jest.fn(async () => {
+      await new Promise<void>((resolve) => (answer = resolve));
+      return HttpResponse.json(EXPORT);
+    });
+    exports(asked);
+    await openSuspended();
+    await press(DOWNLOAD);
+    await waitFor(() => expect(asked).toHaveBeenCalled());
+    expect(screen.getByRole('button', { name: 'Preparando o arquivo' })).toBeBusy();
+    return async () => {
+      await act(async () => answer());
+      await settle();
+    };
+  }
+
+  async function openSuspended(): Promise<void> {
+    server.use(configHandler(CONTACT));
+    await signedInAs('suspended', { suspension_reason: 'coordinator' });
+    await open();
+    await heading('Conta suspensa');
+  }
+
+  const expectNothingShared = () => {
+    expect(share).not.toHaveBeenCalled();
+    expect(files.size).toBe(0);
+  };
+
+  it('shares the file and leaves nothing behind', async () => {
+    exports(() => HttpResponse.json(EXPORT));
+    let shared = '';
+    share.mockImplementationOnce(async (uri) => {
+      shared = files.get(uri) ?? '';
+    });
+    await openSuspended();
+    expect(screen.getByText(/^O arquivo tem seus dados pessoais/)).toBeOnTheScreen();
+    await press(DOWNLOAD);
+    await waitFor(() => expect(JSON.parse(shared)).toEqual(EXPORT));
+    expect(await screen.findByRole('button', { name: DOWNLOAD })).toBeEnabled();
+    expect(files.size).toBe(0);
+  });
+
+  it('stands after the contact and before "Sair", and no deletion is offered', async () => {
+    await openSuspended();
+    await screen.findByRole('button', { name: 'Falar com a coordenação' });
+    const names = screen
+      .getAllByRole('button')
+      .map(({ props }) => String(props.accessibilityLabel));
+    expect(names).toEqual(['Falar com a coordenação', DOWNLOAD, 'Sair']);
+  });
+
+  it.each([
+    ['the API fails', () => problem(500), /^Algo deu errado do nosso lado/],
+    ['there is no answer', () => HttpResponse.error(), /^Sem conexão com a/],
+  ])('says so when %s', async (_when, answer, text) => {
+    exports(answer);
+    await openSuspended();
+    await press(DOWNLOAD);
+    expect(await screen.findByText(text)).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: DOWNLOAD })).toBeEnabled();
+    expectNothingShared();
+  });
+
+  it('goes away without a connection, and the screen says why', async () => {
+    await openSuspended();
+    expect(screen.getByRole('button', { name: DOWNLOAD })).toBeOnTheScreen();
+    await act(async () => onlineManager.setOnline(false));
+    expect(screen.queryByRole('button', { name: DOWNLOAD })).toBeNull();
+    expect(screen.getByText(/^Sem conexão/)).toBeOnTheScreen();
+  });
+
+  it('stops at "Sair", also while the server has not ended the session yet', async () => {
+    let end: () => void = () => undefined;
+    const ending = jest.fn(async () => {
+      await new Promise<void>((resolve) => (end = resolve));
+      return noContent();
+    });
+    server.use(http.post(url('/api/v1/auth/logout'), ending));
+    const answer = await startSlowExport();
+    await press('Sair');
+    await waitFor(() => expect(ending).toHaveBeenCalled());
+    await answer();
+    expectNothingShared();
+    // Still on the screen, where it cannot be started again.
+    expect(screen.getByRole('header', { name: 'Conta suspensa' })).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: DOWNLOAD })).toBeNull();
+    await act(async () => end());
+    await heading('Carona Solidária');
+    expectNothingShared();
+  });
+
+  it('stops when the account gets another status', async () => {
+    const answer = await startSlowExport();
+    server.use(meHandler('approved'));
+    await act(async () => resolveSession());
+    await heading('Eventos');
+    await answer();
+    expectNothingShared();
+  });
+});
+
+it.each(['/settings/privacy-data', '/delete-account', '/profile'])(
+  'S-22 is all that a suspended member can open, not %s',
+  async (initialUrl) => {
+    await signedInAs('suspended');
+    await renderRouter('./app', { initialUrl });
+    expect(await heading('Conta suspensa')).toBeOnTheScreen();
+  },
+);
 
 describe('S-23, deletion requested', () => {
   const DATES = {

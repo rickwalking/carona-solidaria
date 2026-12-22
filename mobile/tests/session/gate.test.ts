@@ -41,3 +41,14 @@ it('has the deletion for who waits or was refused, and for nobody else without t
   expect(allowed(route)).toEqual(['pending', 'rejected']);
   expect(allowed(own)).toEqual(['approved']);
 });
+
+it('gives a suspended member one screen, and nothing where the data or the deletion is', () => {
+  for (const path of [
+    ['(pending)', 'delete-account'],
+    ['(app)', 'settings', 'privacy-data'],
+    ['(app)', 'settings', 'delete-account'],
+    ['(app)', '(tabs)', 'profile'],
+  ]) {
+    expect(gateRedirect('suspended', path)).toBe('/(pending)/suspended');
+  }
+});
