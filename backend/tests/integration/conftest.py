@@ -14,6 +14,7 @@ from tests.helpers.api import Api
 from tests.helpers.database import Database, build_image, run_database
 from tests.helpers.http import client_for
 from tests.helpers.providers import make_auth_settings
+from tests.helpers.rides import Rides, rides_on
 from tests.helpers.settings import make_settings
 
 
@@ -73,6 +74,13 @@ async def owner(database: Database) -> AsyncIterator[AsyncConnection]:
         yield connection
         await connection.rollback()
     await engine.dispose()
+
+
+@pytest.fixture
+async def rides(database: Database, app_engine: AsyncEngine) -> AsyncIterator[Rides]:
+    """The API with real commits, an event tomorrow, and helpers to arrange rides."""
+    async with rides_on(database, app_engine) as rides:
+        yield rides
 
 
 @pytest.fixture

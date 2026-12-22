@@ -12,7 +12,7 @@ import logging
 import secrets
 import time
 import uuid
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from http import HTTPStatus
@@ -36,12 +36,13 @@ from app.core.oidc import ProviderUnavailableError
 from app.core.purge_ledger import PurgeEntry, PurgeLedger
 from app.core.security import NotAuthenticatedError
 from app.core.settings import ConsentVersions
-from app.modules.membership.events import ContinueDeletion
+from app.modules.membership.events import ContinueDeletion, MemberSuspended
 from app.modules.membership.models import (
     REQUIRED_CONSENTS,
     SUBJECT_HASH_RETENTION,
     BirthDate,
     ConsentKind,
+    ConsentRequiredError,
     ConsentVersionOutdatedError,
     DeletionStep,
     Identity,
@@ -65,7 +66,9 @@ from app.modules.membership.schemas import (
     SessionExport,
     SessionRead,
 )
+from app.shared.avatar import avatar_tile
 from app.shared.clock import Clock
+from app.shared.events import Message
 from app.shared.ids import new_id
 
 __all__ = [
@@ -73,8 +76,14 @@ __all__ = [
     "ContinueDeletion",
     "CurrentMember",
     "DeletionTasks",
+    "MemberCard",
+    "MemberDirectory",
+    "MemberNotApprovedError",
+    "MemberNotFoundError",
+    "MemberSuspended",
     "MembershipService",
     "PersonalData",
+    "RideMember",
 ]
 
 # They may still sign in, to see their status and manage their consents, but a session
@@ -105,6 +114,11 @@ class MemberNotFoundError(AppError):
     code = "member-not-found"
 
 
+class MemberNotApprovedError(AppError):
+    status = HTTPStatus.FORBIDDEN
+    code = "member-not-approved"
+
+
 @dataclass(frozen=True, slots=True)
 class CurrentMember:
     """Who is calling, as other contexts see it: ids and flags, no personal data."""
@@ -119,6 +133,7 @@ class CurrentMember:
 class Repository(Protocol):
     async def commit(self) -> None: ...
     async def flush(self) -> None: ...
+    async def publish(self, messages: Iterable[Message]) -> None: ...
     async def get_member(self, member_id: uuid.UUID) -> Member | None: ...
     async def lock_member(self, member_id: uuid.UUID) -> Member | None: ...
     async def find_identity(self, provider: Provider, subject: str) -> Identity | None: ...
@@ -129,6 +144,70 @@ class Repository(Protocol):
     async def revoke_all_families(self, member_id: uuid.UUID, now: datetime) -> None: ...
     async def add_steps(self, steps: list[DeletionStep]) -> None: ...
     async def lock_step(self, member_id: uuid.UUID, step: str) -> DeletionStep | None: ...
+
+
+@dataclass(frozen=True, slots=True)
+class MemberCard:
+    """What any approved member may see of another one."""
+
+    first_name: str | None  # None once the account was purged.
+    tile: int
+
+
+@dataclass(frozen=True, slots=True)
+class RideMember:
+    """What the ride guards need to know, as of the lock."""
+
+    is_approved: bool
+    has_required_consents: bool
+
+    @property
+    def can_ride(self) -> bool:
+        return self.is_approved and self.has_required_consents
+
+    def check_can_ride(self) -> None:
+        """The approval gate again, now that the member is locked."""
+        if not self.is_approved:
+            raise MemberNotApprovedError
+        if not self.has_required_consents:
+            raise ConsentRequiredError
+
+
+class DirectoryRepository(Protocol):
+    async def list_members(self, member_ids: Collection[uuid.UUID]) -> Sequence[Member]: ...
+    async def lock_members(self, member_ids: Collection[uuid.UUID]) -> Sequence[Member]: ...
+    async def has_block(self, one: uuid.UUID, other: uuid.UUID) -> bool: ...
+
+
+class MemberDirectory:
+    """Members as other contexts see them. It needs no secrets, so the worker can use it."""
+
+    def __init__(self, repository: DirectoryRepository) -> None:
+        self._repository = repository
+
+    @classmethod
+    def on(cls, session: AsyncSession) -> MemberDirectory:
+        return cls(MembershipRepository(session))
+
+    async def cards(self, member_ids: Collection[uuid.UUID]) -> dict[uuid.UUID, MemberCard]:
+        members = await self._repository.list_members(member_ids)
+        return {m.id: MemberCard(m.first_name, avatar_tile(m.id)) for m in members}
+
+    async def lock_for_rides(
+        self, member_ids: Collection[uuid.UUID]
+    ) -> dict[uuid.UUID, RideMember]:
+        """They cannot be suspended, or block each other, until this transaction ends, and no
+        other ride change that needs one of them runs meanwhile. Lock the event first and
+        offers later (plan section 4)."""
+        members = await self._repository.lock_members(member_ids)
+        return {
+            m.id: RideMember(m.status is MemberStatus.APPROVED, not m.missing_consents)
+            for m in members
+        }
+
+    async def are_blocked(self, one: uuid.UUID, other: uuid.UUID) -> bool:
+        """Whether either one blocked the other. Call it with both of them locked."""
+        return await self._repository.has_block(one, other)
 
 
 def hash_token(token: str) -> bytes:
@@ -326,6 +405,7 @@ class MembershipService:
     async def _suspend(self, member: Member, reason: SuspensionReason, now: datetime) -> None:
         """The one path into `suspended`, whoever caused it."""
         member.suspend(reason)
+        await self._repository.publish(member.pull_events())
         await self._repository.revoke_all_families(member.id, now)
 
     async def require_coordinator(self, member_id: uuid.UUID, *, is_test: bool) -> None:
@@ -423,7 +503,7 @@ async def start_deletion(
         [sessions, *(DeletionStep.start(member.id, name, now) for name in names)]
     )
     # Starts them at once. The periodic task finds them in the table anyway.
-    await repository.publish(ContinueDeletion(member_id=member.id))
+    await repository.publish([ContinueDeletion(member_id=member.id)])
 
 
 class AccountService:

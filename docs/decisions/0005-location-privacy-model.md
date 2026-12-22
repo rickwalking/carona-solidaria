@@ -83,7 +83,9 @@ Chosen option: fixed grid snapping, asymmetric reveal on acceptance, and time-bo
 
 - Once revealed, contact data cannot be withdrawn from the other person; the privacy notice
   states this.
-- The grid projection and cell scheme are not fixed by the plan; CS-008 decides them.
+- The grid (CS-008, `caronas/privacy.py`): rows of equal latitude, about 500 m high. Each row has
+  a whole number of cells, about 500 m wide at its own latitude. The area point is the centre of
+  the cell, rounded to 6 decimals. It depends on the place only, never on the member or the ride.
 
 ## Confirmation
 
