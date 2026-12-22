@@ -548,7 +548,7 @@
         "type": "object"
       },
       "Counterpart": {
-        "description": "The other person of a booking.",
+        "description": "The other person of a booking, or the owner of a ride that a search found.",
         "properties": {
           "first_name": {
             "anyOf": [
@@ -812,7 +812,7 @@
         "type": "object"
       },
       "ExactPoint": {
-        "description": "A private place. It is stored, and no answer ever repeats it, except the member's own\nexport.",
+        "description": "A private place. No answer has one, except the reveal to the driver and the member's own\nexport.",
         "properties": {
           "lat": {
             "maximum": 90.0,
@@ -1324,6 +1324,157 @@
         "title": "MemberUpdate",
         "type": "object"
       },
+      "NearbyOfferPublic": {
+        "description": "An offer as other members see it.",
+        "properties": {
+          "departure_at": {
+            "format": "date-time",
+            "title": "Departure At",
+            "type": "string"
+          },
+          "direction": {
+            "$ref": "#/components/schemas/Direction"
+          },
+          "distance_m": {
+            "description": "From the centre of the search to the area point, rounded to 100 m.",
+            "title": "Distance M",
+            "type": "integer"
+          },
+          "driver": {
+            "$ref": "#/components/schemas/Counterpart"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "origin_area_point": {
+            "$ref": "#/components/schemas/AreaPoint"
+          },
+          "seats_left": {
+            "title": "Seats Left",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "driver",
+          "direction",
+          "departure_at",
+          "origin_area_point",
+          "distance_m",
+          "seats_left",
+          "notes"
+        ],
+        "title": "NearbyOfferPublic",
+        "type": "object"
+      },
+      "NearbyOffers": {
+        "properties": {
+          "items": {
+            "description": "The nearest first, 50 at most.",
+            "items": {
+              "$ref": "#/components/schemas/NearbyOfferPublic"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "NearbyOffers",
+        "type": "object"
+      },
+      "NearbyRequestPublic": {
+        "description": "A request as drivers see it.",
+        "properties": {
+          "accompanying_minors": {
+            "description": "How many of the seats are for children.",
+            "exclusiveMaximum": 8.0,
+            "minimum": 0.0,
+            "title": "Accompanying Minors",
+            "type": "integer"
+          },
+          "direction": {
+            "$ref": "#/components/schemas/Direction"
+          },
+          "distance_m": {
+            "description": "From the centre of the search to the area point, rounded to 100 m.",
+            "title": "Distance M",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "passenger": {
+            "$ref": "#/components/schemas/Counterpart"
+          },
+          "pickup_area_point": {
+            "$ref": "#/components/schemas/AreaPoint"
+          },
+          "seats_needed": {
+            "description": "Everybody who travels, children included.",
+            "maximum": 8.0,
+            "minimum": 1.0,
+            "title": "Seats Needed",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "passenger",
+          "direction",
+          "pickup_area_point",
+          "distance_m",
+          "seats_needed",
+          "accompanying_minors",
+          "notes"
+        ],
+        "title": "NearbyRequestPublic",
+        "type": "object"
+      },
+      "NearbyRequests": {
+        "properties": {
+          "items": {
+            "description": "The nearest first, 50 at most.",
+            "items": {
+              "$ref": "#/components/schemas/NearbyRequestPublic"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "NearbyRequests",
+        "type": "object"
+      },
       "NoticeKind": {
         "description": "The app and `core/texts/push.pt-BR.json` have a text for each.",
         "enum": [
@@ -1333,6 +1484,7 @@
           "account_expiring",
           "deletion_failed",
           "role_granted",
+          "search_limit_reached",
           "seat_requested",
           "ride_invited",
           "booking_accepted",
@@ -1927,6 +2079,77 @@
         ],
         "title": "RequestStatus",
         "type": "string"
+      },
+      "RevealRead": {
+        "discriminator": {
+          "mapping": {
+            "driver": "#/components/schemas/RevealToDriver",
+            "passenger": "#/components/schemas/RevealToPassenger"
+          },
+          "propertyName": "role"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/RevealToDriver"
+          },
+          {
+            "$ref": "#/components/schemas/RevealToPassenger"
+          }
+        ]
+      },
+      "RevealToDriver": {
+        "description": "What the driver learns about the passenger of an accepted booking.",
+        "properties": {
+          "phone": {
+            "title": "Phone",
+            "type": "string"
+          },
+          "pickup_point": {
+            "$ref": "#/components/schemas/ExactPoint"
+          },
+          "role": {
+            "const": "driver",
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "phone",
+          "pickup_point"
+        ],
+        "title": "RevealToDriver",
+        "type": "object"
+      },
+      "RevealToPassenger": {
+        "description": "What the passenger learns about the driver. Never where they leave from.",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "phone": {
+            "title": "Phone",
+            "type": "string"
+          },
+          "role": {
+            "const": "passenger",
+            "title": "Role",
+            "type": "string"
+          },
+          "vehicle_description": {
+            "title": "Vehicle Description",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "name",
+          "phone",
+          "vehicle_description"
+        ],
+        "title": "RevealToPassenger",
+        "type": "object"
       },
       "RideEvent": {
         "description": "The church event that a group of rides is for.",
@@ -2871,6 +3094,85 @@
         ]
       }
     },
+    "/api/v1/bookings/{booking_id}/reveal": {
+      "get": {
+        "description": "The other party's contact, and for the driver the exact pickup point.\n\nOnly while the booking is accepted, until the event ends, or 2 h later if the booking has a\nway back.",
+        "operationId": "revealBooking",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "booking_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Booking Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevealRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`not-authenticated`"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`member-not-approved` or `consent-required`"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`booking-not-found`, also when there is nothing to reveal"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Reveal Booking",
+        "tags": [
+          "caronas"
+        ]
+      }
+    },
     "/api/v1/config": {
       "get": {
         "description": "Public app bootstrap config. Cacheable, no personal data.",
@@ -3184,6 +3486,149 @@
         ]
       }
     },
+    "/api/v1/events/{event_id}/offers/nearby": {
+      "get": {
+        "description": "Offers of others that can be booked, by the distance to their 500 m area.",
+        "operationId": "findNearbyOffers",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Event Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "lat",
+            "required": true,
+            "schema": {
+              "maximum": 90,
+              "minimum": -90,
+              "title": "Lat",
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "lng",
+            "required": true,
+            "schema": {
+              "maximum": 180,
+              "minimum": -180,
+              "title": "Lng",
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "radius_m",
+            "required": false,
+            "schema": {
+              "default": 10000,
+              "maximum": 10000,
+              "minimum": 1,
+              "title": "Radius M",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NearbyOffers"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`not-authenticated`"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`member-not-approved` or `consent-required`"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`event-not-found`"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`event-closed` or `location-required`"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`validation-error` or `search-too-far` (2 km from the member's own area)"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`nearby-limit` (200 searches a day, both kinds together)"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`rides-busy`: repeat it"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Find Nearby Offers",
+        "tags": [
+          "caronas"
+        ]
+      }
+    },
     "/api/v1/events/{event_id}/requests": {
       "post": {
         "description": "Ask for a ride, so that drivers can offer one.",
@@ -3298,6 +3743,149 @@
           }
         ],
         "summary": "Create Request",
+        "tags": [
+          "caronas"
+        ]
+      }
+    },
+    "/api/v1/events/{event_id}/requests/nearby": {
+      "get": {
+        "description": "Open requests of others, by the distance to their 500 m area. Only for members with an\nopen offer for the event.",
+        "operationId": "findNearbyRequests",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Event Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "lat",
+            "required": true,
+            "schema": {
+              "maximum": 90,
+              "minimum": -90,
+              "title": "Lat",
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "lng",
+            "required": true,
+            "schema": {
+              "maximum": 180,
+              "minimum": -180,
+              "title": "Lng",
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "radius_m",
+            "required": false,
+            "schema": {
+              "default": 10000,
+              "maximum": 10000,
+              "minimum": 1,
+              "title": "Radius M",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NearbyRequests"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`not-authenticated`"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`member-not-approved` or `consent-required`"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`event-not-found`"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`event-closed`, `location-required` or `offer-required`"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`validation-error` or `search-too-far` (2 km from the member's own area)"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`nearby-limit` (200 searches a day, both kinds together)"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`rides-busy`: repeat it"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Find Nearby Requests",
         "tags": [
           "caronas"
         ]

@@ -23,6 +23,10 @@
     "title": "Nova permissão concedida",
     "body": "Uma pessoa recebeu uma nova função na coordenação. Confira no painel."
   },
+  "search_limit_reached": {
+    "title": "Limite de buscas atingido",
+    "body": "Uma pessoa já viu o máximo de participantes permitido em um evento. Confira no painel."
+  },
   "seat_requested": {
     "title": "Novo pedido de lugar",
     "body": "Você recebeu um novo pedido de lugar."

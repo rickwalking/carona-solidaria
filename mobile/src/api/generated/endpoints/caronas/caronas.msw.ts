@@ -14,11 +14,14 @@ import type {
   InviteCreate,
   LocationRead,
   LocationUpdate,
+  NearbyOffers,
+  NearbyRequests,
   OfferCreate,
   OfferRead,
   OfferUpdate,
   RequestCreate,
   RequestRead,
+  RevealRead,
 } from '../../model';
 
 import {
@@ -27,11 +30,14 @@ import {
   getCreateOfferResponseMock,
   getCreateRequestResponseMock,
   getDeclineBookingResponseMock,
+  getFindNearbyOffersResponseMock,
+  getFindNearbyRequestsResponseMock,
   getGetBookingResponseMock,
   getGetMyLocationResponseMock,
   getInviteRequestResponseMock,
   getListMyRidesResponseMock,
   getRequestSeatResponseMock,
+  getRevealBookingResponseMock,
   getSaveMyLocationResponseMock,
   getUpdateOfferResponseMock,
 } from './caronas.faker';
@@ -41,8 +47,11 @@ export {
   getAcceptBookingResponseMock,
   getCancelBookingResponseMock,
   getDeclineBookingResponseMock,
+  getRevealBookingResponseMock,
   getCreateOfferResponseMock,
+  getFindNearbyOffersResponseMock,
   getCreateRequestResponseMock,
+  getFindNearbyRequestsResponseMock,
   getGetMyLocationResponseMock,
   getSaveMyLocationResponseMock,
   getListMyRidesResponseMock,
@@ -147,6 +156,30 @@ export const getDeclineBookingMockHandler = (
   );
 };
 
+export const getRevealBookingMockHandler = (
+  overrideResponse?:
+    | RevealRead
+    | ((
+        info: Parameters<HttpResponseResolver<{ bookingId: string }>>[0],
+      ) => Promise<RevealRead> | RevealRead),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ bookingId: string }>(
+    '*/api/v1/bookings/:bookingId/reveal',
+    async (info: Parameters<HttpResponseResolver<{ bookingId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getRevealBookingResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
 export const getCreateOfferMockHandler = (
   overrideResponse?:
     | OfferRead
@@ -171,6 +204,30 @@ export const getCreateOfferMockHandler = (
   );
 };
 
+export const getFindNearbyOffersMockHandler = (
+  overrideResponse?:
+    | NearbyOffers
+    | ((
+        info: Parameters<HttpResponseResolver<{ eventId: string }>>[0],
+      ) => Promise<NearbyOffers> | NearbyOffers),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ eventId: string }>(
+    '*/api/v1/events/:eventId/offers/nearby',
+    async (info: Parameters<HttpResponseResolver<{ eventId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getFindNearbyOffersResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
 export const getCreateRequestMockHandler = (
   overrideResponse?:
     | RequestRead
@@ -189,6 +246,30 @@ export const getCreateRequestMockHandler = (
             : overrideResponse
           : getCreateRequestResponseMock(),
         { status: 201 },
+      );
+    },
+    options,
+  );
+};
+
+export const getFindNearbyRequestsMockHandler = (
+  overrideResponse?:
+    | NearbyRequests
+    | ((
+        info: Parameters<HttpResponseResolver<{ eventId: string }>>[0],
+      ) => Promise<NearbyRequests> | NearbyRequests),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ eventId: string }>(
+    '*/api/v1/events/:eventId/requests/nearby',
+    async (info: Parameters<HttpResponseResolver<{ eventId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getFindNearbyRequestsResponseMock(),
+        { status: 200 },
       );
     },
     options,
@@ -377,8 +458,11 @@ export const getCaronasMock = () => [
   getAcceptBookingMockHandler(),
   getCancelBookingMockHandler(),
   getDeclineBookingMockHandler(),
+  getRevealBookingMockHandler(),
   getCreateOfferMockHandler(),
+  getFindNearbyOffersMockHandler(),
   getCreateRequestMockHandler(),
+  getFindNearbyRequestsMockHandler(),
   getGetMyLocationMockHandler(),
   getSaveMyLocationMockHandler(),
   getListMyRidesMockHandler(),

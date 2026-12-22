@@ -75,6 +75,7 @@ class NoticeKind(StrEnum):
     ACCOUNT_EXPIRING = "account_expiring"
     DELETION_FAILED = "deletion_failed"
     ROLE_GRANTED = "role_granted"
+    SEARCH_LIMIT_REACHED = "search_limit_reached"
     SEAT_REQUESTED = "seat_requested"
     RIDE_INVITED = "ride_invited"
     BOOKING_ACCEPTED = "booking_accepted"
@@ -107,6 +108,7 @@ _REF_TYPES = {
     NoticeKind.MEMBER_ONBOARDED: RefType.ADMIN,
     NoticeKind.DELETION_FAILED: RefType.ADMIN,
     NoticeKind.ROLE_GRANTED: RefType.ADMIN,
+    NoticeKind.SEARCH_LIMIT_REACHED: RefType.ADMIN,
     NoticeKind.MEMBER_APPROVED: RefType.MEMBER_STATUS,
     NoticeKind.MEMBER_REJECTED: RefType.MEMBER_STATUS,
     NoticeKind.ACCOUNT_EXPIRING: RefType.MEMBER_STATUS,

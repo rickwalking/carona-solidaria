@@ -25,7 +25,7 @@ UNION ALL SELECT 'type ' || oid::regtype FROM pg_type
   WHERE typnamespace = 'public'::regnamespace AND typtype = 'e'
 UNION ALL SELECT 'function ' || oid::regprocedure || ' ' || coalesce(proacl::text, '')
   FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname ~ '^(ride|sync|check)_'
-UNION ALL SELECT 'trigger ' || tgname || ' ' || tgrelid::regclass
+UNION ALL SELECT 'trigger ' || pg_get_triggerdef(oid)
   FROM pg_trigger WHERE NOT tgisinternal
 UNION ALL SELECT 'extension ' || extname FROM pg_extension
 UNION ALL SELECT 'default ' || defaclacl::text FROM pg_default_acl

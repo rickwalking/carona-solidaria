@@ -42,7 +42,7 @@ export const GetBookingResponse = zod
           .max(getBookingResponseCounterpartTileMax)
           .describe('Which avatar picture to draw.'),
       })
-      .describe('The other person of a booking.'),
+      .describe('The other person of a booking, or the owner of a ride that a search found.'),
     created_at: zod.iso.datetime({ offset: true }),
     decided_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]),
     departure_at: zod.iso.datetime({ offset: true }),
@@ -121,7 +121,7 @@ export const AcceptBookingResponse = zod
           .max(acceptBookingResponseCounterpartTileMax)
           .describe('Which avatar picture to draw.'),
       })
-      .describe('The other person of a booking.'),
+      .describe('The other person of a booking, or the owner of a ride that a search found.'),
     created_at: zod.iso.datetime({ offset: true }),
     decided_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]),
     departure_at: zod.iso.datetime({ offset: true }),
@@ -202,7 +202,7 @@ export const CancelBookingResponse = zod
           .max(cancelBookingResponseCounterpartTileMax)
           .describe('Which avatar picture to draw.'),
       })
-      .describe('The other person of a booking.'),
+      .describe('The other person of a booking, or the owner of a ride that a search found.'),
     created_at: zod.iso.datetime({ offset: true }),
     decided_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]),
     departure_at: zod.iso.datetime({ offset: true }),
@@ -283,7 +283,7 @@ export const DeclineBookingResponse = zod
           .max(declineBookingResponseCounterpartTileMax)
           .describe('Which avatar picture to draw.'),
       })
-      .describe('The other person of a booking.'),
+      .describe('The other person of a booking, or the owner of a ride that a search found.'),
     created_at: zod.iso.datetime({ offset: true }),
     decided_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]),
     departure_at: zod.iso.datetime({ offset: true }),
@@ -325,6 +325,54 @@ export const DeclineBookingResponse = zod
     ]),
   })
   .describe('A booking as one of its two parties sees it.');
+
+/**
+ * The other party's contact, and for the driver the exact pickup point.
+ *
+ * Only while the booking is accepted, until the event ends, or 2 h later if the booking has a
+ * way back.
+ * @summary Reveal Booking
+ */
+export const RevealBookingParams = zod.object({
+  booking_id: zod.uuid(),
+});
+
+export const revealBookingResponseOnePickupPointLatMin = -90;
+export const revealBookingResponseOnePickupPointLatMax = 90;
+
+export const revealBookingResponseOnePickupPointLngMin = -180;
+export const revealBookingResponseOnePickupPointLngMax = 180;
+
+export const RevealBookingResponse = zod.union([
+  zod
+    .object({
+      phone: zod.string(),
+      pickup_point: zod
+        .object({
+          lat: zod
+            .number()
+            .min(revealBookingResponseOnePickupPointLatMin)
+            .max(revealBookingResponseOnePickupPointLatMax),
+          lng: zod
+            .number()
+            .min(revealBookingResponseOnePickupPointLngMin)
+            .max(revealBookingResponseOnePickupPointLngMax),
+        })
+        .describe(
+          "A private place. No answer has one, except the reveal to the driver and the member's own\nexport.",
+        ),
+      role: zod.enum(['driver']),
+    })
+    .describe('What the driver learns about the passenger of an accepted booking.'),
+  zod
+    .object({
+      name: zod.string(),
+      phone: zod.string(),
+      role: zod.enum(['passenger']),
+      vehicle_description: zod.string(),
+    })
+    .describe('What the passenger learns about the driver. Never where they leave from.'),
+]);
 
 /**
  * Offer seats to an event, back from it, or both.
@@ -385,7 +433,7 @@ export const CreateOfferBody = zod.object({
             .max(createOfferBodyOriginPointOneLngMax),
         })
         .describe(
-          "A private place. It is stored, and no answer ever repeats it, except the member's own\nexport.",
+          "A private place. No answer has one, except the reveal to the driver and the member's own\nexport.",
         ),
       zod.null(),
     ])
@@ -434,7 +482,7 @@ export const CreateOfferResponse = zod
                 .max(createOfferResponseBookingsItemCounterpartTileMax)
                 .describe('Which avatar picture to draw.'),
             })
-            .describe('The other person of a booking.'),
+            .describe('The other person of a booking, or the owner of a ride that a search found.'),
           created_at: zod.iso.datetime({ offset: true }),
           decided_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]),
           departure_at: zod.iso.datetime({ offset: true }),
@@ -497,6 +545,76 @@ export const CreateOfferResponse = zod
     vehicle_description: zod.string(),
   })
   .describe('An offer as its driver sees it.');
+
+/**
+ * Offers of others that can be booked, by the distance to their 500 m area.
+ * @summary Find Nearby Offers
+ */
+export const FindNearbyOffersParams = zod.object({
+  event_id: zod.uuid(),
+});
+
+export const findNearbyOffersQueryLatMin = -90;
+export const findNearbyOffersQueryLatMax = 90;
+
+export const findNearbyOffersQueryLngMin = -180;
+export const findNearbyOffersQueryLngMax = 180;
+
+export const findNearbyOffersQueryRadiusMDefault = 10000;
+export const findNearbyOffersQueryRadiusMMin = 1;
+export const findNearbyOffersQueryRadiusMMax = 10000;
+
+export const FindNearbyOffersQueryParams = zod.object({
+  lat: zod.number().min(findNearbyOffersQueryLatMin).max(findNearbyOffersQueryLatMax),
+  lng: zod.number().min(findNearbyOffersQueryLngMin).max(findNearbyOffersQueryLngMax),
+  radius_m: zod
+    .int()
+    .min(findNearbyOffersQueryRadiusMMin)
+    .max(findNearbyOffersQueryRadiusMMax)
+    .default(findNearbyOffersQueryRadiusMDefault),
+});
+
+export const findNearbyOffersResponseItemsItemDriverTileMin = 0;
+export const findNearbyOffersResponseItemsItemDriverTileMax = 167;
+
+export const FindNearbyOffersResponse = zod.object({
+  items: zod
+    .array(
+      zod
+        .object({
+          departure_at: zod.iso.datetime({ offset: true }),
+          direction: zod
+            .enum(['to_event', 'from_event', 'round_trip'])
+            .describe('Which legs of the trip: to the event, back from it, or both.'),
+          distance_m: zod
+            .int()
+            .describe('From the centre of the search to the area point, rounded to 100 m.'),
+          driver: zod
+            .object({
+              first_name: zod
+                .union([zod.string(), zod.null()])
+                .describe('Null once the account was deleted.'),
+              tile: zod
+                .int()
+                .min(findNearbyOffersResponseItemsItemDriverTileMin)
+                .max(findNearbyOffersResponseItemsItemDriverTileMax)
+                .describe('Which avatar picture to draw.'),
+            })
+            .describe('The other person of a booking, or the owner of a ride that a search found.'),
+          id: zod.uuid(),
+          notes: zod.union([zod.string(), zod.null()]),
+          origin_area_point: zod
+            .object({
+              lat: zod.number(),
+              lng: zod.number(),
+            })
+            .describe('The centre of a fixed cell of about 500 m.'),
+          seats_left: zod.int(),
+        })
+        .describe('An offer as other members see it.'),
+    )
+    .describe('The nearest first, 50 at most.'),
+});
 
 /**
  * Ask for a ride, so that drivers can offer one.
@@ -562,7 +680,7 @@ export const CreateRequestBody = zod.object({
             .max(createRequestBodyPickupPointOneLngMax),
         })
         .describe(
-          "A private place. It is stored, and no answer ever repeats it, except the member's own\nexport.",
+          "A private place. No answer has one, except the reveal to the driver and the member's own\nexport.",
         ),
       zod.null(),
     ])
@@ -612,6 +730,91 @@ export const CreateRequestResponse = zod
   .describe('A request as its passenger sees it.');
 
 /**
+ * Open requests of others, by the distance to their 500 m area. Only for members with an
+ * open offer for the event.
+ * @summary Find Nearby Requests
+ */
+export const FindNearbyRequestsParams = zod.object({
+  event_id: zod.uuid(),
+});
+
+export const findNearbyRequestsQueryLatMin = -90;
+export const findNearbyRequestsQueryLatMax = 90;
+
+export const findNearbyRequestsQueryLngMin = -180;
+export const findNearbyRequestsQueryLngMax = 180;
+
+export const findNearbyRequestsQueryRadiusMDefault = 10000;
+export const findNearbyRequestsQueryRadiusMMin = 1;
+export const findNearbyRequestsQueryRadiusMMax = 10000;
+
+export const FindNearbyRequestsQueryParams = zod.object({
+  lat: zod.number().min(findNearbyRequestsQueryLatMin).max(findNearbyRequestsQueryLatMax),
+  lng: zod.number().min(findNearbyRequestsQueryLngMin).max(findNearbyRequestsQueryLngMax),
+  radius_m: zod
+    .int()
+    .min(findNearbyRequestsQueryRadiusMMin)
+    .max(findNearbyRequestsQueryRadiusMMax)
+    .default(findNearbyRequestsQueryRadiusMDefault),
+});
+
+export const findNearbyRequestsResponseItemsItemAccompanyingMinorsMin = 0;
+export const findNearbyRequestsResponseItemsItemAccompanyingMinorsExclusiveMax = 8;
+
+export const findNearbyRequestsResponseItemsItemPassengerTileMin = 0;
+export const findNearbyRequestsResponseItemsItemPassengerTileMax = 167;
+
+export const findNearbyRequestsResponseItemsItemSeatsNeededMin = 1;
+export const findNearbyRequestsResponseItemsItemSeatsNeededMax = 8;
+
+export const FindNearbyRequestsResponse = zod.object({
+  items: zod
+    .array(
+      zod
+        .object({
+          accompanying_minors: zod
+            .int()
+            .min(findNearbyRequestsResponseItemsItemAccompanyingMinorsMin)
+            .lt(findNearbyRequestsResponseItemsItemAccompanyingMinorsExclusiveMax)
+            .describe('How many of the seats are for children.'),
+          direction: zod
+            .enum(['to_event', 'from_event', 'round_trip'])
+            .describe('Which legs of the trip: to the event, back from it, or both.'),
+          distance_m: zod
+            .int()
+            .describe('From the centre of the search to the area point, rounded to 100 m.'),
+          id: zod.uuid(),
+          notes: zod.union([zod.string(), zod.null()]),
+          passenger: zod
+            .object({
+              first_name: zod
+                .union([zod.string(), zod.null()])
+                .describe('Null once the account was deleted.'),
+              tile: zod
+                .int()
+                .min(findNearbyRequestsResponseItemsItemPassengerTileMin)
+                .max(findNearbyRequestsResponseItemsItemPassengerTileMax)
+                .describe('Which avatar picture to draw.'),
+            })
+            .describe('The other person of a booking, or the owner of a ride that a search found.'),
+          pickup_area_point: zod
+            .object({
+              lat: zod.number(),
+              lng: zod.number(),
+            })
+            .describe('The centre of a fixed cell of about 500 m.'),
+          seats_needed: zod
+            .int()
+            .min(findNearbyRequestsResponseItemsItemSeatsNeededMin)
+            .max(findNearbyRequestsResponseItemsItemSeatsNeededMax)
+            .describe('Everybody who travels, children included.'),
+        })
+        .describe('A request as drivers see it.'),
+    )
+    .describe('The nearest first, 50 at most.'),
+});
+
+/**
  * The area of the member's saved location. The exact point is never returned.
  * @summary Get Location
  */
@@ -653,7 +856,7 @@ export const SaveMyLocationBody = zod.object({
       lng: zod.number().min(saveMyLocationBodyPointLngMin).max(saveMyLocationBodyPointLngMax),
     })
     .describe(
-      "A private place. It is stored, and no answer ever repeats it, except the member's own\nexport.",
+      "A private place. No answer has one, except the reveal to the driver and the member's own\nexport.",
     ),
 });
 
@@ -754,7 +957,9 @@ export const ListMyRidesResponse = zod
                       .max(listMyRidesResponseItemsItemBookingsItemCounterpartTileMax)
                       .describe('Which avatar picture to draw.'),
                   })
-                  .describe('The other person of a booking.'),
+                  .describe(
+                    'The other person of a booking, or the owner of a ride that a search found.',
+                  ),
                 created_at: zod.iso.datetime({ offset: true }),
                 decided_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]),
                 departure_at: zod.iso.datetime({ offset: true }),
@@ -840,7 +1045,9 @@ export const ListMyRidesResponse = zod
                             )
                             .describe('Which avatar picture to draw.'),
                         })
-                        .describe('The other person of a booking.'),
+                        .describe(
+                          'The other person of a booking, or the owner of a ride that a search found.',
+                        ),
                       created_at: zod.iso.datetime({ offset: true }),
                       decided_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]),
                       departure_at: zod.iso.datetime({ offset: true }),
@@ -1018,7 +1225,7 @@ export const UpdateOfferBody = zod
               .max(updateOfferBodyOriginPointOneLngMax),
           })
           .describe(
-            "A private place. It is stored, and no answer ever repeats it, except the member's own\nexport.",
+            "A private place. No answer has one, except the reveal to the driver and the member's own\nexport.",
           ),
         zod.null(),
       ])
@@ -1075,7 +1282,7 @@ export const UpdateOfferResponse = zod
                 .max(updateOfferResponseBookingsItemCounterpartTileMax)
                 .describe('Which avatar picture to draw.'),
             })
-            .describe('The other person of a booking.'),
+            .describe('The other person of a booking, or the owner of a ride that a search found.'),
           created_at: zod.iso.datetime({ offset: true }),
           decided_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]),
           departure_at: zod.iso.datetime({ offset: true }),
@@ -1191,7 +1398,7 @@ export const RequestSeatBody = zod
               .max(requestSeatBodyPickupPointOneLngMax),
           })
           .describe(
-            "A private place. It is stored, and no answer ever repeats it, except the member's own\nexport.",
+            "A private place. No answer has one, except the reveal to the driver and the member's own\nexport.",
           ),
         zod.null(),
       ])
@@ -1242,7 +1449,7 @@ export const RequestSeatResponse = zod
           .max(requestSeatResponseCounterpartTileMax)
           .describe('Which avatar picture to draw.'),
       })
-      .describe('The other person of a booking.'),
+      .describe('The other person of a booking, or the owner of a ride that a search found.'),
     created_at: zod.iso.datetime({ offset: true }),
     decided_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]),
     departure_at: zod.iso.datetime({ offset: true }),
@@ -1346,7 +1553,7 @@ export const InviteRequestResponse = zod
           .max(inviteRequestResponseCounterpartTileMax)
           .describe('Which avatar picture to draw.'),
       })
-      .describe('The other person of a booking.'),
+      .describe('The other person of a booking, or the owner of a ride that a search found.'),
     created_at: zod.iso.datetime({ offset: true }),
     decided_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]),
     departure_at: zod.iso.datetime({ offset: true }),

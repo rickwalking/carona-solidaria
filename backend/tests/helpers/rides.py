@@ -140,6 +140,37 @@ class Rides(Server):
         assert (await self.answer(driver, booking_id, "accept")).status_code == 200
         return booking_id
 
+    async def live_at(self, member: Member, point: GeoPoint) -> None:
+        """Save the member's location."""
+        body = {"point": {"lat": point.lat, "lng": point.lng}}
+        assert (await self.send("PUT", "/me/location", member, body)).status_code == 200
+
+    async def search(
+        self,
+        member: Member,
+        centre: GeoPoint = VENUE,
+        *,
+        kind: str = "offers",
+        event: ChurchEvent | None = None,
+        **params: Any,
+    ) -> httpx.Response:
+        return await self.send(
+            "GET",
+            f"/events/{(event or self.event).id}/{kind}/nearby",
+            member,
+            lat=centre.lat,
+            lng=centre.lng,
+            **params,
+        )
+
+    async def block(self, blocker: Member, blocked: Member) -> None:
+        """The application may not write blocks before CS-010, so the owner does."""
+        await self.execute_as_owner(
+            "INSERT INTO member_blocks VALUES (:blocker, :blocked, now())",
+            blocker=blocker.id,
+            blocked=blocked.id,
+        )
+
     # --- state --------------------------------------------------------------------------
 
     async def status(self, model: type[RideOffer | RideRequest | Booking], ride_id: str) -> str:

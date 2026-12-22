@@ -14,6 +14,7 @@ from app.main import create_app
 from app.modules.caronas.models import Booking, RideOffer, RideRequest
 from app.modules.caronas.privacy import area_of
 from app.modules.membership.models import MemberStatus
+from app.shared.avatar import TILES
 from app.shared.geo import GeoPoint
 from tests.helpers.membership import make_member
 from tests.helpers.rides import HOUR, ORIGIN, PICKUP, VENUE, Rides, problem, refused
@@ -746,6 +747,14 @@ async def test_no_answer_or_message_ever_has_an_exact_point(rides: Rides) -> Non
     seat = {"direction": "to_event", "seats": 1, "pickup_point": PICKUP}
     booking_id = (await send("POST", f"/offers/{offer_id}/bookings", passenger, seat))["id"]
     await send("POST", f"/bookings/{booking_id}/accept", driver)
+    around: dict[str, Any] = area(PICKUP) | {"radius_m": 10_000}
+    spare = await rides.member("Rosa Prado")
+    await rides.request(spare)
+    for searcher, kind in ((passenger, "offers"), (driver, "requests")):
+        found = await rides.send(
+            "GET", f"/events/{rides.event.id}/{kind}/nearby", searcher, **around
+        )
+        assert len(found.json()["items"]) == 1, found.text
     for member in (driver, passenger):
         await send("GET", "/me/rides", member)
         await send("GET", f"/bookings/{booking_id}", member)
@@ -773,9 +782,26 @@ async def test_no_answer_or_message_ever_has_an_exact_point(rides: Rides) -> Non
             assert str(member.phone) not in answer
         assert "Lima" not in answer
         assert "Souza" not in answer
+        assert "Prado" not in answer
+        assert str(spare.id) not in answer
 
 
-def test_contract_has_no_exact_point_in_any_answer() -> None:
+def test_another_person_is_a_first_name_and_a_tile() -> None:
+    schemas = create_app().openapi()["components"]["schemas"]
+    for name, person in [
+        ("BookingRead", "counterpart"),
+        ("NearbyOfferPublic", "driver"),
+        ("NearbyRequestPublic", "passenger"),
+    ]:
+        assert person in schemas[name]["required"]
+        assert schemas[name]["properties"][person]["$ref"].endswith("/Counterpart")
+    shown = schemas["Counterpart"]
+    assert set(shown["properties"]) == set(shown["required"]) == {"first_name", "tile"}
+    tile = shown["properties"]["tile"]
+    assert (tile["type"], tile["minimum"], tile["maximum"]) == ("integer", 0, TILES - 1)
+
+
+def test_contract_has_an_exact_point_in_the_reveal_to_the_driver_only() -> None:
     """The structural half: what a response schema may contain, at any depth."""
     schema = create_app().openapi()
     schemas = schema["components"]["schemas"]
@@ -793,10 +819,18 @@ def test_contract_has_no_exact_point_in_any_answer() -> None:
         return found
 
     in_answers: set[str] = set()
-    for path in schema["paths"].values():
-        for operation in path.values():
-            in_answers |= names(json.loads(json.dumps(operation["responses"])))
-    assert "BookingRead" in in_answers
+    for path, operations in schema["paths"].items():
+        for operation in operations.values():
+            if path != "/api/v1/bookings/{booking_id}/reveal":
+                in_answers |= names(json.loads(json.dumps(operation["responses"])))
+    assert in_answers >= {"BookingRead", "NearbyOffers", "NearbyRequests"}
+    assert set(schemas["RevealToDriver"]["properties"]) == {"role", "phone", "pickup_point"}
+    assert set(schemas["RevealToPassenger"]["properties"]) == {
+        "role",
+        "name",
+        "phone",
+        "vehicle_description",
+    }
     points = {name for name in in_answers if "point" in name.lower()}
     assert points == {
         "AreaPoint",

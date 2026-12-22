@@ -57,6 +57,7 @@ from app.modules.caronas.service import (
     RideOfferChanged,
     RideOfferCreated,
     RideRequestCreated,
+    SearchLimitReached,
     SeatRequested,
 )
 from app.modules.events.service import (
@@ -402,6 +403,11 @@ class NotificationTasks:
     ) -> None:
         await self._tell_coordinators(session, event, NoticeKind.DELETION_FAILED)
 
+    async def on_search_limit_reached(
+        self, session: AsyncSession, event: SearchLimitReached
+    ) -> None:
+        await self._tell_coordinators(session, event, NoticeKind.SEARCH_LIMIT_REACHED)
+
     async def on_member_approved(self, session: AsyncSession, event: MemberApproved) -> None:
         await self._tell_member(session, event, NoticeKind.MEMBER_APPROVED)
 
@@ -421,7 +427,7 @@ class NotificationTasks:
     async def _tell_coordinators(
         self,
         session: AsyncSession,
-        event: MemberOnboarded | DeletionStepFailed,
+        event: MemberOnboarded | DeletionStepFailed | SearchLimitReached,
         kind: NoticeKind,
     ) -> None:
         members = MemberDirectory.on(session)

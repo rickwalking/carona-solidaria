@@ -68,6 +68,15 @@ class MembershipRepository:
         )
         return bool(await self._session.scalar(select(exists().where(pair))))
 
+    async def blocked_with(self, member_id: uuid.UUID) -> set[uuid.UUID]:
+        """Everybody the member blocked or was blocked by."""
+        rows = await self._session.execute(
+            select(MemberBlock.blocker_id, MemberBlock.blocked_id).where(
+                (MemberBlock.blocker_id == member_id) | (MemberBlock.blocked_id == member_id)
+            )
+        )
+        return {one if other == member_id else other for one, other in rows}
+
     async def list_blocks(self, member_ids: Collection[uuid.UUID]) -> Sequence[MemberBlock]:
         """Those where both are among `member_ids`."""
         blocks = await self._session.scalars(

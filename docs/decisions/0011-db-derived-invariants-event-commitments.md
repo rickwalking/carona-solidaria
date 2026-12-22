@@ -39,6 +39,8 @@ Chosen option: trigger-derived `event_commitments`, the single allowed business 
   (UNIQUE, NULL); `CHECK (num_nonnulls(offer_id, booking_id) = 1)`;
   `EXCLUDE USING gist (event_id WITH =, member_id WITH =, legs WITH &&)` (needs `btree_gist`).
 - **Triggers:** `AFTER INSERT OR UPDATE OR DELETE` row triggers on `ride_offers` and `bookings`
+  (since migration 0009 `UPDATE OF` the columns that the commitment depends on: other updates,
+  such as the expiry of exact points, must not repair a drift that the nightly job has to report)
   compute member, event and legs from the source row (offer → `driver_id` + direction; booking →
   `passenger_id` + `bookings.legs`). A row exists while the source is committing and is deleted
   otherwise; there is no `active` flag. An exclusion violation aborts the status change itself.

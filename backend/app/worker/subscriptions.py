@@ -60,6 +60,7 @@ def subscribe_notifications(registry: Registry, tasks: NotificationTasks) -> Non
     registry.subscribe(caronas.RideOfferChanged, tasks.on_offer_changed)
     registry.subscribe(caronas.RideOfferCancelled, tasks.on_offer_cancelled)
     registry.subscribe(caronas.RideRequestCreated, tasks.on_request_created)
+    registry.subscribe(caronas.SearchLimitReached, tasks.on_search_limit_reached)
     registry.every(timedelta(minutes=1), "release-waiting-notices", tasks.release_waiting)
     registry.every(timedelta(minutes=1), "resolve-stale-pushes", tasks.resolve_stale)
     registry.every(timedelta(minutes=15), "check-push-receipts", tasks.check_receipts)
@@ -86,6 +87,11 @@ def build_registry(settings: WorkerSettings, http: httpx.AsyncClient) -> Registr
     registry.every(timedelta(days=1), "purge-discarded-messages", purge_discarded)
     registry.subscribe(membership.MemberSuspended, caronas.on_member_suspended)
     registry.every(timedelta(minutes=1), "expire-pending-bookings", caronas.expire_pending_bookings)
+    # The checks run before the expiry: after a long outage, they must see what it cleans up.
+    registry.every(timedelta(days=1), "check-exact-points", caronas.check_exact_points)
+    registry.every(timedelta(days=1), "check-commitments", caronas.check_commitments)
+    registry.every(timedelta(minutes=15), "expire-exact-points", caronas.expire_exact_points)
+    registry.every(timedelta(days=1), "delete-nearby-records", caronas.delete_nearby_records)
     subscribe_notifications(
         registry, NotificationTasks(build_push_client(settings, http), Alerts(), SystemClock())
     )

@@ -190,6 +190,8 @@ async def test_export_has_the_members_own_rides_with_exact_points(rides: Rides) 
         "offers": [],
         "requests": [],
         "bookings": [],
+        "searches": [],
+        "exposure": [],
     }
 
 

@@ -46,15 +46,26 @@ Chosen option: fixed grid snapping, asymmetric reveal on acceptance, and time-bo
   a booking or request being cancelled, declined or expired, or an offer cancelled; at event
   end + 2 h for anything still open; after the reveal window for completed bookings. **Hard
   cap:** no exact point survives event end + 24 h. Account deletion nulls them at the day-30
-  purge.
+  purge. The job (every 15 minutes) goes by the booking's own status, never by its offer's, and
+  leaves rows that a change has locked for its next run. A request keeps its point while it is
+  open or one of its bookings still needs it.
 - **Enumeration limits on nearby search:**
   - `radius_m ≤ 10 000`, one upcoming event, only members with open offers or requests for it,
     at most 50 results.
   - The search center must be within 2 km of the member's saved location, which can change at
-    most 3 times a day.
+    most 3 times a day. It is measured from the member's **area** point: a limit around the exact
+    point would tell somebody with a stolen session where it is.
+  - Every distance, order and filter uses area points, never exact ones, so repeated searches
+    cannot narrow a home down to less than its cell.
+  - Hidden people (blocked either way, suspended, leaving, without a required consent) are left
+    out before anything is counted or cut off. Somebody who was already shown keeps the place in
+    the exposure cap after leaving, as after a cancelled ride.
+  - Passengers' requests are only for members with an open offer for the event
+    (409 `offer-required`).
   - Durable quota `api_quotas`: 200 nearby calls per member per day, then 429.
   - Exposure cap `nearby_exposure`: above 60 distinct targets per event, only already-seen
-    targets are returned and coordinators get one alert.
+    targets are returned and coordinators get one alert when the 60th
+    person is shown (a notice in the app, and an `ERROR` in Sentry).
   - Result: at most 60 members per event, each as a 500 m cell, within about 12 km of the
     member's own location.
 - **No logging:** client-sent `lat`/`lng` are neither stored nor logged; a log filter drops them.
@@ -63,6 +74,11 @@ Chosen option: fixed grid snapping, asymmetric reveal on acceptance, and time-bo
   device with a 600/min per-IP backstop, mutations 60/min per user) are
   in-process, which assumes one API process. If the API scales out, moving them to Postgres
   is a recorded follow-up of this ADR.
+
+- **A reveal that stops early tells something:** when the other person is blocked, suspended or
+  leaving, the reveal answers 404 at once, while the booking still says `accepted` until the
+  clean-up cancels it. Hiding the contact at once is worth more. Withdrawing the terms, privacy or
+  location consent cancels no ride, so there the difference stays until the event is over.
 
 ## Consequences
 

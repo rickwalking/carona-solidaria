@@ -47,6 +47,10 @@ async def test_the_application_registry_builds() -> None:
         "purge-audit-log": timedelta(days=1),
         "purge-discarded-messages": timedelta(days=1),
         "expire-pending-bookings": timedelta(minutes=1),
+        "check-exact-points": timedelta(days=1),
+        "expire-exact-points": timedelta(minutes=15),
+        "check-commitments": timedelta(days=1),
+        "delete-nearby-records": timedelta(days=1),
         "release-waiting-notices": timedelta(minutes=1),
         "resolve-stale-pushes": timedelta(minutes=1),
         "check-push-receipts": timedelta(minutes=15),
@@ -54,6 +58,10 @@ async def test_the_application_registry_builds() -> None:
         "report-push-outcomes": timedelta(days=1),
         "delete-old-notices": timedelta(days=1),
     }
+    # After an outage the checks must see what the expiry cleans up.
+    names = [task.name for task in registry.tasks]
+    for check in ("check-exact-points", "check-commitments"):
+        assert names.index(check) < names.index("expire-exact-points")
     job = ContinueDeletion(member_id=uuid.uuid7())
     message, subscriptions = registry.resolve(job.to_queue())
     assert message == job

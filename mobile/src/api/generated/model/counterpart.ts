@@ -6,7 +6,7 @@
  */
 
 /**
- * The other person of a booking.
+ * The other person of a booking, or the owner of a ride that a search found.
  */
 export interface Counterpart {
   /** Null once the account was deleted. */

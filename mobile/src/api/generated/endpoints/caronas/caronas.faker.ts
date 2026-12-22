@@ -11,8 +11,13 @@ import type {
   BookingRead,
   EventRidesPage,
   LocationRead,
+  NearbyOffers,
+  NearbyRequests,
   OfferRead,
   RequestRead,
+  RevealRead,
+  RevealToDriver,
+  RevealToPassenger,
 } from '../../model';
 
 export const getGetBookingResponseMock = (
@@ -175,6 +180,38 @@ export const getDeclineBookingResponseMock = (
   ...overrideResponse,
 });
 
+export const getRevealBookingResponseRevealToDriverMock = (
+  overrideResponse: Partial<RevealToDriver> = {},
+): RevealToDriver => ({
+  ...{
+    phone: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    pickup_point: {
+      lat: faker.number.float({ min: -90, max: 90, fractionDigits: 2 }),
+      lng: faker.number.float({ min: -180, max: 180, fractionDigits: 2 }),
+    },
+    role: faker.helpers.arrayElement(['driver'] as const),
+  },
+  ...overrideResponse,
+});
+
+export const getRevealBookingResponseRevealToPassengerMock = (
+  overrideResponse: Partial<RevealToPassenger> = {},
+): RevealToPassenger => ({
+  ...{
+    name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    phone: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    role: faker.helpers.arrayElement(['passenger'] as const),
+    vehicle_description: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  },
+  ...overrideResponse,
+});
+
+export const getRevealBookingResponseMock = (): RevealRead =>
+  faker.helpers.arrayElement([
+    { ...getRevealBookingResponseRevealToDriverMock() },
+    { ...getRevealBookingResponseRevealToPassengerMock() },
+  ]);
+
 export const getCreateOfferResponseMock = (
   overrideResponse: Partial<Extract<OfferRead, object>> = {},
 ): OfferRead => ({
@@ -233,6 +270,31 @@ export const getCreateOfferResponseMock = (
   ...overrideResponse,
 });
 
+export const getFindNearbyOffersResponseMock = (
+  overrideResponse: Partial<Extract<NearbyOffers, object>> = {},
+): NearbyOffers => ({
+  items: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+    departure_at: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    direction: faker.helpers.arrayElement(Object.values(Direction)),
+    distance_m: faker.number.int(),
+    driver: {
+      first_name: faker.helpers.arrayElement([
+        faker.string.alpha({ length: { min: 10, max: 20 } }),
+        null,
+      ]),
+      tile: faker.number.int({ min: 0, max: 167 }),
+    },
+    id: faker.string.uuid(),
+    notes: faker.helpers.arrayElement([faker.string.alpha({ length: { min: 10, max: 20 } }), null]),
+    origin_area_point: {
+      lat: faker.number.float({ fractionDigits: 2 }),
+      lng: faker.number.float({ fractionDigits: 2 }),
+    },
+    seats_left: faker.number.int(),
+  })),
+  ...overrideResponse,
+});
+
 export const getCreateRequestResponseMock = (
   overrideResponse: Partial<Extract<RequestRead, object>> = {},
 ): RequestRead => ({
@@ -248,6 +310,31 @@ export const getCreateRequestResponseMock = (
   },
   seats_needed: faker.number.int({ min: 1, max: 8 }),
   status: faker.helpers.arrayElement(Object.values(RequestStatus)),
+  ...overrideResponse,
+});
+
+export const getFindNearbyRequestsResponseMock = (
+  overrideResponse: Partial<Extract<NearbyRequests, object>> = {},
+): NearbyRequests => ({
+  items: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+    accompanying_minors: faker.number.int({ min: 0, max: 7 }),
+    direction: faker.helpers.arrayElement(Object.values(Direction)),
+    distance_m: faker.number.int(),
+    id: faker.string.uuid(),
+    notes: faker.helpers.arrayElement([faker.string.alpha({ length: { min: 10, max: 20 } }), null]),
+    passenger: {
+      first_name: faker.helpers.arrayElement([
+        faker.string.alpha({ length: { min: 10, max: 20 } }),
+        null,
+      ]),
+      tile: faker.number.int({ min: 0, max: 167 }),
+    },
+    pickup_area_point: {
+      lat: faker.number.float({ fractionDigits: 2 }),
+      lng: faker.number.float({ fractionDigits: 2 }),
+    },
+    seats_needed: faker.number.int({ min: 1, max: 8 }),
+  })),
   ...overrideResponse,
 });
 

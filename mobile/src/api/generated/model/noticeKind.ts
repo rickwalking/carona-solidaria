@@ -17,6 +17,7 @@ export const NoticeKind = {
   account_expiring: 'account_expiring',
   deletion_failed: 'deletion_failed',
   role_granted: 'role_granted',
+  search_limit_reached: 'search_limit_reached',
   seat_requested: 'seat_requested',
   ride_invited: 'ride_invited',
   booking_accepted: 'booking_accepted',

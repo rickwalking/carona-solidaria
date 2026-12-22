@@ -85,6 +85,7 @@ export const GetInboxResponse = zod
               'account_expiring',
               'deletion_failed',
               'role_granted',
+              'search_limit_reached',
               'seat_requested',
               'ride_invited',
               'booking_accepted',
