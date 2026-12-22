@@ -6,8 +6,9 @@ import { useSessionStore, type SignOutReason } from './store';
 import { clearTokens } from './tokens';
 
 /**
- * Ends the session on this device. The screen changes even if storage fails. CS-015 adds
- * the server calls (`POST /auth/logout`, `DELETE /me/devices`) in front of this.
+ * Ends the session on this device. The screen changes even if storage fails. When the member
+ * asks for it, `endSession` tells the server first. The analytics state follows
+ * `analyticsAllowed` (`useAnalytics`).
  */
 export async function signOut(reason: SignOutReason): Promise<void> {
   const cleared = Promise.all([clearTokens(), clearCachedMember(), clearStoredCache()]);
@@ -19,6 +20,7 @@ export async function signOut(reason: SignOutReason): Promise<void> {
     tokensPresent: false,
     offline: false,
     signOutReason: reason,
+    justRestored: false,
   });
   await cleared;
 }

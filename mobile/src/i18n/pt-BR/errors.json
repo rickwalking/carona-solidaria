@@ -14,6 +14,11 @@
   "direction-mismatch": "Os trajetos não combinam. Escolha ida, volta ou ida e volta de acordo com a oferta.",
   "location-required": "Diga de onde você costuma sair para ver as caronas perto.",
   "location-change-limit": "Você já mudou sua região 3 vezes hoje. Tente de novo amanhã.",
+  "consent-required": "Falta um consentimento para usar esta parte do app. Você pode dar esse consentimento em Perfil.",
+  "not-onboarded": "Complete seu cadastro para continuar.",
+  "deletion-requested": "Você pediu para excluir esta conta. Restaure a conta para continuar.",
+  "invalid-id-token": "Não conseguimos confirmar seu login. Tente entrar de novo.",
+  "invalid-authorization-code": "Não conseguimos confirmar seu login. Tente entrar de novo.",
   "ride-gone": "Esta carona não está mais disponível.",
   "nearby-limit": "Você fez muitas buscas hoje. A lista volta a atualizar amanhã.",
   "driver": {

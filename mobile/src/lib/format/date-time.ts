@@ -46,6 +46,10 @@ export const formatDay = (date: Date): string => day.format(date);
 /** "dom." */
 export const formatWeekday = (date: Date): string => withDot(weekdayShort.format(date));
 
+/** "10 de jan." */
+export const formatDayAndMonth = (date: Date): string =>
+  `${formatDay(date)} de ${withDot(monthShort.format(date))}`;
+
 /** For a screen reader: "domingo, 10 de janeiro". */
 export const speakDate = (date: Date): string =>
   `${weekdayLong.format(date)}, ${dayAndMonthLong.format(date)}`;
@@ -68,6 +72,10 @@ function dayNumber(date: Date): number {
   const part = (type: string) => Number(parts.find((item) => item.type === type)?.value);
   return Date.UTC(part('year'), part('month') - 1, part('day')) / DAY_MS;
 }
+
+/** "2027-01-10", the calendar date where the church is. */
+export const isoDate = (date: Date): string =>
+  new Date(dayNumber(date) * DAY_MS).toISOString().slice(0, 10);
 
 export const isSameDay = (one: Date, other: Date): boolean => dayNumber(one) === dayNumber(other);
 

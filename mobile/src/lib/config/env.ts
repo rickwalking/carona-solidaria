@@ -6,7 +6,9 @@ const extraSchema = z.object({
   variant: z.enum(['development', 'preview', 'production']),
   apiBaseUrl: z.url().transform((url) => url.replace(/\/+$/, '')),
   sentryDsn: z.string().min(1).optional(),
-  mockSession: z.string().min(1).optional(),
+  /** OAuth client ids of Google sign-in, public values. Without them it is not available. */
+  googleWebClientId: z.string().min(1).optional(),
+  googleIosClientId: z.string().min(1).optional(),
 });
 
 export type AppEnv = z.infer<typeof extraSchema>;

@@ -112,6 +112,7 @@ export function Screen({
         ref={scrollRef}
         {...(refreshControl && { refreshControl })}
         keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
         contentContainerStyle={{ paddingBottom: bottom + space.xl }}
       >
         <Header {...header} />

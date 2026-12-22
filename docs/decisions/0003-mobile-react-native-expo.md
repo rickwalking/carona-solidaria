@@ -64,7 +64,7 @@ Expo covers every native module we need through dev builds.
 - The EAS free plan allows 15 iOS + 15 Android builds a month on a slow queue; the workflow is
   one dev-client build, then iterate over Metro.
 - Every new native module needs a new dev build (a `mobile/CLAUDE.md` rule).
-- The free Google Sign-In module supports a nonce on iOS only (see ADR 0004).
+- The free Google Sign-In module supports no nonce; on iOS we patch it in (see ADR 0004).
 
 ### Neutral
 

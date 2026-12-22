@@ -2,15 +2,21 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import { delay, http, HttpResponse } from 'msw';
 
-import { getEnv } from '@/lib/config/env';
 import { queryClient } from '@/lib/query/client';
 import { resolveSession } from '@/lib/session/boot';
 import { signOut } from '@/lib/session/sign-out';
 import { initialSessionState, useSessionStore } from '@/lib/session/store';
 import { getTokens, resetTokenMemory, saveTokens } from '@/lib/session/tokens';
 
-import { setMockSession } from '../support/env';
-import { MEMBER_ID, meHandler, problem, server, url } from '../support/server';
+import {
+  consents,
+  MEMBER_ID,
+  meHandler,
+  memberBody,
+  problem,
+  server,
+  url,
+} from '../support/server';
 
 const ME = url('/api/v1/me');
 const state = () => useSessionStore.getState();
@@ -34,7 +40,7 @@ it.each(['pending', 'rejected', 'suspended', 'deletion_requested', 'approved'])(
 
 it('sends a member who did not finish onboarding there', async () => {
   await signIn();
-  server.use(meHandler('pending', undefined, true));
+  server.use(meHandler('pending', undefined, { needs_onboarding: true }));
   await resolveSession();
   expect(state().status).toBe('needs_onboarding');
 });
@@ -87,7 +93,7 @@ describe('when /me takes long', () => {
     server.use(
       http.get(ME, async () => {
         await held;
-        return HttpResponse.json({ id: MEMBER_ID, status });
+        return HttpResponse.json(memberBody({ status }));
       }),
     );
     return release;
@@ -186,7 +192,7 @@ it('ignores an answer that arrives after signing out', async () => {
   server.use(
     http.get(ME, async () => {
       await delay(30);
-      return HttpResponse.json({ id: MEMBER_ID, status: 'approved' });
+      return HttpResponse.json(memberBody());
     }),
   );
   const running = resolveSession();
@@ -203,7 +209,7 @@ it('reads /me again when asked while a read is running', async () => {
     http.get(ME, async () => {
       const status = answers.shift();
       await delay(20);
-      return HttpResponse.json({ id: MEMBER_ID, status });
+      return HttpResponse.json(memberBody({ status }));
     }),
   );
   await Promise.all([resolveSession(), resolveSession(), resolveSession()]);
@@ -263,44 +269,16 @@ it.each([
   await signIn();
   server.use(
     http.get(ME, () =>
-      HttpResponse.json({
-        id: MEMBER_ID,
-        status: 'approved',
-        consents: [
-          { kind: 'terms', active: true },
-          { kind: 'analytics', active },
-        ],
-        is_test: isTest,
-      }),
+      HttpResponse.json(
+        memberBody({
+          consents: consents(active ? ['terms', 'analytics'] : ['terms']),
+          is_test: isTest,
+        }),
+      ),
     ),
   );
   await resolveSession();
   expect(state().analyticsAllowed).toBe(allowed);
   await signOut('user');
   expect(state()).toMatchObject({ analyticsAllowed: false, memberId: null });
-});
-
-describe('mocked session (until CS-015)', () => {
-  it.each(['anonymous', 'pending', 'approved'])('opens as %s without the API', async (status) => {
-    setMockSession(status);
-    await resolveSession();
-    expect(state().status).toBe(status);
-  });
-
-  it.each(['preview', 'production'] as const)('is ignored in a %s build', async (variant) => {
-    setMockSession('approved');
-    Object.assign(getEnv(), { variant });
-    await resolveSession();
-    Object.assign(getEnv(), { variant: 'development' });
-    expect(state().status).toBe('anonymous');
-  });
-
-  it('is ignored in a release bundle', async () => {
-    setMockSession('approved');
-    const flags = globalThis as unknown as { __DEV__: boolean };
-    flags.__DEV__ = false;
-    await resolveSession();
-    flags.__DEV__ = true;
-    expect(state().status).toBe('anonymous');
-  });
 });

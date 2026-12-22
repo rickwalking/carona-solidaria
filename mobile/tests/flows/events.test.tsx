@@ -17,7 +17,6 @@ import { persistOptionsFor } from '@/lib/query/persistence';
 import { saveTokens } from '@/lib/session/tokens';
 import { ICON_MAX_SCALE } from '@/ui/theme/theme';
 
-import { setMockSession } from '../support/env';
 import {
   CONFIG,
   configHandler,
@@ -28,6 +27,7 @@ import {
   url,
 } from '../support/server';
 import { booking, event, id, NOW, offer, request, ridesFor } from '../support/rides';
+import { signedInAs } from '../support/session';
 import { cutTexts, loadUiFirst, nodesOf, setFontScale, smallTargets } from '../support/ui';
 
 const PRAYER = event(1, '2027-01-06', {
@@ -77,15 +77,15 @@ const REAL = [
 ] as const;
 
 loadUiFirst(async () => {
-  setMockSession('approved');
+  await signedInAs('approved');
   const view = await open();
   await heading('Eventos');
   return view;
 });
 
-beforeEach(() => {
+beforeEach(async () => {
   jest.useFakeTimers({ now: NOW, doNotFake: [...REAL] });
-  setMockSession('approved');
+  await signedInAs('approved');
 });
 afterEach(() => {
   setFontScale(1);
@@ -481,7 +481,6 @@ describe('without a connection', () => {
     );
 
   beforeEach(async () => {
-    setMockSession(undefined);
     await saveTokens({ access: 'a', refresh: 'r' });
     server.use(meHandler('approved'));
     onlineManager.setOnline(false);

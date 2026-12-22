@@ -1,23 +1,17 @@
 import path from 'node:path';
 
-import { render } from '@testing-library/react-native';
+import { render, screen } from '@testing-library/react-native';
 
 import { GalleryScreen } from '@/features/gallery';
 import { i18n } from '@/i18n';
+import { AppleButton } from '@/ui/components/apple-button';
 import { GoogleButton } from '@/ui/components/google-button';
 import { armsFit } from '@/ui/components/signpost';
 import { tabLayout } from '@/ui/components/tab-bar';
 import tokens from '@/ui/tokens.json';
 
 import { readFont } from '../support/ttf';
-import {
-  loadUiFirst,
-  nodesOf,
-  renderUi,
-  setFontScale,
-  TAB_LABEL_SCALE,
-  wrapUi,
-} from '../support/ui';
+import { loadUiFirst, renderUi, setFontScale, TAB_LABEL_SCALE, wrapUi } from '../support/ui';
 
 loadUiFirst(() => renderUi(<GalleryScreen />));
 
@@ -68,11 +62,18 @@ it.each(SCREENS)('never breaks a word of the tab bar at %i dp and text %f', (wid
 
 // Google's sizes are fixed: 312 dp is wider than the column of the narrowest phones.
 it.each([
-  [320, 0],
-  [390, 1],
-])('chooses the button of Google that fits a %i dp screen', async (width, size) => {
+  [320, 0, 230],
+  [390, 1, 312],
+])('chooses buttons that fit a %i dp screen, both as wide', async (width, google, apple) => {
   setFontScale(1, width);
-  const view = await render(wrapUi(<GoogleButton onPress={() => undefined} />));
-  const button = nodesOf(view.toJSON()).find(({ type }) => type === 'GoogleSigninButton');
-  expect(button?.props.size).toBe(size);
+  await render(
+    wrapUi(
+      <>
+        <GoogleButton onPress={() => undefined} />
+        <AppleButton onPress={() => undefined} />
+      </>,
+    ),
+  );
+  expect(screen.getByTestId(`size ${google}`)).toBeOnTheScreen();
+  expect(screen.getByTestId(`size ${apple}`)).toBeOnTheScreen();
 });

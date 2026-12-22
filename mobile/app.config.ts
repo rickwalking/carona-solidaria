@@ -83,8 +83,14 @@ function assertNativeConfigOnEas(): void {
   if (env('EAS_BUILD') !== 'true') return;
   const names =
     env('EAS_BUILD_PLATFORM') === 'ios'
-      ? ['GOOGLE_SERVICE_INFO_PLIST', 'GOOGLE_MAPS_IOS_KEY', 'GOOGLE_SIGN_IN_IOS_URL_SCHEME']
-      : ['GOOGLE_SERVICES_JSON', 'GOOGLE_MAPS_ANDROID_KEY'];
+      ? [
+          'GOOGLE_SERVICE_INFO_PLIST',
+          'GOOGLE_MAPS_IOS_KEY',
+          'GOOGLE_SIGN_IN_IOS_URL_SCHEME',
+          'GOOGLE_WEB_CLIENT_ID',
+          'GOOGLE_IOS_CLIENT_ID',
+        ]
+      : ['GOOGLE_SERVICES_JSON', 'GOOGLE_MAPS_ANDROID_KEY', 'GOOGLE_WEB_CLIENT_ID'];
   for (const name of names) required(name, 'EAS environment variable needed by the native build');
 }
 
@@ -105,7 +111,8 @@ export default function appConfig(): ExpoConfig {
   const sentryProject = env('SENTRY_PROJECT');
 
   const sentryDsn = readSentryDsn();
-  const mockSession = variant === 'development' ? env('MOCK_SESSION') : undefined;
+  const googleWebClientId = env('GOOGLE_WEB_CLIENT_ID');
+  const googleIosClientId = env('GOOGLE_IOS_CLIENT_ID');
 
   return {
     name: `${env('CHURCH_APP_NAME') ?? 'Carona Solidária'}${nameSuffix}`,
@@ -200,7 +207,8 @@ export default function appConfig(): ExpoConfig {
       variant,
       apiBaseUrl: readApiBaseUrl(variant),
       ...(sentryDsn !== undefined && { sentryDsn }),
-      ...(mockSession !== undefined && { mockSession }),
+      ...(googleWebClientId !== undefined && { googleWebClientId }),
+      ...(googleIosClientId !== undefined && { googleIosClientId }),
       ...(projectId !== undefined && { eas: { projectId } }),
     },
   };

@@ -90,7 +90,7 @@ stories:
     depends-on: [CS-003, CS-002]
   CS-015:
     title: "Mobile sign-in, onboarding and account status"
-    status: backlog
+    status: in-progress
     tier: T3
     epic: CS-000
     depends-on: [CS-014, CS-004, CS-011]

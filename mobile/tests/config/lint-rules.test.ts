@@ -83,6 +83,8 @@ const RESTRICTED = [
   '@sentry/react-native',
   '@react-native-firebase/analytics',
   '@react-native-async-storage/async-storage',
+  '@react-native-google-signin/google-signin',
+  'expo-apple-authentication',
 ];
 
 VIOLATIONS.push(

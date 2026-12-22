@@ -1,5 +1,6 @@
 import {
   ApiProblem,
+  isExpectedProblem,
   KNOWN_PROBLEM_TYPES,
   NetworkError,
   parseProblem,
@@ -43,6 +44,15 @@ it('maps every failure to a translated message', () => {
   const keys = failures.map((failure) => problemMessageKey(failure));
   expect(new Set(keys).size).toBe(KNOWN_PROBLEM_TYPES.length + 3);
   for (const key of keys) expect(i18n.exists(key)).toBe(true);
+});
+
+it('reports a refused sign-in, which can mean that our setup is broken', () => {
+  const expected = (type: string) => isExpectedProblem(parseProblem(401, JSON.stringify({ type })));
+  expect(expected('invalid-id-token')).toBe(false);
+  expect(expected('invalid-authorization-code')).toBe(false);
+  for (const type of ['consent-required', 'not-onboarded', 'restore-window-closed', 'new-type']) {
+    expect(expected(type)).toBe(type !== 'new-type');
+  }
 });
 
 it.each([

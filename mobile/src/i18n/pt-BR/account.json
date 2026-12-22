@@ -1,4 +1,6 @@
 {
+  "contact": "Falar com a coordenação",
+  "signOut": "Sair",
   "awaitingApproval": {
     "title": "Cadastro enviado",
     "body": "Um coordenador vai confirmar seu cadastro em breve. Você pode fechar o app; quando for aprovado, ele abre direto nos eventos."
@@ -9,7 +11,30 @@
   },
   "suspended": {
     "title": "Conta suspensa",
-    "body": "Sua conta está suspensa pela coordenação. Suas caronas foram canceladas. Fale com a coordenação para entender o motivo."
+    "body": "Sua conta está suspensa pela coordenação. Suas caronas foram canceladas. Fale com a coordenação para entender o motivo.",
+    "bodyConsent": "Sua conta está suspensa porque você retirou o consentimento sobre sua participação na igreja. Suas caronas foram canceladas. Para voltar, dê o consentimento de novo e fale com a coordenação.",
+    "giveConsent": "Dar consentimento de novo",
+    "consentGiven": "Consentimento registrado. Agora fale com a coordenação.",
+    "bodyUnknown": "Sua conta está suspensa. Fale com a coordenação para entender o motivo."
   },
-  "restore": { "title": "Restaurar conta", "body": "Você pediu para excluir sua conta." }
+  "restore": {
+    "title": "Restaurar conta",
+    "body": "Você pediu para excluir sua conta.",
+    "bodyDates": "Você pediu para excluir sua conta em {{requested}} Ela será apagada de vez em {{due}}",
+    "action": "Restaurar minha conta",
+    "keep": "Manter exclusão e sair",
+    "done": "Sua conta foi restaurada."
+  },
+  "erasing": {
+    "title": "Conta sendo apagada",
+    "body": "Seus dados estão sendo apagados e não dá mais para restaurar esta conta. Quando terminar, você pode se cadastrar de novo."
+  },
+  "delete": {
+    "registration": "Excluir meu cadastro",
+    "data": "Excluir meus dados",
+    "consequence": "Sua conta é excluída agora. Você sai do app e ninguém mais vê seu nome. Todos os seus dados são apagados de vez em até 30 dias.",
+    "restore": "Se mudar de ideia, entre de novo nesse prazo para restaurar a conta.",
+    "cancel": "Cancelar",
+    "action": "Excluir minha conta"
+  }
 }
