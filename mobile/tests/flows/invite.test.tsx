@@ -162,6 +162,15 @@ describe('inviting', () => {
     expect(await screen.findByText(/^Os trajetos não combinam/)).toBeOnTheScreen();
   });
 
+  it('says why when my offer fills up while the page is open', async () => {
+    await open(PAGE);
+    await button('Convidar para minha carona');
+    have({ status: 'full' });
+    await act(async () => queryClient.invalidateQueries());
+    expect(await screen.findByText(/^Sua carona já está cheia/)).toBeOnTheScreen();
+    expect(await button('Convidar para minha carona')).toBeDisabled();
+  });
+
   it('says that I invited already', async () => {
     have({ bookings: [INVITED] });
     await open(EVENT);

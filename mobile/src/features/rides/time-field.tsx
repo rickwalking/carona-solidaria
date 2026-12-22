@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, View, type TextInput } from 'react-native';
 
 import { formatTime } from '@/lib/format';
 import { ErrorText, Heading, LineAction, space, TextField, useTextScale, ValueField } from '@/ui';
@@ -13,6 +13,8 @@ interface TimeFieldProps {
   /** What the typed time means. Null: nothing yet. */
   time: Date | null;
   error: string | null;
+  /** The form was sent, so the error shows even while the field has the focus. */
+  tried: boolean;
 }
 
 const PARTS = [
@@ -20,12 +22,19 @@ const PARTS = [
   { name: 'minute', inputMode: 'numeric', maxLength: 2 },
 ] as const;
 
+const FIRST = PARTS[0].name;
+
 /** When the ride leaves. Two number fields: a wheel is hard to use. */
-export function TimeField({ value, onChange, time, error }: TimeFieldProps) {
+export function TimeField({ value, onChange, time, error, tried }: TimeFieldProps) {
   const { t } = useTranslation('rides');
   const { stacked } = useTextScale();
   const [changing, setChanging] = useState(false);
   const [left, setLeft] = useState(false);
+  const hour = useRef<ComponentRef<typeof TextInput>>(null);
+  useEffect(() => {
+    // "Mudar" is gone, and the focus of a screen reader with it.
+    if (changing) hour.current?.focus();
+  }, [changing]);
   const label = t('offerForm.time');
   if (!changing) {
     return (
@@ -44,7 +53,7 @@ export function TimeField({ value, onChange, time, error }: TimeFieldProps) {
       />
     );
   }
-  const shown = left || error === null ? error : null;
+  const shown = left || tried ? error : null;
   return (
     <View style={{ gap: space.s }}>
       <Heading>{label}</Heading>
@@ -52,6 +61,7 @@ export function TimeField({ value, onChange, time, error }: TimeFieldProps) {
         {PARTS.map(({ name: part, ...input }) => (
           <TextField
             key={part}
+            {...(part === FIRST && { ref: hour })}
             label={t(`offerForm.${part}`)}
             spoken={{ label: `${label}, ${t(`offerForm.${part}`)}`, error: shown ?? undefined }}
             value={value[part]}

@@ -10,9 +10,10 @@ import {
   declineBooking,
 } from '@/api/generated/endpoints';
 import type { BookingRead, EventRides, OfferRead } from '@/api/generated/model';
-import { problemMessageKey } from '@/api/problem';
+import { NetworkError, problemMessageKey } from '@/api/problem';
 import { DataMessage, NothingYet, useNow, usePullToRefresh } from '@/features/events';
 import { track } from '@/lib/analytics';
+import { formatDate, isSameDay } from '@/lib/format';
 import { askForNotificationsAfterRide } from '@/lib/notifications';
 import { devotionalFor, useConfigStore } from '@/lib/config/app-config';
 import {
@@ -31,6 +32,7 @@ import {
 } from '@/ui';
 
 import { ConfirmAction } from './confirm-action';
+import { fitsEvent } from './departure';
 import { useFacts, useWhen } from './facts';
 import { usePassengerName } from './offer-row';
 import { PassengerContact } from './passenger-contact';
@@ -45,8 +47,10 @@ import {
 import {
   canStillCancel,
   departureOf,
+  endsWithOffer,
   hasContact,
   isLate,
+  isOpenOffer,
   isRunning,
   waitsForMe,
   warnsLate,
@@ -107,8 +111,12 @@ interface OfferProps {
 /** Why something about a passenger did not work. The passenger may be gone from the list by then. */
 interface Refusal {
   id: string;
+  /** Of the booking when it was tried. */
+  status: BookingRead['status'];
   name: string;
   reason: string;
+  /** The answer was lost: it may have worked. */
+  isUnknown: boolean;
 }
 
 function Offer({ event, offer, query, now, onBack }: OfferProps) {
@@ -121,9 +129,19 @@ function Offer({ event, offer, query, now, onBack }: OfferProps) {
   const keepCancelled = useKeepCancelledOffer();
   const cancel = useRideAction(
     (_: void, request) => cancelOffer(offer.id, request),
-    () => keepCancelled(offer),
+    () => keepCancelled(offer, (one) => endsWithOffer(one, event, new Date())),
   );
   const { bookings } = offer;
+  const leaves = new Date(offer.departure_at);
+  const date = formatDate(leaves);
+  const isBehind = isOpenOffer(offer) && !fitsEvent(event, offer);
+  const isEarlier =
+    offer.direction !== 'from_event' && !isSameDay(leaves, new Date(event.starts_at));
+  const otherDay = isBehind
+    ? t('rides:manage.eventMoved', { date })
+    : isEarlier
+      ? t('rides:manage.leavesOn', { date })
+      : null;
   const canAnswer = event.is_active && isRunning(offer, now);
   const requests = canAnswer ? bookings.filter(waitsForMe) : [];
   const invitations = canAnswer
@@ -132,12 +150,15 @@ function Offer({ event, offer, query, now, onBack }: OfferProps) {
   const passengers = bookings.filter(
     ({ status }) => status === 'accepted' || status === 'completed',
   );
-  const accepted = passengers.filter(({ status }) => status === 'accepted');
+  const leaving = passengers.filter((one) => endsWithOffer(one, event, now));
   const canCancel = canStillCancel(offer, event, now);
-  const isListed = [...requests, ...invitations, ...passengers].some(
-    (one) => one.id === refusal?.id,
-  );
-  const reasonFor = ({ id }: BookingRead) => (refusal?.id === id ? refusal.reason : null);
+  const refused = bookings.find((one) => one.id === refusal?.id);
+  // Something else happened since: what went wrong before says nothing about it.
+  const isSame = refused !== undefined && refused.status === refusal?.status;
+  const isListed = isSame && [...requests, ...invitations, ...passengers].includes(refused);
+  // After a lost answer the ride shows what was done, so there is nothing left to say.
+  const isLost = refusal !== null && !isListed && (isSame || !refusal.isUnknown);
+  const reasonFor = (one: BookingRead) => (isSame && one === refused ? refusal.reason : null);
   const isEmpty = requests.length + invitations.length + passengers.length === 0;
   return (
     <Screen
@@ -169,9 +190,10 @@ function Offer({ event, offer, query, now, onBack }: OfferProps) {
                 ? t('rides:manage.cancelled')
                 : t('rides:manage.taken', { taken: offer.seats_taken, total: offer.seats_total })}
             </AppText>
+            {otherDay !== null && <AppText variant="strong">{otherDay}</AppText>}
             {offer.status === 'completed' && <AppText>{t('rides:manage.over')}</AppText>}
           </View>
-          {refusal && !isListed && (
+          {isLost && (
             <ErrorText>
               {t('rides:manage.refused', { name: refusal.name, reason: refusal.reason })}
             </ErrorText>
@@ -220,9 +242,9 @@ function Offer({ event, offer, query, now, onBack }: OfferProps) {
           {canCancel && (
             <ConfirmAction
               label={t('rides:manage.cancel')}
-              consequence={t('rides:manage.cancelText', { count: accepted.length })}
+              consequence={t('rides:manage.cancelText', { count: leaving.length })}
               warning={
-                accepted.some((booking) => warnsLate(booking, now)) ? t('rides:confirm.late') : null
+                leaving.some((booking) => warnsLate(booking, now)) ? t('rides:confirm.late') : null
               }
               busy={cancel.busy}
               error={cancel.error && t(problemMessageKey(cancel.error, 'driver'))}
@@ -269,7 +291,9 @@ function useRefusal({ booking, onRefused }: Omit<AboutPassenger, 'refused'>) {
     onRefused(null);
     const failure = await run();
     if (failure) {
-      onRefused({ id: booking.id, name, reason: t(problemMessageKey(failure, 'driver')) });
+      const reason = t(problemMessageKey(failure, 'driver'));
+      const isUnknown = failure instanceof NetworkError;
+      onRefused({ id: booking.id, status: booking.status, name, reason, isUnknown });
     }
   };
   return { name, attempt };

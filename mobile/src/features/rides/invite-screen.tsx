@@ -4,7 +4,12 @@ import { useTranslation } from 'react-i18next';
 import { StyleSheet, View } from 'react-native';
 
 import { inviteRequest } from '@/api/generated/endpoints';
-import type { Direction, InviteCreate, NearbyRequestPublic } from '@/api/generated/model';
+import type {
+  Direction,
+  InviteCreate,
+  NearbyRequestPublic,
+  OfferRead,
+} from '@/api/generated/model';
 import { problemMessageKey } from '@/api/problem';
 import { DataMessage, NothingYet, useEvent, useMyRides, useNow } from '@/features/events';
 import { useMyLocation } from '@/features/home-area';
@@ -37,7 +42,7 @@ import {
   useRideAction,
   useRidesOf,
 } from './queries';
-import { directionsToInvite, freeSeatsOf, takesPassengers } from './ride';
+import { directionsToInvite, freeSeatsOf, isOpenOffer, takesPassengers } from './ride';
 import { toManage } from './routes';
 import { useYou } from './use-you';
 
@@ -84,6 +89,14 @@ interface InviteProps {
   onBack: () => void;
 }
 
+/** My offer may have filled up, left or been cancelled while the page was open. */
+const whyNone = (offers: readonly OfferRead[]) =>
+  offers.some(({ status }) => status === 'full')
+    ? 'errors:driver.offer-full'
+    : offers.some(isOpenOffer)
+      ? 'errors:driver.offer-departed'
+      : 'errors:offer-required';
+
 const HALF = 64;
 
 function Invite({ request, event, onBack }: InviteProps) {
@@ -110,7 +123,7 @@ function Invite({ request, event, onBack }: InviteProps) {
     .find((booking) => booking.request_id === request.id && booking.status === 'pending');
   const reason =
     direction === null || !offer
-      ? t(offers.length === 0 ? 'errors:offer-required' : 'errors:direction-mismatch')
+      ? t(offers.length > 0 ? 'errors:direction-mismatch' : whyNone(mine?.offers ?? []))
       : freeSeatsOf(offer) < seats
         ? t('rides:people.full', { count: freeSeatsOf(offer) })
         : reasons[direction];

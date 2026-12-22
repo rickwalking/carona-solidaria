@@ -2,11 +2,15 @@ import { useTranslation } from 'react-i18next';
 import { StyleSheet, View } from 'react-native';
 
 import type { RevealToDriver } from '@/api/generated/model';
-import { directionsUrl } from '@/features/events';
 import { formatPhone, speakPhone } from '@/lib/format';
+import type { Point } from '@/lib/location';
 import { AppText, ErrorText, LineAction, MeetingMap, space, useTextScale } from '@/ui';
 
 import { callAddress, chatAddress, Revealed, useOpenAddress } from './contact';
+
+/** The way there, on both platforms (CS-003 plan section 7.2): the phone opens its maps app. */
+const directionsUrl = ({ lat, lng }: Point) =>
+  `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`;
 
 interface PassengerContactProps {
   bookingId: string;

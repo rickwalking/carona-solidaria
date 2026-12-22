@@ -46,7 +46,7 @@ Plan of the mobile app: `_bmad-output/arch/CS-003.arch-plan.md`; screens and cop
   `useConfigStore` (`src/lib/config/app-config.ts`).
 - `src/lib/linking` is the only way in from outside (push, notice, link). `parseLink` accepts known
   kinds and valid ids, `openLink` keeps the target until the session gate is passed, and `hrefFor`
-  names the screen: CS-018 changes it there for the member's own offer. `app/+native-intent.ts` keeps the router from opening any other address.
+  names the screen. `app/+native-intent.ts` keeps the router from opening any other address.
 - `src/lib/notifications` guards the push token: memory only, never stored, logged or in a query.
   Ride screens call `askForNotificationsAfterRide()` after an action that the API accepted (S-81).
 - Import boundaries are ESLint rules: features only through their `index.ts`, secure storage
@@ -93,7 +93,9 @@ Look and rules: `_bmad-output/design/DESIGN.md`; reference pictures next to it.
   on cancel, at the end of its time, at sign-out and after 5 minutes in the background
   (`lib/query/background.ts`). A new screen that shows it needs the same tests
   (`tests/flows/booking.test.tsx`).
-- Maps show people as regions (`RegionMap`), never as markers at a point. In development they are off until
+- `MeetingMap` draws the exact place where a confirmed passenger waits. Only `passenger-contact.tsx` on
+  "Minha oferta" (S-41) may use it, and `tests/ui/map.test.tsx` checks that.
+- Maps show people as regions (`RegionMap`), never as markers at a point, except for `MeetingMap`. In development they are off until
   `MAPS_ENABLED=true`, because Android crashes without a Maps key.
 
 - `src/features/profile`: S-60 and S-63 to S-65. A row of S-60 for a screen of another story appears

@@ -1,9 +1,11 @@
+import type { Direction } from '@/api/generated/model';
 import { atTime } from '@/lib/format';
 import type { CachedEvent } from '@/lib/query/persistence';
 
 type Times = Pick<CachedEvent, 'starts_at' | 'ends_at'>;
 
 const MINUTE = 60_000;
+const DAY = 24 * 60 * MINUTE;
 const USUAL_LEAD = 45 * MINUTE;
 /** An offer made shortly before the event leaves soon, at a time that is easy to say. */
 const SHORT_LEAD = 10 * MINUTE;
@@ -15,6 +17,24 @@ export function usualDeparture({ starts_at }: Times, now: Date): Date {
   const usual = new Date(Date.parse(starts_at) - USUAL_LEAD);
   if (usual > now) return usual;
   return new Date(Math.ceil((now.getTime() + SHORT_LEAD) / ROUND) * ROUND);
+}
+
+/**
+ * Whether a ride can still leave then: the event may have moved after the offer was made, and the
+ * offer keeps its time. The same limits as the API.
+ */
+export function fitsEvent(
+  { starts_at, ends_at }: Times,
+  ride: { direction: Direction; departure_at: string },
+): boolean {
+  const [start, end, leaves] = [starts_at, ends_at, ride.departure_at].map(Date.parse) as [
+    number,
+    number,
+    number,
+  ];
+  return ride.direction === 'from_event'
+    ? leaves >= start && leaves <= end + DAY
+    : leaves >= start - DAY && leaves < end;
 }
 
 export interface TypedTime {
@@ -32,6 +52,6 @@ export function departureAt({ starts_at, ends_at }: Times, typed: TypedTime): Da
   const start = new Date(starts_at);
   const thatDay = atTime(start, hour, minute);
   if (thatDay < new Date(ends_at)) return thatDay;
-  const dayBefore = atTime(new Date(start.getTime() - 24 * 60 * MINUTE), hour, minute);
+  const dayBefore = atTime(new Date(start.getTime() - DAY), hour, minute);
   return start.getTime() - dayBefore.getTime() <= EVENING_BEFORE ? dayBefore : null;
 }

@@ -1,5 +1,5 @@
 import type { BookingRead } from '@/api/generated/model';
-import { departureAt, usualDeparture } from '@/features/rides/departure';
+import { departureAt, fitsEvent, usualDeparture } from '@/features/rides/departure';
 import { endingOf, situationOf } from '@/features/rides/progress';
 import {
   bookingFor,
@@ -206,6 +206,22 @@ describe('when a ride leaves', () => {
       expect(departureAt(WORSHIP, { hour: typed[0] ?? '', minute: typed[1] ?? '' })).toBeNull();
     }
   });
+
+  it.each([
+    ['to_event', '08:15', '2027-01-10', true],
+    ['to_event', '09:00', '2027-01-09', true],
+    ['to_event', '08:59', '2027-01-09', false],
+    ['round_trip', '11:30', '2027-01-10', false],
+    ['from_event', '08:59', '2027-01-10', false],
+    ['from_event', '11:30', '2027-01-11', true],
+    ['from_event', '11:31', '2027-01-11', false],
+  ] as const)(
+    'fits the event within the limits of the API: %s %s %s',
+    (direction, time, day, is) => {
+      const departure_at = at(time, day).toISOString();
+      expect(fitsEvent(WORSHIP, { direction, departure_at })).toBe(is);
+    },
+  );
 
   it('can be the evening before an event at midnight', () => {
     const vigil = { starts_at: at('00:30').toISOString(), ends_at: at('05:00').toISOString() };

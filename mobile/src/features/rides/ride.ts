@@ -149,6 +149,13 @@ export const canStillCancel = (
   return isOpenOffer(offer) && event.is_active && now.getTime() < until;
 };
 
+/** Who is taken off when the offer is cancelled. Nobody undoes a way there that is over. */
+export const endsWithOffer = (
+  booking: BookingRead,
+  event: Pick<CachedEvent, 'ends_at'>,
+  now: Date,
+): boolean => isActive(booking) && (hasWayBack(booking.direction) || now < new Date(event.ends_at));
+
 /** Only with one of these the API shows who asks for a ride. */
 export const takesPassengers = (offer: OfferRead, now: Date): boolean =>
   offer.status === 'open' && isRunning(offer, now);

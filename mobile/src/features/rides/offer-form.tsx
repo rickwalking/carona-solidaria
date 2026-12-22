@@ -25,7 +25,7 @@ import {
   useTextScale,
 } from '@/ui';
 
-import { departureAt, usualDeparture } from './departure';
+import { departureAt, fitsEvent, usualDeparture, type TypedTime } from './departure';
 import { DirectionField, useTakenReasons } from './direction-field';
 import { useWhen } from './facts';
 import { PlaceField } from './place-field';
@@ -52,14 +52,20 @@ export interface OfferValues {
 interface OfferFormProps {
   title: string;
   event: Omit<CachedEvent, 'description'>;
-  /** Set while it is changed instead of made. */
+  /** Set while it is changed instead of made. The fields keep the values of the first one. */
   offer?: OfferRead;
   sendLabel: string;
   busy: boolean;
   error: (direction: Direction) => string | null;
-  onSend: (values: OfferValues) => void;
+  /** `start`: the offer that the fields were filled from. */
+  onSend: (values: OfferValues, start: OfferRead | undefined) => void;
   onBack: () => void;
 }
+
+const partsOf = (time: Date): TypedTime => {
+  const { hour, minute } = hourAndMinute(time);
+  return { hour: String(hour), minute };
+};
 
 /** The form of S-35 and S-42. */
 export function OfferForm({
@@ -80,18 +86,11 @@ export function OfferForm({
   const area = useMyLocation().data?.area_point;
   const { stacked } = useTextScale();
   const choice = directionsToDrive(useRidesOf(event.id), offer);
+  const [opened] = useState(() => new Date());
+  // My offer can be read again while the form is open: only what I change may differ from this.
+  const [start] = useState(offer);
   const [chosen, setChosen] = useState<Direction | null>(offer?.direction ?? null);
-  // An offer only for the way back has no time that anybody chose.
-  const [first] = useState(() =>
-    offer && offer.direction !== 'from_event'
-      ? new Date(offer.departure_at)
-      : usualDeparture(event, new Date()),
-  );
-  const [typed, setTyped] = useState(() => {
-    const { hour, minute } = hourAndMinute(first);
-    return { hour: String(hour), minute };
-  });
-  const [isTyped, setIsTyped] = useState(false);
+  const [typed, setTyped] = useState<TypedTime | null>(null);
   const [seats, setSeats] = useState(offer?.seats_total ?? USUAL_SEATS);
   const [car, setCar] = useState(offer?.vehicle_description ?? '');
   const [notes, setNotes] = useState(offer?.notes ?? '');
@@ -106,14 +105,18 @@ export function OfferForm({
   const isTaken = direction === null || reason !== undefined;
 
   const isWayBack = direction === 'from_event';
-  const time = isTyped ? departureAt(event, typed) : first;
+  // An event that was moved leaves the offer behind, on the old day.
+  const isBehind = start !== undefined && !fitsEvent(event, start);
+  const kept = isBehind ? undefined : start;
+  // An offer only for the way back has no time that anybody chose.
+  const first =
+    kept && kept.direction !== 'from_event'
+      ? new Date(kept.departure_at)
+      : usualDeparture(event, opened);
+  const time = typed === null ? first : departureAt(event, typed);
   // Nobody knows when the event is really over: a way back leaves at its planned end.
-  const departure =
-    isWayBack && offer?.direction !== 'from_event'
-      ? new Date(event.ends_at)
-      : isWayBack && offer
-        ? new Date(offer.departure_at)
-        : time;
+  const planned = new Date(kept?.direction === 'from_event' ? kept.departure_at : event.ends_at);
+  const departure = isWayBack ? planned : time;
   const timeError =
     isWayBack || (time !== null && time > now)
       ? null
@@ -125,16 +128,16 @@ export function OfferForm({
   const isPlaceMissing = !offer && origin === null && area === null;
   const people = offer?.bookings.filter(({ status }) => status === 'accepted') ?? [];
   const isMoved =
-    offer !== undefined &&
+    start !== undefined &&
     people.length > 0 &&
-    (origin !== null || departure?.getTime() !== Date.parse(offer.departure_at));
+    (origin !== null || departure?.getTime() !== Date.parse(start.departure_at));
   const isWrong = timeError !== null || isBelow || carText === '' || isPlaceMissing;
 
   const send = () => {
     setTried(true);
     if (isTaken || isWrong || departure === null) return;
     setChosen(direction);
-    onSend({ direction, departure, seats, car: carText, notes: notes.trim(), origin });
+    onSend({ direction, departure, seats, car: carText, notes: notes.trim(), origin }, start);
   };
   const sendError = busy || direction === null ? null : error(direction);
   const region = origin === null ? (offer?.origin_area_point ?? area) : areaOf(origin);
@@ -153,15 +156,14 @@ export function OfferForm({
             onChange={setChosen}
             label={t('rides:offerForm.direction')}
           />
+          {isBehind && <AppText variant="strong">{t('rides:offerForm.eventMoved')}</AppText>}
           {!isWayBack && (
             <TimeField
-              value={typed}
-              onChange={(next) => {
-                setTyped(next);
-                setIsTyped(true);
-              }}
+              value={typed ?? partsOf(first)}
+              onChange={setTyped}
               time={time}
               error={timeError}
+              tried={tried}
             />
           )}
           {direction !== 'to_event' && <AppText>{t('rides:offerForm.wayBack')}</AppText>}

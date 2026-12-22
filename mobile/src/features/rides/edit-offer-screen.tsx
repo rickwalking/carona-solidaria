@@ -66,12 +66,12 @@ interface EditOfferProps {
 function EditOffer({ offer, event, onBack }: EditOfferProps) {
   const { t } = useTranslation('rides');
   const router = useRouter();
-  const textOf = useOfferError(event.id);
+  const textOf = useOfferError(event.id, 'driver');
   const keep = useKeepOffer();
   const { run, busy, error } = useRideAction(
     (body: OfferUpdate, request) => updateOffer(offer.id, body, request),
     (answer) => {
-      keep(answer);
+      keep(answer, event);
       router.dismissTo(toManage(offer.id, 'saved'));
     },
   );
@@ -83,8 +83,8 @@ function EditOffer({ offer, event, onBack }: EditOfferProps) {
       sendLabel={t('offerForm.save')}
       busy={busy}
       error={(direction) => (error ? textOf(error, direction) : null)}
-      onSend={(values) => {
-        const changes = changesOf(offer, values);
+      onSend={(values, start = offer) => {
+        const changes = changesOf(start, values);
         if (Object.keys(changes).length === 0) onBack();
         else void run(changes);
       }}

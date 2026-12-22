@@ -142,7 +142,8 @@
     "riding": "Você já tem carona confirmada para a {{leg}} deste evento. Para oferecer carona na {{leg}}, cancele essa reserva antes.",
     "editTitle": "Editar oferta",
     "moved": "Os passageiros confirmados serão avisados da mudança e podem cancelar sem problema.",
-    "save": "Salvar mudanças"
+    "save": "Salvar mudanças",
+    "eventMoved": "O evento mudou de data ou de horário. Confira o horário de saída antes de salvar."
   },
   "manage": {
     "title": "Minha oferta",
@@ -154,6 +155,8 @@
     "toAnswer_other": "{{count}} pedidos para responder",
     "cancelled": "Oferta cancelada",
     "over": "Carona concluída.",
+    "leavesOn": "Saída em {{date}}.",
+    "eventMoved": "O evento mudou, mas sua oferta continua para {{date}}. Edite a oferta para mudar a saída.",
     "requests": "Pedidos para responder",
     "invitations": "Convites enviados",
     "passengers": "Confirmados",

@@ -11,7 +11,7 @@ import type { CachedEvent } from '@/lib/query/persistence';
 import { ErrorText, Screen } from '@/ui';
 
 import { OfferForm } from './offer-form';
-import { isId, useRideAction, useRidesOf } from './queries';
+import { isId, useKeepOffer, useRideAction, useRidesOf } from './queries';
 import { covers, directionsToDrive } from './ride';
 import { toManage } from './routes';
 
@@ -45,17 +45,19 @@ export function NewOfferScreen() {
 }
 
 /** Why the offer was refused, in the words of S-35 when I have a seat on that way. */
-export function useOfferError(eventId: string) {
+export function useOfferError(eventId: string, context?: 'driver') {
   const { t } = useTranslation(['rides', 'errors', 'ui']);
   const mine = useRidesOf(eventId);
   return (error: Error, direction: Direction): string => {
+    const isConflict = error instanceof ApiProblem && error.type === 'role-conflict';
     const riding =
-      mine && error instanceof ApiProblem && error.type === 'role-conflict'
+      mine && isConflict
         ? LEGS.find((leg) => covers(direction, leg) && legStatus(mine, leg).kind === 'riding')
         : undefined;
     return riding
       ? t('rides:offerForm.riding', { leg: t(`ui:directionSpoken.${riding}`) })
-      : t(problemMessageKey(error));
+      : // For a driver that one is about the passenger.
+        t(problemMessageKey(error, isConflict ? undefined : context));
   };
 }
 
@@ -63,10 +65,13 @@ function NewOffer({ event, onBack }: { event: CachedEvent; onBack: () => void })
   const { t } = useTranslation('rides');
   const router = useRouter();
   const textOf = useOfferError(event.id);
+  const keep = useKeepOffer();
   const { taken } = directionsToDrive(useRidesOf(event.id));
   const { run, busy, error } = useRideAction(
     (body: OfferCreate, request) => createOffer(event.id, body, request),
-    ({ id, direction, seats_total }) => {
+    (offer) => {
+      const { id, direction, seats_total } = offer;
+      keep(offer, event);
       track('offer_created', { direction, seats_bucket: seatsBucket(seats_total) });
       router.replace(toManage(id, 'sent'));
       void askForNotificationsAfterRide();

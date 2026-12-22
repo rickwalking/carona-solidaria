@@ -3,13 +3,12 @@ import { useTranslation } from 'react-i18next';
 import { Linking, Platform, StyleSheet, View } from 'react-native';
 
 import type { VenuePoint } from '@/api/generated/model';
-import type { Point } from '@/lib/location';
 import { useOnline } from '@/lib/query/online';
 import type { CachedEvent } from '@/lib/query/persistence';
 import { AppText, ErrorText, LineAction, space, useTextScale } from '@/ui';
 
 /** The maps app opens these addresses itself; without one the browser does. */
-export const directionsUrl = ({ lat, lng }: Point) =>
+const directionsUrl = ({ lat, lng }: VenuePoint) =>
   Platform.OS === 'ios'
     ? `https://maps.apple.com/?daddr=${lat},${lng}`
     : `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`;

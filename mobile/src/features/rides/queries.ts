@@ -87,7 +87,9 @@ export function useMyOffer(id: string) {
   const coming = withOffer(rides.data?.items, id);
   const waysBack = useWaysBack(isId(id) && rides.data !== undefined && coming === undefined);
   const mine = coming ?? withOffer(waysBack.data, id);
-  const query = rides.data === undefined ? rides : waysBack;
+  // The list of rides to come may be too old to have it, so a failure there counts too.
+  const query = rides.data === undefined || rides.error ? rides : waysBack;
+  const isLoading = rides.isFetching || waysBack.isFetching;
   return {
     mine,
     offer: mine?.offers.find((offer) => offer.id === id),
@@ -95,7 +97,7 @@ export function useMyOffer(id: string) {
     shown: coming ? rides : waysBack,
     /** Set while the offer may still come: the list can be older than the offer. */
     waitsFor:
-      isId(id) && !mine && (query.data === undefined || rides.isFetching || waysBack.isFetching)
+      isId(id) && !mine && (query.data === undefined || query.error !== null || isLoading)
         ? { ...query, data: undefined }
         : undefined,
   };
@@ -193,28 +195,38 @@ function changeOffers(client: QueryClient, change: (offer: OfferRead) => OfferRe
   );
 }
 
-/** The new state of my offer, until the list is read again. */
+type EventOfRides = EventRides['event'];
+
+/** My offer as the API answered, new or changed, until the list is read again. */
 export function useKeepOffer() {
   const queryClient = useQueryClient();
   return useCallback(
-    (offer: OfferRead) => changeOffers(queryClient, (old) => (old.id === offer.id ? offer : old)),
+    (offer: OfferRead, event: EventOfRides) => {
+      changeOffers(queryClient, (old) => (old.id === offer.id ? offer : old));
+      queryClient.setQueryData<EventRidesPage>(getListMyRidesQueryKey(), (old) => {
+        if (!old || withOffer(old.items, offer.id)) return old;
+        const mine = old.items.find((rides) => rides.event.id === event.id);
+        const others = old.items.filter((rides) => rides !== mine);
+        const rides = mine ?? { event, offers: [], requests: [], bookings: [] };
+        return { ...old, items: [...others, { ...rides, offers: [...rides.offers, offer] }] };
+      });
+    },
     [queryClient],
   );
 }
 
-/** After the API cancelled my offer, with everybody on it. */
+/** After the API cancelled my offer, with the bookings that `ends` names. */
 export function useKeepCancelledOffer() {
   const queryClient = useQueryClient();
   return useCallback(
-    ({ id }: OfferRead) => {
+    ({ id }: OfferRead, ends: (booking: BookingRead) => boolean) => {
       changeOffers(queryClient, (offer) => {
         if (offer.id !== id) return offer;
-        for (const booking of offer.bookings) forgetReveals(queryClient, booking.id);
-        const bookings = offer.bookings.map((booking) =>
-          booking.status === 'pending' || booking.status === 'accepted'
-            ? { ...booking, status: 'cancelled_by_driver' as const }
-            : booking,
-        );
+        const bookings = offer.bookings.map((booking) => {
+          if (!ends(booking)) return booking;
+          forgetReveals(queryClient, booking.id);
+          return { ...booking, status: 'cancelled_by_driver' as const };
+        });
         return { ...offer, status: 'cancelled', bookings };
       });
     },

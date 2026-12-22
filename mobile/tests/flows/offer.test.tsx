@@ -1,8 +1,8 @@
 import { logEvent } from '@react-native-firebase/analytics';
 import { act, fireEvent, screen, userEvent, waitFor } from '@testing-library/react-native';
-import { HttpResponse } from 'msw';
+import { http, HttpResponse } from 'msw';
 
-import { getGetMeQueryKey } from '@/api/generated/endpoints';
+import { getGetEventQueryKey, getGetMeQueryKey } from '@/api/generated/endpoints';
 import type { MemberRead, OfferRead } from '@/api/generated/model';
 import { getEnv } from '@/lib/config/env';
 import { queryClient } from '@/lib/query/client';
@@ -26,7 +26,7 @@ import {
   WORSHIP,
 } from '../support/passenger';
 import { booking, id, offer, ridesFor } from '../support/rides';
-import { problem } from '../support/server';
+import { problem, server, url } from '../support/server';
 
 const phone = asPassenger();
 const FORM = `/offer/new?event=${WORSHIP.id}`;
@@ -150,6 +150,32 @@ describe('offering a ride', () => {
         { body: { departure_at: '2027-01-10T10:15:00.000Z' } },
       ]),
     );
+  });
+
+  it('follows an event that is moved while the form is open', async () => {
+    creates();
+    await open(FORM);
+    await screen.findByLabelText('Horário de saída, 8h15');
+    const moved = {
+      ...WORSHIP,
+      starts_at: '2027-01-10T19:00:00-03:00',
+      ends_at: '2027-01-10T21:00:00-03:00',
+    };
+    await act(async () => queryClient.setQueryData(getGetEventQueryKey(WORSHIP.id), moved));
+    expect(await screen.findByLabelText('Horário de saída, 18h15')).toBeOnTheScreen();
+  });
+
+  it('opens my offer also when the rides cannot be read again', async () => {
+    phone.api.on('post', CREATE, () => {
+      server.use(http.get(url('/api/v1/me/rides'), () => problem(500)));
+      return HttpResponse.json(MINE, { status: 201 });
+    });
+    await open(FORM);
+    await button('Oferecer carona');
+    await userEvent.type(field('Carro (modelo e cor)'), 'Gol');
+    await press('Oferecer carona');
+    expect(await screen.findByText(/^Sua oferta está no ar\. /)).toBeOnTheScreen();
+    expect(screen.getByText('0 de 3 lugares ocupados')).toBeOnTheScreen();
   });
 
   it('asks for no time on the way back alone', async () => {
@@ -330,6 +356,41 @@ describe('changing my offer', () => {
     } finally {
       Object.assign(getEnv(), { mapsEnabled: false });
     }
+  });
+
+  it('sends back nothing that changed elsewhere while the form was open', async () => {
+    have();
+    changes();
+    await open(EDIT);
+    await button('Salvar mudanças');
+    have({ departure_at: '2027-01-10T08:30:00-03:00', seats_total: 5 });
+    await act(async () => queryClient.invalidateQueries());
+    await userEvent.type(field('Carro (modelo e cor)'), ' novo');
+    await press('Salvar mudanças');
+    await waitFor(() =>
+      expect(phone.api.calls[0]?.body).toEqual({ vehicle_description: 'Gol prata novo' }),
+    );
+  });
+
+  it('proposes a new time when the event moved to another day', async () => {
+    have({ departure_at: '2027-01-08T08:15:00-03:00' });
+    changes();
+    await open(EDIT);
+    expect(await screen.findByText(/^O evento mudou de data ou de horário/)).toBeOnTheScreen();
+    await press('Salvar mudanças');
+    await waitFor(() =>
+      expect(phone.api.calls[0]?.body).toEqual({ departure_at: '2027-01-10T11:15:00.000Z' }),
+    );
+  });
+
+  it('marks a wrong time that still has the focus', async () => {
+    have();
+    await open(EDIT);
+    await press('Mudar o horário de saída');
+    await act(async () => fireEvent.changeText(field('Horário de saída, Hora'), '25'));
+    await press('Salvar mudanças');
+    expect(screen.getByText(/^Este horário de saída não combina/)).toBeOnTheScreen();
+    expect(phone.api.calls).toEqual([]);
   });
 
   it('says what the API refuses', async () => {

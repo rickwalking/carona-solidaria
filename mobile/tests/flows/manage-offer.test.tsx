@@ -238,6 +238,29 @@ describe('answering', () => {
     expect(screen.queryByRole('button', { name: 'Aceitar: José' })).toBeNull();
   });
 
+  it.each([
+    ['accept', 'Aceitar', 'accepted'],
+    ['decline', 'Recusar', 'declined'],
+  ] as const)(
+    'has no error to show when a lost %s was done after all',
+    async (what, label, status) => {
+      have([JOSE]);
+      phone.api.on('post', `/api/v1/bookings/:id/${what}`, () => {
+        have([{ ...JOSE, status }]);
+        return HttpResponse.error();
+      });
+      await open(PAGE);
+      await press(`${label}: José`);
+      await waitFor(() => expect(screen.queryByRole('button', { name: /^Aceitar/ })).toBeNull());
+      await settle();
+      expect(screen.queryByText(/Sem conexão/)).toBeNull();
+      if (what === 'accept') {
+        await press('Cancelar esta reserva: José');
+        expect(screen.queryByText(/Sem conexão/)).toBeNull();
+      }
+    },
+  );
+
   it('is over once the ride has left', async () => {
     jest.setSystemTime(new Date('2027-01-10T08:20:00-03:00'));
     have([JOSE, LUCIA]);
@@ -264,7 +287,7 @@ describe('the contact of a passenger', () => {
     await follow('Ligar: Lúcia');
     await follow('WhatsApp: Lúcia');
     expect(opened.mock.calls).toEqual([
-      [`https://maps.apple.com/?daddr=${MEETING.lat},${MEETING.lng}`],
+      [`https://www.google.com/maps/dir/?api=1&destination=${MEETING.lat},${MEETING.lng}`],
       ['tel:+5511912345678'],
       ['https://wa.me/5511912345678'],
     ]);
@@ -357,6 +380,18 @@ describe('the contact is forgotten', () => {
     expectNoContact();
   });
 
+  it('at the end of the event, for a way there alone', async () => {
+    have([{ ...LUCIA, direction: 'to_event' }]);
+    jest.setSystemTime(new Date('2027-01-10T11:28:00-03:00'));
+    await open(PAGE);
+    await confirmed();
+    jest.setSystemTime(new Date('2027-01-10T11:29:30-03:00'));
+    await later(MINUTE);
+    await waitFor(() => expect(screen.queryByText(NUMBER)).toBeNull());
+    await settle();
+    expectNoContact();
+  });
+
   it('when I sign out', async () => {
     await open(PAGE);
     await confirmed();
@@ -407,6 +442,16 @@ describe('cancelling', () => {
     expect(screen.getByText(/^Faltam menos de 2 horas para a saída/)).toBeOnTheScreen();
   });
 
+  it('does not count a way there that is over', async () => {
+    jest.setSystemTime(new Date('2027-01-10T12:00:00-03:00'));
+    have([LUCIA, { ...LUCIA, id: id(82), direction: 'to_event' }]);
+    await open(PAGE);
+    await press('Cancelar oferta');
+    expect(
+      screen.getByText('O passageiro confirmado será avisado do cancelamento.'),
+    ).toBeOnTheScreen();
+  });
+
   it('says why the offer could not be cancelled', async () => {
     have([]);
     phone.api.on('delete', '/api/v1/offers/:id', () => problem(503, 'rides-busy'));
@@ -426,6 +471,32 @@ describe('cancelling', () => {
     await press('Cancelar convite: José');
     await waitFor(() => expect(screen.queryByText('José')).toBeNull());
   });
+});
+
+it.each([
+  ['2027-01-11', 'O evento mudou, mas sua oferta continua para'],
+  ['2027-01-09', 'O evento mudou, mas sua oferta continua para'],
+  ['2027-01-10', null],
+])('says when the event moved away from the offer: %s', async (day, text) => {
+  have([]);
+  const [mine] = phone.api.rides;
+  if (mine) {
+    mine.event = {
+      ...mine.event,
+      starts_at: `${day}T09:00:00-03:00`,
+      ends_at: `${day}T11:30:00-03:00`,
+    };
+  }
+  await open(PAGE);
+  await button('Editar oferta');
+  if (text === null) expect(screen.queryByText(/^O evento mudou|^Saída em/)).toBeNull();
+  else expect(screen.getByText(new RegExp(`^${text}`))).toBeOnTheScreen();
+});
+
+it('says the date when the ride leaves on the evening before', async () => {
+  have([], { departure_at: '2027-01-09T22:00:00-03:00' });
+  await open(PAGE);
+  expect(await screen.findByText(/^Saída em .*9 de jan/)).toBeOnTheScreen();
 });
 
 describe('without an offer', () => {
