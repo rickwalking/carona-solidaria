@@ -24,7 +24,13 @@ from app.core.system.models import IdempotencyKey
 from app.main import create_app
 from app.modules.caronas.privacy import area_of
 from app.modules.events.service import EventPublished
-from app.modules.membership.models import AdminSession, MemberStatus, Role
+from app.modules.membership.models import (
+    AdminSession,
+    MemberBlock,
+    MemberReport,
+    MemberStatus,
+    Role,
+)
 from app.modules.membership.service import DeletionTasks, MemberApproved
 from app.modules.notifications.service import NotificationTasks
 from app.personal_data import build_holders
@@ -44,6 +50,7 @@ from tests.helpers.settings import make_worker_settings
 
 ADDRESS, BROWSER = "203.0.113.77", "CanaryBrowser/9"
 NAME, PHONE, EMAIL = "Canária da Silva", "+5511987650123", "maria@example.com"
+REPORT_TEXT = "Relato de segurança"
 LAT, LNG = -23.561234, -46.655678
 PUSH_TOKEN = "ExponentPushToken[canary-token]"  # noqa: S105 -- not a credential (CS-009)
 BACKUP = "carona_backup"
@@ -83,6 +90,42 @@ async def count_sessions(database: Database) -> int:
     connection = await asyncpg.connect(database.dsn("postgres"))
     try:
         return int(await connection.fetchval("SELECT count(*) FROM admin_sessions"))
+    finally:
+        await connection.close()
+
+
+async def safety(api: Api, member_id: uuid.UUID) -> None:
+    """Blocks both ways, and a report that the member filed (CS-010). Its text stays after the
+    purge, linked to the tombstone (ADR 0009), so it holds no canary."""
+    other = make_member(api.clock.now())
+    api.session.add(other)
+    await api.session.flush()
+    for blocker, blocked in ((member_id, other.id), (other.id, member_id)):
+        api.session.add(
+            MemberBlock(blocker_id=blocker, blocked_id=blocked, created_at=api.clock.now())
+        )
+    await api.session.execute(
+        insert(MemberReport).values(
+            id=uuid.uuid7(),
+            reporter_id=member_id,
+            reported_id=other.id,
+            is_test=False,
+            reason="harassment",
+            details=REPORT_TEXT,
+            status="open",
+            created_at=api.clock.now(),
+        )
+    )
+    await api.session.commit()
+
+
+async def safety_rows(database: Database, name: str = DATABASE) -> tuple[int, list[str]]:
+    """Blocks left, and the texts of the reports."""
+    connection = await asyncpg.connect(database.dsn("postgres").replace(DATABASE, name))
+    try:
+        blocks = int(await connection.fetchval("SELECT count(*) FROM member_blocks"))
+        texts = [r["details"] for r in await connection.fetch("SELECT details FROM member_reports")]
+        return blocks, texts
     finally:
         await connection.close()
 
@@ -230,6 +273,7 @@ async def test_nothing_personal_survives_the_purge_or_a_restored_backup(
         await api.session.commit()
         await ride(api, token)
         await told(api, token, member.id)
+        await safety(api, member.id)
         return session
 
     async def leave(api: Api, db: AsyncSession, session: dict[str, str]) -> None:
@@ -285,6 +329,7 @@ async def test_nothing_personal_survives_the_purge_or_a_restored_backup(
 
         assert dead_letters == 1
         assert await search(migrated) == {}
+        assert await safety_rows(migrated) == (0, [REPORT_TEXT])
         assert await count_sessions(migrated) == 0
         assert await notices_left(migrated) == [0, 0, 0, 0]
 
@@ -295,6 +340,7 @@ async def test_nothing_personal_survives_the_purge_or_a_restored_backup(
         await cli.replay_purges(make_worker_settings(database_url=url, purge_ledger_dir=tmp_path))
         assert await search(migrated, BACKUP) == {}
         assert await notices_left(migrated, BACKUP) == [0, 0, 0, 0]
+        assert await safety_rows(migrated, BACKUP) == (0, [REPORT_TEXT])
 
     assert any("purges replayed" in line for line in logs)
     assert transport.events, "the dead letter reached Sentry"

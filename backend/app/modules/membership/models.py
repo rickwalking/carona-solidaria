@@ -11,6 +11,7 @@ from sqlalchemy import (
     CheckConstraint,
     Enum,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     String,
     UniqueConstraint,
@@ -26,8 +27,10 @@ from app.core.errors import AppError
 from app.core.identity import Provider, VerifiedIdentity
 from app.modules.membership.events import (
     MemberApproved,
+    MemberBlockedMember,
     MemberOnboarded,
     MemberRejected,
+    MemberReported,
     MemberSuspended,
     RoleGranted,
 )
@@ -52,6 +55,11 @@ SUBJECT_HASH_RETENTION = timedelta(days=365)
 ADMIN_SESSION_TTL = timedelta(hours=12)
 FRESH_AUTH_WINDOW = timedelta(minutes=5)
 MAX_ADMINS = 3
+# Reports are erased after this long, details included (ADR 0009).
+REPORT_RETENTION = timedelta(days=365)
+# Reports that one member may file in a day, so that nobody floods the coordinators.
+REPORTS_PER_DAY = 10
+DETAILS_MAX_LENGTH = 1000
 # Waits after the failed tries of a deletion step: 8 tries over 48 hours.
 STEP_RETRY_DELAYS = tuple(timedelta(minutes=m) for m in (5, 30, 120, 300, 600, 840, 985))
 MAX_STEP_ATTEMPTS = len(STEP_RETRY_DELAYS) + 1
@@ -180,6 +188,26 @@ class CohortLockedError(AppError):
 
     status = HTTPStatus.CONFLICT
     code = "cohort-locked"
+
+
+class SelfBlockError(AppError):
+    status = HTTPStatus.CONFLICT
+    code = "self-block"
+
+
+class SelfReportError(AppError):
+    status = HTTPStatus.CONFLICT
+    code = "self-report"
+
+
+class ReportLimitError(AppError):
+    status = HTTPStatus.TOO_MANY_REQUESTS
+    code = "report-limit"
+
+
+class InvalidReportTransitionError(AppError):
+    status = HTTPStatus.CONFLICT
+    code = "invalid-report-transition"
 
 
 class ConsentRequiredError(AppError):
@@ -345,6 +373,8 @@ class Member(RecordsEvents, UUIDPrimaryKey, Base):
         mapped_column("notify_discovery", default=True, server_default=true()),
         mapped_column("notify_announcements", default=True, server_default=true()),
     )
+    # The tombstone of a reported member that this account signed in as (CS-010).
+    recognized_as: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(default=_utc_now)
     updated_at: Mapped[datetime] = mapped_column(default=_utc_now, onupdate=_utc_now)
 
@@ -603,9 +633,9 @@ class Member(RecordsEvents, UUIDPrimaryKey, Base):
         self.sso_subject_hashes = subject_hashes
 
 
-class MemberBlock(Base):
+class MemberBlock(RecordsEvents, Base):
     """One member blocked another. It works in both directions, and the blocked one is never
-    told. The ride guards read it; blocking itself comes with CS-010."""
+    told: to them, the other person looks as if they did not exist. The ride guards read it."""
 
     __tablename__ = "member_blocks"
     __table_args__ = (
@@ -616,6 +646,114 @@ class MemberBlock(Base):
     blocker_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), primary_key=True)
     blocked_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), primary_key=True)
     created_at: Mapped[datetime]
+
+    @classmethod
+    def between(cls, blocker_id: uuid.UUID, blocked_id: uuid.UUID, now: datetime) -> MemberBlock:
+        if blocker_id == blocked_id:
+            raise SelfBlockError
+        block = cls(blocker_id=blocker_id, blocked_id=blocked_id, created_at=now)
+        block.record_event(MemberBlockedMember(blocker_id=blocker_id, blocked_id=blocked_id))
+        return block
+
+
+class ReportReason(StrEnum):
+    SAFETY = "safety"
+    HARASSMENT = "harassment"
+    NO_SHOW = "no_show"
+    INAPPROPRIATE = "inappropriate"
+    OTHER = "other"
+
+
+class ReportStatus(StrEnum):
+    OPEN = "open"
+    # Looked at, nothing to do.
+    REVIEWED = "reviewed"
+    # A coordinator acted on it, for example by suspending the member.
+    ACTIONED = "actioned"
+
+
+# Reports that keep a purged member recognizable when they come back (ADR 0009).
+RECOGNIZING = frozenset({ReportStatus.OPEN, ReportStatus.ACTIONED})
+_REVIEWS = {
+    ReportStatus.OPEN: frozenset({ReportStatus.REVIEWED, ReportStatus.ACTIONED}),
+    ReportStatus.REVIEWED: frozenset({ReportStatus.ACTIONED}),
+    ReportStatus.ACTIONED: frozenset[ReportStatus](),
+}
+
+
+class MemberReport(RecordsEvents, UUIDPrimaryKey, Base):
+    """A member tells coordinators about another one, about a booking of theirs. Only
+    coordinators ever read it. It outlives the purge of either member, linked to the
+    tombstone, and is erased after `REPORT_RETENTION` (ADR 0009)."""
+
+    __tablename__ = "member_reports"
+    __table_args__ = (
+        CheckConstraint("reporter_id <> reported_id", name="self"),
+        CheckConstraint(f"char_length(details) <= {DETAILS_MAX_LENGTH}", name="details"),
+        CheckConstraint(
+            "(status = 'open') = (reviewed_by IS NULL)"
+            " AND (status = 'open') = (reviewed_at IS NULL)",
+            name="review",
+        ),
+        # A test report is about test accounts only, and coordinators of its cohort review it.
+        ForeignKeyConstraint(["reporter_id", "is_test"], ["users.id", "users.is_test"]),
+        ForeignKeyConstraint(["reported_id", "is_test"], ["users.id", "users.is_test"]),
+        Index(None, "reporter_id", "created_at"),
+        Index(None, "reported_id"),
+        Index(None, "created_at"),
+    )
+
+    reporter_id: Mapped[uuid.UUID]
+    reported_id: Mapped[uuid.UUID]
+    is_test: Mapped[bool]
+    booking_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("bookings.id"))
+    reason: Mapped[ReportReason] = mapped_column(_enum(ReportReason, "report_reason"))
+    # Written by the reporter: never logged, and never shown to the reported member.
+    details: Mapped[str | None]
+    status: Mapped[ReportStatus] = mapped_column(_enum(ReportStatus, "report_status"))
+    reviewed_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+    reviewed_at: Mapped[datetime | None]
+    created_at: Mapped[datetime]
+
+    @classmethod
+    def file(
+        cls,
+        reporter: Member,
+        reported: Member,
+        *,
+        booking_id: uuid.UUID | None,
+        reason: ReportReason,
+        details: str | None,
+        filed_today: int,
+        now: datetime,
+    ) -> MemberReport:
+        """`filed_today` counts the reporter's reports of the last 24 hours."""
+        if reporter.id == reported.id:
+            raise SelfReportError
+        if filed_today >= REPORTS_PER_DAY:
+            raise ReportLimitError
+        report = cls(
+            id=new_id(),
+            reporter_id=reporter.id,
+            reported_id=reported.id,
+            is_test=reporter.is_test,
+            booking_id=booking_id,
+            reason=reason,
+            details=details,
+            status=ReportStatus.OPEN,
+            created_at=now,
+        )
+        report.record_event(MemberReported(report_id=report.id))
+        return report
+
+    def review(self, by: Member, outcome: ReportStatus, now: datetime) -> None:
+        """open → reviewed or actioned, reviewed → actioned. A coordinator of the report's
+        cohort, who is not the reported member."""
+        if not by.may_coordinate(is_test=self.is_test) or by.id == self.reported_id:
+            raise NotACoordinatorError
+        if outcome not in _REVIEWS[self.status]:
+            raise InvalidReportTransitionError
+        self.status, self.reviewed_by, self.reviewed_at = outcome, by.id, now
 
 
 class RefreshToken(UUIDPrimaryKey, Base):

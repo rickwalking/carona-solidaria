@@ -20,6 +20,8 @@ export interface OfferRead {
   event_id: string;
   id: string;
   notes: string | null;
+  /** A coordinator hid the notes from other members. */
+  notes_hidden: boolean;
   origin_area_point: AreaPoint;
   /** Of the accepted bookings. */
   seats_taken: number;

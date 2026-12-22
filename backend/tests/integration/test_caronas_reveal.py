@@ -6,7 +6,10 @@ from typing import Any
 import httpx
 import pytest
 
+from app.modules.caronas import service
+from app.modules.caronas.models import Booking
 from app.modules.membership.models import Member
+from app.modules.membership.service import MemberBlockedMember
 from tests.helpers.rides import HOUR, ORIGIN, PICKUP, Rides, problem, refused
 from tests.integration.test_caronas_races import first_wins
 
@@ -160,6 +163,32 @@ async def test_nothing_is_revealed_about_a_hidden_person(rides: Rides, who: str,
     else:
         await getattr(rides, how)(hidden)
     assert await refused(reveal(rides, other, booking)) == GONE
+
+
+@pytest.mark.parametrize("who_blocks", ["driver", "passenger"])
+async def test_a_ride_under_way_of_a_blocked_pair_reveals_nothing(
+    rides: Rides, who_blocks: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A block after the departure hides each one's contact at once, and the worker then ends
+    the ride (CS-010), so nothing accepted is left that the reveal refuses."""
+    monkeypatch.setattr("app.modules.caronas.service._CLOCK", rides.clock)
+    driver, passenger = await people(rides)
+    offer_id = await rides.offer(driver)
+    booking = await rides.accepted(driver, passenger, offer_id)
+    rides.clock.advance(await rides.offer_departure(offer_id) - rides.clock.now())
+    assert (await reveal(rides, driver, booking)).status_code == 200
+    blocker = driver if who_blocks == "driver" else passenger
+    assert (await rides.block_from(blocker, booking)).status_code == 204
+    for member in (driver, passenger):
+        assert await refused(reveal(rides, member, booking)) == GONE
+    blocked = passenger if blocker is driver else driver
+    await rides.work(
+        service.on_member_blocked,
+        MemberBlockedMember(blocker_id=blocker.id, blocked_id=blocked.id),
+    )
+    assert await rides.status(Booking, booking) == f"cancelled_by_{who_blocks}"
+    for member in (driver, passenger):
+        assert await refused(reveal(rides, member, booking)) == GONE
 
 
 async def test_the_point_is_not_revealed_after_it_was_forgotten(rides: Rides) -> None:

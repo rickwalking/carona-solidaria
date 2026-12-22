@@ -18,6 +18,7 @@ from app.modules.caronas.models import (
     RequestStatus,
 )
 from app.modules.caronas.privacy import MAX_RADIUS_M
+from app.modules.membership.service import DETAILS_MAX_LENGTH, ReportReason
 from app.shared.geo import GeoPoint
 
 Seats = Annotated[
@@ -165,6 +166,26 @@ class NearbyQuery(BaseModel):
         return GeoPoint(lat=self.lat, lng=self.lng)
 
 
+class ReportCreate(BaseModel):
+    """About the other party of a booking. Only coordinators read it."""
+
+    model_config = ConfigDict(hide_input_in_errors=True)
+
+    reason: ReportReason
+    details: (
+        Annotated[
+            str,
+            StringConstraints(
+                strip_whitespace=True,
+                min_length=1,
+                max_length=DETAILS_MAX_LENGTH,
+                pattern=r"^[^\x00-\x08\x0b\x0c\x0e-\x1f\x7f]+$",
+            ),
+        ]
+        | None
+    ) = Field(default=None, description="What happened, in the member's words.")
+
+
 class Counterpart(BaseModel):
     """The other person of a booking, or the owner of a ride that a search found."""
 
@@ -268,6 +289,7 @@ class OfferRead(BaseModel):
     seats_taken: int = Field(description="Of the accepted bookings.")
     vehicle_description: str
     notes: str | None
+    notes_hidden: bool = Field(description="A coordinator hid the notes from other members.")
     status: OfferStatus
     created_at: datetime
     bookings: list[BookingRead]
@@ -285,6 +307,7 @@ class RequestRead(BaseModel):
     seats_needed: Seats
     accompanying_minors: Minors
     notes: str | None
+    notes_hidden: bool = Field(description="A coordinator hid the notes from other members.")
     status: RequestStatus
     created_at: datetime
 

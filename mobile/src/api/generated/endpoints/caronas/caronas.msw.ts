@@ -19,6 +19,7 @@ import type {
   OfferCreate,
   OfferRead,
   OfferUpdate,
+  ReportCreate,
   RequestCreate,
   RequestRead,
   RevealRead,
@@ -108,6 +109,25 @@ export const getAcceptBookingMockHandler = (
   );
 };
 
+export const getBlockCounterpartMockHandler = (
+  overrideResponse?:
+    | void
+    | ((info: Parameters<HttpResponseResolver<{ bookingId: string }>>[0]) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ bookingId: string }>(
+    '*/api/v1/bookings/:bookingId/block',
+    async (info: Parameters<HttpResponseResolver<{ bookingId: string }>>[0]) => {
+      if (typeof overrideResponse === 'function') {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
 export const getCancelBookingMockHandler = (
   overrideResponse?:
     | BookingRead
@@ -151,6 +171,46 @@ export const getDeclineBookingMockHandler = (
           : getDeclineBookingResponseMock(),
         { status: 200 },
       );
+    },
+    options,
+  );
+};
+
+export const getMarkNoShowMockHandler = (
+  overrideResponse?:
+    | void
+    | ((info: Parameters<HttpResponseResolver<{ bookingId: string }>>[0]) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ bookingId: string }>(
+    '*/api/v1/bookings/:bookingId/no-show',
+    async (info: Parameters<HttpResponseResolver<{ bookingId: string }>>[0]) => {
+      if (typeof overrideResponse === 'function') {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
+export const getReportCounterpartMockHandler = (
+  overrideResponse?:
+    | void
+    | ((
+        info: Parameters<HttpResponseResolver<{ bookingId: string }, ReportCreate>>[0],
+      ) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ bookingId: string }, ReportCreate>(
+    '*/api/v1/bookings/:bookingId/reports',
+    async (info: Parameters<HttpResponseResolver<{ bookingId: string }, ReportCreate>>[0]) => {
+      if (typeof overrideResponse === 'function') {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
     },
     options,
   );
@@ -456,8 +516,11 @@ export const getInviteRequestMockHandler = (
 export const getCaronasMock = () => [
   getGetBookingMockHandler(),
   getAcceptBookingMockHandler(),
+  getBlockCounterpartMockHandler(),
   getCancelBookingMockHandler(),
   getDeclineBookingMockHandler(),
+  getMarkNoShowMockHandler(),
+  getReportCounterpartMockHandler(),
   getRevealBookingMockHandler(),
   getCreateOfferMockHandler(),
   getFindNearbyOffersMockHandler(),

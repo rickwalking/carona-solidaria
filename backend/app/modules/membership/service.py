@@ -47,16 +47,22 @@ from app.core.system.audit import (
     record,
 )
 from app.modules.membership.events import (
+    CheckReturningMember,
     ContinueDeletion,
     DeletionStepFailed,
     MemberApproved,
+    MemberBlockedMember,
     MemberOnboarded,
     MemberRejected,
+    MemberReported,
     MemberSuspended,
+    ReturningMemberRecognized,
     RoleGranted,
 )
 from app.modules.membership.models import (
+    DETAILS_MAX_LENGTH,
     MAX_ADMINS,
+    REPORT_RETENTION,
     REQUIRED_CONSENTS,
     SUBJECT_HASH_RETENTION,
     AdminSession,
@@ -70,12 +76,15 @@ from app.modules.membership.models import (
     InvalidMemberTransitionError,
     Member,
     MemberBlock,
+    MemberReport,
     MemberStatus,
     NotACoordinatorError,
     NotAnAdminError,
     NotificationPreferences,
     PhoneNumber,
     RefreshToken,
+    ReportReason,
+    ReportStatus,
     Role,
     RoleNotAllowedError,
     SelfActionError,
@@ -86,6 +95,9 @@ from app.modules.membership.models import (
 from app.modules.membership.repository import MembershipRepository
 from app.modules.membership.schemas import (
     AccountExport,
+    BlockExport,
+    BlockPage,
+    BlockRead,
     ConsentExport,
     ConsentRead,
     IdentityExport,
@@ -96,39 +108,53 @@ from app.modules.membership.schemas import (
     NotificationPreferencesRead,
     NotificationPreferencesUpdate,
     OnboardingCreate,
+    ReportExport,
+    ReportReview,
+    ReportRow,
+    SafetyExport,
     SessionExport,
     SessionRead,
 )
 from app.shared.avatar import avatar_tile
-from app.shared.clock import Clock
+from app.shared.clock import Clock, SystemClock
 from app.shared.events import Message
 from app.shared.ids import new_id
 
 __all__ = [
     "ADMIN_SESSIONS",
+    "DETAILS_MAX_LENGTH",
+    "SAFETY_DATA",
     "AccountService",
+    "CheckReturningMember",
     "ConsoleService",
     "ContinueDeletion",
     "CurrentMember",
     "DeletionStepFailed",
     "DeletionTasks",
     "MemberApproved",
+    "MemberBlockedMember",
     "MemberCard",
     "MemberDirectory",
     "MemberNotApprovedError",
     "MemberNotFoundError",
     "MemberOnboarded",
     "MemberRejected",
+    "MemberReported",
     "MemberStatus",
     "MemberSuspended",
     "MembershipService",
     "Operator",
     "PersonalData",
     "Recipient",
+    "ReportReason",
+    "ReportStatus",
+    "ReturningMemberRecognized",
     "RideMember",
     "Role",
     "RoleGranted",
+    "SafetyService",
     "create_first_admin",
+    "forget_old_reports",
 ]
 
 # They may still sign in, to see their status and manage their consents, but a session
@@ -158,6 +184,11 @@ class InvalidRefreshTokenError(AppError):
 class MemberNotFoundError(AppError):
     status = HTTPStatus.NOT_FOUND
     code = "member-not-found"
+
+
+class ReportNotFoundError(AppError):
+    status = HTTPStatus.NOT_FOUND
+    code = "report-not-found"
 
 
 class MemberNotApprovedError(AppError):
@@ -250,9 +281,9 @@ class Recipient:
 class DirectoryRepository(Protocol):
     async def list_members(self, member_ids: Collection[uuid.UUID]) -> Sequence[Member]: ...
     async def lock_members(self, member_ids: Collection[uuid.UUID]) -> Sequence[Member]: ...
+    async def lock_member(self, member_id: uuid.UUID) -> Member | None: ...
     async def has_block(self, one: uuid.UUID, other: uuid.UUID) -> bool: ...
     async def blocked_with(self, member_id: uuid.UUID) -> set[uuid.UUID]: ...
-    async def lock_member(self, member_id: uuid.UUID) -> Member | None: ...
     async def list_blocks(self, member_ids: Collection[uuid.UUID]) -> Sequence[MemberBlock]: ...
     async def approved_ids(
         self, *, is_test: bool, roles: Collection[Role] = tuple(Role)
@@ -288,6 +319,11 @@ class MemberDirectory:
             if member.name is not None and member.phone is not None:
                 return MemberContact(member.name, member.phone)
         return None
+
+    async def able_to_ride(self, member_ids: Collection[uuid.UUID]) -> set[uuid.UUID]:
+        """Those approved and with every required consent, as the nearby search shows them."""
+        members = await self._repository.list_members(member_ids)
+        return {m.id for m in members if _to_ride_member(m).can_ride}
 
     async def _visible(
         self, viewer_id: uuid.UUID, member_ids: Collection[uuid.UUID]
@@ -341,6 +377,188 @@ class MemberDirectory:
         they wait."""
         return await self._repository.expiring_pending(now)
 
+    async def lock_coordinator(self, member_id: uuid.UUID, *, is_test: bool) -> None:
+        """For coordinator actions of other contexts on data of one cohort. The coordinator
+        stays locked until the transaction ends: lock the event first (plan section 4)."""
+        member = await self._repository.lock_member(member_id)
+        if member is None or not member.may_coordinate(is_test=is_test):
+            raise NotACoordinatorError
+
+
+class SafetyService:
+    """Blocks and reports between members (EC-M1), and the coordinators' review of reports.
+
+    A blocked member must never learn of the block, so nothing here answers differently for
+    them: blocking twice, or blocking a deleted account, changes nothing and says nothing.
+    Members call it from a booking of theirs (CS-010: another member is a first name and a
+    tile, never an id). `block` and `report` leave the commit to the caller.
+    """
+
+    def __init__(self, repository: MembershipRepository, clock: Clock) -> None:
+        self._repository, self._clock = repository, clock
+
+    @classmethod
+    def on(cls, session: AsyncSession, clock: Clock) -> SafetyService:
+        return cls(MembershipRepository(session), clock)
+
+    async def block(self, blocker_id: uuid.UUID, blocked_id: uuid.UUID) -> None:
+        """Both members are locked first, in id order and `FOR NO KEY UPDATE` (plan section 4),
+        so no ride guard of the pair runs meanwhile. Caronas then ends their bookings."""
+        members = {m.id: m for m in await self._repository.lock_members({blocker_id, blocked_id})}
+        blocked = members.get(blocked_id)
+        if blocker_id not in members or blocked is None or blocked.status is MemberStatus.PURGED:
+            return  # A tombstone has no blocks (ADR 0009).
+        block = MemberBlock.between(blocker_id, blocked_id, self._clock.now())
+        if await self._repository.add_block(block):
+            await self._repository.publish(block.pull_events())
+
+    async def unblock(self, blocker_id: uuid.UUID, blocked_id: uuid.UUID) -> None:
+        """Also for an id that the caller never blocked: the answer is the same."""
+        await self._repository.lock_members({blocker_id, blocked_id})
+        await self._repository.delete_block(blocker_id, blocked_id)
+        await self._repository.commit()
+
+    async def blocks(self, blocker_id: uuid.UUID, cursor: str | None, limit: int) -> BlockPage:
+        after = Cursor.decode(cursor) if cursor else None
+        rows = await self._repository.page_blocks(blocker_id, after, limit + 1)
+        items = [
+            BlockRead(member_id=b.blocked_id, first_name=m.first_name, blocked_at=b.created_at)
+            for b, m in rows[:limit]
+        ]
+        last = items[-1] if len(rows) > limit else None
+        return BlockPage(
+            items=items,
+            next_cursor=Cursor(last.blocked_at, last.member_id).encode() if last else None,
+        )
+
+    async def report(
+        self,
+        reporter_id: uuid.UUID,
+        reported_id: uuid.UUID,
+        *,
+        booking_id: uuid.UUID | None,
+        reason: ReportReason,
+        details: str | None,
+    ) -> None:
+        """Coordinators are told. The reporter is locked, so that the daily limit holds."""
+        reporter = await self._repository.lock_member(reporter_id)
+        reported = await self._repository.get_member(reported_id)
+        if reporter is None or reported is None:
+            raise MemberNotFoundError
+        now = self._clock.now()
+        filed_today = await self._repository.count_reports_since(reporter_id, now - _DAY)
+        report = MemberReport.file(
+            reporter,
+            reported,
+            booking_id=booking_id,
+            reason=reason,
+            details=details,
+            filed_today=filed_today,
+            now=now,
+        )
+        self._repository.add_report(report)
+        await self._repository.publish(report.pull_events())
+
+    async def reported_in(self, report_id: uuid.UUID) -> uuid.UUID | None:
+        """Who a report is about, for the coordinators' notice. Nothing else of it."""
+        report = await self._repository.get_report(report_id)
+        return None if report is None else report.reported_id
+
+    # --- coordinators (the admin console) ------------------------------------------------
+
+    async def review_report(
+        self, report_id: uuid.UUID, by: uuid.UUID, outcome: ReportStatus
+    ) -> Change:
+        """Looked at (`reviewed`) or acted on (`actioned`), by a coordinator of its cohort."""
+        coordinator = await self._repository.lock_member(by)
+        if coordinator is None:
+            raise NotACoordinatorError
+        report = await self._repository.lock_report(report_id)
+        if report is None or not coordinator.may_coordinate(is_test=report.is_test):
+            raise ReportNotFoundError
+        if report.reported_id == coordinator.recognized_as:
+            raise NotACoordinatorError
+        before = report.status
+        report.review(coordinator, outcome, self._clock.now())
+        await self._repository.commit()
+        action = (
+            AuditAction.REPORT_ACTIONED
+            if outcome is ReportStatus.ACTIONED
+            else AuditAction.REPORT_REVIEWED
+        )
+        return Change(
+            action, AuditTarget.REPORT, report.id, {"status": before}, {"status": outcome}
+        )
+
+    async def list_reports(
+        self,
+        by: Operator,
+        status: ReportStatus | None,
+        cursor: str | None,
+        limit: int,
+        *,
+        about: Collection[uuid.UUID] | None = None,
+    ) -> tuple[list[ReportRow], str | None]:
+        """Newest first, of the coordinator's cohorts, never about the coordinator. `about`
+        limits it to reported members."""
+        after = None if cursor is None else Cursor.decode(cursor)
+        reports = await self._repository.list_reports(
+            by.cohorts, status, about, await self._themselves(by), after, limit + 1
+        )
+        page = reports[:limit]
+        names = await self._names({r.reporter_id for r in page} | {r.reported_id for r in page})
+        more = len(reports) > limit
+        return (
+            [_report_row(report, names) for report in page],
+            Cursor(page[-1].created_at, page[-1].id).encode() if more else None,
+        )
+
+    async def get_report(self, report_id: uuid.UUID, by: Operator) -> ReportReview:
+        report = await self._repository.get_report(report_id)
+        if (
+            report is None
+            or report.is_test not in by.cohorts
+            or report.reported_id in await self._themselves(by)
+        ):
+            raise ReportNotFoundError
+        people = {report.reporter_id, report.reported_id}
+        names = await self._names(people | ({report.reviewed_by} if report.reviewed_by else set()))
+        return ReportReview(
+            **_report_row(report, names).model_dump(),
+            details=report.details,
+            booking_id=report.booking_id,
+            reviewed_at=report.reviewed_at,
+            reviewer_name=names.get(report.reviewed_by) if report.reviewed_by else None,
+        )
+
+    async def _themselves(self, by: Operator) -> set[uuid.UUID]:
+        """A coordinator never reads the reports about them, nor about an account of theirs
+        that was purged: it would expose who reported them."""
+        operator = await self._repository.get_member(by.id)
+        recognized = operator.recognized_as if operator else None
+        return {by.id} | ({recognized} if recognized else set())
+
+    async def _names(self, member_ids: Collection[uuid.UUID]) -> dict[uuid.UUID, str | None]:
+        return {m.id: m.name for m in await self._repository.list_members(member_ids)}
+
+
+def _report_row(report: MemberReport, names: Mapping[uuid.UUID, str | None]) -> ReportRow:
+    return ReportRow(
+        id=report.id,
+        created_at=report.created_at,
+        reason=report.reason,
+        status=report.status,
+        is_test=report.is_test,
+        reporter_id=report.reporter_id,
+        reporter_name=names.get(report.reporter_id),
+        reported_id=report.reported_id,
+        reported_name=names.get(report.reported_id),
+    )
+
+
+_DAY = timedelta(days=1)
+_CLOCK = SystemClock()
+
 
 def hash_token(token: str) -> bytes:
     return hashlib.sha256(token.encode()).digest()
@@ -369,7 +587,10 @@ class MembershipService:
             identity = Identity(provider=verified.provider, subject=verified.subject)
             member = Member.sign_up(verified.email, self._auth.clock.now())
             created = await self._repository.add_member(member, identity)
-            if not created:
+            if created:
+                # The worker holds the pepper of the hashes: the API never sees it.
+                await self._repository.publish([CheckReturningMember(member_id=member.id)])
+            else:
                 identity = await self._repository.find_identity(verified.provider, verified.subject)
         if identity is None:
             raise NotAuthenticatedError
@@ -975,6 +1196,7 @@ class ConsoleService:
                 for other in same_phone
                 if other.id != member.id
             ],
+            recognized_as=member.recognized_as,
         )
 
     async def _to_rows(self, members: Sequence[Member], by: Operator) -> list[MemberRow]:
@@ -1414,8 +1636,75 @@ class DeletionTasks:
                 member.sso_subject_hashes = None
             await repository.commit()
 
+    async def check_returning_member(
+        self, session: AsyncSession, job: CheckReturningMember
+    ) -> None:
+        """Handler. A new account whose provider account is one that a purged, reported member
+        used (ADR 0009) points at that tombstone, and coordinators are told. Does nothing the
+        second time."""
+        if self._pepper is None:
+            return  # Then no tombstone keeps hashes either (`_erase`).
+        repository = MembershipRepository(session)
+        member = await repository.lock_member(job.member_id)
+        if member is None or member.status is MemberStatus.PURGED or member.recognized_as:
+            return
+        for identity in await repository.list_identities(member.id):
+            subject_hash = hash_subject(self._pepper, identity.provider, identity.subject)
+            if tombstone_id := await repository.find_recognized(subject_hash):
+                member.recognized_as = tombstone_id
+                await repository.publish(
+                    [ReturningMemberRecognized(member_id=member.id, tombstone_id=tombstone_id)]
+                )
+                logger.info(
+                    "returning reported member recognized",
+                    extra={"member_id": str(member.id), "tombstone_id": str(tombstone_id)},
+                )
+                return
+
     async def delete_expired_sessions(self, session: AsyncSession) -> None:
         await MembershipRepository(session).delete_expired_admin_sessions(self._clock.now())
         count = await MembershipRepository(session).delete_expired_refresh_tokens(self._clock.now())
         if count:
             logger.info("expired refresh tokens deleted", extra={"rows": count})
+
+
+# --- blocks and reports as personal data (ADR 0009) -------------------------------------
+
+
+async def _export_safety(session: AsyncSession, member_id: uuid.UUID) -> dict[str, Any]:
+    """The member's own blocks and reports. Reports about them stay with the coordinators."""
+    repository = MembershipRepository(session)
+    export = SafetyExport(
+        blocks=[
+            BlockExport(member_id=b.blocked_id, blocked_at=b.created_at)
+            for b in await repository.blocks_by(member_id)
+        ],
+        reports=[
+            ReportExport.model_validate(r) for r in await repository.reports_filed_by(member_id)
+        ],
+    )
+    return export.model_dump(mode="json")
+
+
+async def _purge_safety(session: AsyncSession, member_id: uuid.UUID) -> None:
+    """Blocks go with the member. Reports stay, linked to the tombstone, for a year from their
+    filing: the safety of others is their basis (ADR 0009)."""
+    await MembershipRepository(session).delete_blocks_of(member_id)
+
+
+async def _is_reported(session: AsyncSession, member_id: uuid.UUID) -> bool:
+    """An open or actioned report keeps the purged member recognizable (ADR 0009)."""
+    return await MembershipRepository(session).is_recognizably_reported(member_id)
+
+
+SAFETY_DATA = PersonalData(
+    name="safety", export=_export_safety, purge=_purge_safety, must_recognize=_is_reported
+)
+
+
+async def forget_old_reports(session: AsyncSession) -> None:
+    """Periodic task: reports, their details included, live a year (ADR 0009)."""
+    before = _CLOCK.now() - REPORT_RETENTION
+    count = await MembershipRepository(session).delete_reports_before(before)
+    if count:
+        logger.info("old reports deleted", extra={"rows": count})

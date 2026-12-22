@@ -17,6 +17,7 @@ from app.modules.caronas.events import (
     SeatRequested,
 )
 from app.modules.caronas.models import (
+    TRAVEL_WINDOW,
     AlreadyRequestedError,
     Booking,
     BookingStatus,
@@ -27,6 +28,7 @@ from app.modules.caronas.models import (
     InvalidDepartureError,
     LocationChangeLimitError,
     MemberLocation,
+    NoShowTooEarlyError,
     OfferClosedError,
     OfferDepartedError,
     OfferFullError,
@@ -43,6 +45,7 @@ from app.modules.caronas.models import (
 from app.modules.caronas.privacy import area_of
 from app.shared.geo import GeoPoint
 from app.shared.ids import new_id
+from app.shared.orm import Base
 
 NOW = datetime(2026, 5, 10, 12, tzinfo=UTC)
 HOUR = timedelta(hours=1)
@@ -428,3 +431,193 @@ def test_the_day_is_the_local_one() -> None:
     location = MemberLocation(changes=3, changed_on=before_midnight.date() - timedelta(days=1))
     assert location.changes_left(before_midnight) == 0
     assert location.changes_left(before_midnight + timedelta(minutes=1)) == 3
+
+
+# --- late cancellations, no-shows and completion (EC-B8) ------------------------------------
+
+DEPARTURE = NOW + 5 * HOUR
+
+
+@pytest.mark.parametrize(
+    ("hours_before", "late"), [(3, False), (2, False), (1.99, True), (0, True), (-30, True)]
+)
+def test_leaving_an_accepted_ride_late_is_flagged(hours_before: float, late: bool) -> None:
+    offer = make_offer()
+    booking = book(offer)
+    accept(offer, booking)
+    offer.cancel_booking(booking, Party.PASSENGER, DEPARTURE - hours_before * HOUR)
+    assert booking.late_cancellation is late
+
+
+def test_late_flags_only_accepted_bookings_that_count() -> None:
+    offer = make_offer()
+    pending, accepted, suspended = book(offer), book(offer), book(offer)
+    accept(offer, accepted, suspended)
+    after = DEPARTURE + HOUR
+    offer.cancel_booking(pending, Party.PASSENGER, after)
+    offer.cancel_booking(suspended, Party.PASSENGER, after, counts=False)
+    offer.cancel_booking(accepted, Party.DRIVER, after)
+    assert [b.late_cancellation for b in (pending, suspended, accepted)] == [False, False, True]
+
+
+@pytest.mark.parametrize(("hours_before", "late"), [(3, False), (1, True), (-1, True)])
+def test_a_driver_who_cancels_late_flags_the_accepted_bookings(
+    hours_before: int, late: bool
+) -> None:
+    offer = make_offer()
+    pending, accepted = book(offer), book(offer)
+    accept(offer, accepted)
+    offer.cancel(DEPARTURE - hours_before * HOUR)
+    assert statuses(pending, accepted) == ["cancelled_by_driver"] * 2
+    assert (pending.late_cancellation, accepted.late_cancellation) == (False, late)
+
+
+def test_cancellations_that_do_not_count_are_never_late() -> None:
+    offer = make_offer()
+    booking = book(offer)
+    accept(offer, booking)
+    offer.cancel(DEPARTURE, counts=False)
+    assert booking.late_cancellation is False
+    other = make_offer()
+    accept(other, closed := book(other))
+    other.close(DEPARTURE)  # A cancelled event.
+    assert closed.late_cancellation is False
+
+
+ENDS_AT = DEPARTURE + 3 * HOUR
+
+
+@pytest.mark.parametrize("by", list(Party))
+def test_either_party_marks_the_other_as_missing(by: Party) -> None:
+    offer = make_offer()
+    booking = book(offer)
+    accept(offer, booking)
+    assert offer.mark_no_show(booking, by, DEPARTURE, ENDS_AT) is True
+    assert (booking.no_show_by, booking.no_show_at) == (by, DEPARTURE)
+    assert booking.missing_party is (Party.PASSENGER if by is Party.DRIVER else Party.DRIVER)
+    assert booking.status is BookingStatus.ACCEPTED
+    assert types(offer)[-1:] == [BookingAccepted]  # The service tells coordinators.
+
+
+def test_one_no_show_mark_per_booking() -> None:
+    offer = make_offer()
+    booking = book(offer)
+    accept(offer, booking)
+    assert offer.mark_no_show(booking, Party.DRIVER, DEPARTURE, ENDS_AT)
+    for by in Party:
+        assert offer.mark_no_show(booking, by, DEPARTURE + HOUR, ENDS_AT) is False
+    assert (booking.no_show_by, booking.no_show_at) == (Party.DRIVER, DEPARTURE)
+
+
+def test_no_show_window() -> None:
+    offer = make_offer()
+    booking = book(offer)
+    accept(offer, booking)
+    assert booking.missing_party is None
+    with pytest.raises(NoShowTooEarlyError):
+        offer.mark_no_show(booking, Party.DRIVER, DEPARTURE - timedelta(seconds=1), ENDS_AT)
+    with pytest.raises(InvalidBookingTransitionError):
+        offer.mark_no_show(booking, Party.DRIVER, ENDS_AT + TRAVEL_WINDOW + HOUR, ENDS_AT)
+    assert offer.mark_no_show(booking, Party.DRIVER, ENDS_AT + TRAVEL_WINDOW, ENDS_AT)
+
+
+@pytest.mark.parametrize("status", ["pending", "cancelled", "completed"])
+def test_no_show_only_while_accepted(status: str) -> None:
+    offer = make_offer()
+    booking = book(offer)
+    if status != "pending":
+        accept(offer, booking)
+    if status == "cancelled":
+        offer.cancel_booking(booking, Party.PASSENGER, NOW)
+    if status == "completed":
+        offer.complete()
+    with pytest.raises(InvalidBookingTransitionError):
+        offer.mark_no_show(booking, Party.DRIVER, DEPARTURE, ENDS_AT)
+
+
+def test_completion_ends_the_accepted_bookings_and_the_running_offer() -> None:
+    offer = make_offer()
+    accepted, declined = book(offer), book(offer)
+    accept(offer, accepted)
+    offer.decline(declined, Party.DRIVER, NOW)
+    offer.complete()
+    assert statuses(accepted, declined) == ["completed", "declined"]
+    assert offer.status is OfferStatus.COMPLETED
+    with pytest.raises(InvalidBookingTransitionError):
+        offer.cancel_booking(accepted, Party.PASSENGER, NOW)
+
+
+def test_completion_of_a_cancelled_offer_keeps_it_cancelled() -> None:
+    """Cancelled after the event, it kept the rides to the event, which did happen."""
+    offer = make_offer()
+    there, back = book(offer, TO), book(offer, FROM)
+    accept(offer, there, back)
+    offer.cancel(ENDS_AT + HOUR, only_way_back=True)
+    assert statuses(there, back) == ["accepted", "cancelled_by_driver"]
+    offer.complete()
+    assert statuses(there, back) == ["completed", "cancelled_by_driver"]
+    assert offer.status is OfferStatus.CANCELLED
+
+
+# --- moderation -----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("make", [make_offer, lambda: make_request(make_offer())])
+def test_a_coordinator_hides_notes(make: Callable[[], RideOffer | RideRequest]) -> None:
+    ride, coordinator = make(), new_id()
+    ride.notes = "Saio da praça"
+    assert (ride.notes_hidden, ride.public_notes) == (False, "Saio da praça")
+    assert ride.hide_notes(coordinator, NOW) is True
+    assert ride.hide_notes(new_id(), NOW + HOUR) is False
+    assert (ride.notes_hidden_at, ride.hidden_by) == (NOW, coordinator)
+    ride.notes = "Edited by the author"
+    assert (ride.notes_hidden, ride.public_notes) == (True, None)
+    assert ride.show_notes() is True
+    assert ride.show_notes() is False
+    assert (ride.notes_hidden_at, ride.hidden_by, ride.public_notes) == (
+        None,
+        None,
+        "Edited by the author",
+    )
+
+
+def test_each_table_names_its_own_hidden_constraint() -> None:
+    names = {
+        table: {c.name for c in Base.metadata.tables[table].constraints}
+        for table in ("ride_offers", "ride_requests")
+    }
+    for table, found in names.items():
+        assert f"ck_{table}_hidden" in found
+
+
+def test_lateness_is_measured_against_what_was_agreed() -> None:
+    """EC-B5 and EC-B8: moving the departure neither dodges nor causes a late cancellation."""
+    starts = DEPARTURE + HOUR
+    offer = make_offer()
+    by_driver, by_passenger, moved_event = book(offer), book(offer), book(offer)
+    for booking in (by_driver, by_passenger, moved_event):
+        offer.accept(booking, Party.DRIVER, NOW, event_starts_at=starts)
+    assert by_driver.agreed_departure_at == DEPARTURE
+    edit(offer, departure_at=DEPARTURE + 5 * HOUR, now=NOW)
+    now = DEPARTURE - HOUR  # Late for what was agreed, early for the new departure.
+    assert offer.is_late(by_driver, Party.DRIVER, now, starts) is True
+    assert offer.is_late(by_passenger, Party.PASSENGER, now, starts) is False
+    assert offer.is_late(moved_event, Party.DRIVER, now, starts + HOUR) is False
+    edit(offer, departure_at=DEPARTURE, now=NOW)
+    assert offer.is_late(by_passenger, Party.PASSENGER, now, starts) is True
+    # Once the ride has left, leaving it is late whatever moved, and whatever excuse.
+    edit(offer, departure_at=DEPARTURE + 5 * HOUR, now=NOW)
+    gone = DEPARTURE + timedelta(minutes=1)
+    assert offer.is_late(by_passenger, Party.PASSENGER, gone, starts) is True
+    assert offer.is_late(moved_event, Party.DRIVER, gone, starts + HOUR) is True
+    assert offer.is_late(by_driver, Party.PASSENGER, gone, starts, excused=True) is True
+    assert offer.is_late(by_driver, Party.PASSENGER, now, starts, excused=True) is False
+
+
+def test_a_later_departure_does_not_postpone_the_no_show() -> None:
+    offer = make_offer()
+    booking = book(offer)
+    accept(offer, booking)
+    edit(offer, departure_at=DEPARTURE + 5 * HOUR, now=NOW)
+    assert offer.departure_of(booking) == DEPARTURE
+    assert offer.mark_no_show(booking, Party.PASSENGER, DEPARTURE + HOUR, ENDS_AT + 5 * HOUR)

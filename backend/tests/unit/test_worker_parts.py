@@ -57,6 +57,8 @@ async def test_the_application_registry_builds() -> None:
         "warn-expiring-accounts": timedelta(hours=1),
         "report-push-outcomes": timedelta(days=1),
         "delete-old-notices": timedelta(days=1),
+        "forget-old-reports": timedelta(days=1),
+        "complete-bookings": timedelta(minutes=15),
     }
     # After an outage the checks must see what the expiry cleans up.
     names = [task.name for task in registry.tasks]

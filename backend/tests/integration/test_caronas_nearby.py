@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import random
+import uuid
 from datetime import timedelta
 from typing import Any
 
@@ -249,6 +250,38 @@ async def test_hidden_people_do_not_exist(rides: Rides, me: Member, how: str) ->
         assert secret not in offers.text + requests.text
     shown = "SELECT count(*) FROM nearby_exposure WHERE target_id = :id"
     assert await rides.scalar(shown, id=hidden.id) == 0
+
+
+@pytest.mark.parametrize("who_blocks", ["me", "them"])
+async def test_a_block_after_a_booking_hides_them_too(
+    rides: Rides, me: Member, who_blocks: str
+) -> None:
+    """Blocked from the booking that the two had (CS-010), in either direction."""
+    driver = await rides.member("Zeca Lima")
+    offer_id = await rides.offer(driver, seats_total=3, direction="to_event")
+    booking = await rides.accepted(driver, me, offer_id)
+    wanted = await rides.request(driver, direction="from_event")
+    await rides.offer(me, direction="from_event")  # To search for requests.
+    assert offer_id in ids(await rides.search(me))
+    assert wanted in ids(await rides.search(me, kind="requests"))
+    blocker = me if who_blocks == "me" else driver
+    assert (await rides.block_from(blocker, booking)).status_code == 204
+    offers, requests = await rides.search(me), await rides.search(me, kind="requests")
+    assert offer_id not in ids(offers)
+    assert wanted not in ids(requests)
+    assert "Zeca" not in offers.text + requests.text
+
+
+async def test_notes_that_a_coordinator_hid_are_not_shown(rides: Rides, me: Member) -> None:
+    driver = await rides.member()
+    offer_id = await rides.offer(driver, notes="Chamem no zap")
+    async with rides.sessions() as session:
+        moderation = service.CaronasModeration.on(session, rides.clock)
+        await moderation.set_notes_hidden(
+            service.RideKind.OFFER, uuid.UUID(offer_id), rides.coordinator.id, hidden=True
+        )
+    (shown,) = items(await rides.search(me))
+    assert shown["notes"] is None
 
 
 async def test_hidden_people_take_no_place_among_the_results(rides: Rides, me: Member) -> None:

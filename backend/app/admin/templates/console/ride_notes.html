@@ -1,0 +1,16 @@
+{% extends "console/layout.html" %}
+{% import "console/macros.html" as ui with context %}
+{% block heading %}{{ t("ride." ~ ride.kind) }}{% if ride.is_test %} <span class="badge">{{ t("test_badge") }}</span>{% endif %}{% endblock %}
+{% block content %}
+<dl class="card card-body">
+  <dt>{{ t("ride.author") }}</dt><dd><a href="/admin/members/{{ ride.author_id }}">{{ t("ride.author_link") }}</a></dd>
+  <dt>{{ t("ride.notes") }}</dt><dd class="text-pre-wrap">{{ ride.notes or "—" }}</dd>
+  <dt>{{ t("ride.notes_hidden") }}</dt><dd>{{ t("yes") if ride.notes_hidden else t("no") }}</dd>
+</dl>
+<h2 class="mt-4">{{ t("member.actions") }}</h2>
+{% if ride.notes_hidden %}
+{{ ui.post(path ~ "/notes/show", csrf, t("ride.show_notes")) }}
+{% else %}
+{{ ui.post(path ~ "/notes/hide", csrf, t("ride.hide_notes"), "outline-danger") }}
+{% endif %}
+{% endblock %}

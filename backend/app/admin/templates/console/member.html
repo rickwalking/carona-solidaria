@@ -12,6 +12,14 @@
   </div>
 </div>
 {% endif %}
+{% if member.recognized_as %}
+<div class="alert alert-danger" role="alert">
+  <div>
+  <strong>{{ t("member.recognized_title") }}</strong>
+  <p>{{ t("member.recognized_help") }}</p>
+  </div>
+</div>
+{% endif %}
 <dl class="card card-body">
   <dt>{{ t("members.status") }}</dt><dd>{{ t("status." ~ member.status) }}{% if member.suspension_reason %} ({{ t("suspension." ~ member.suspension_reason) }}){% endif %}</dd>
   <dt>{{ t("members.role") }}</dt><dd>{{ t("role." ~ member.role) }}</dd>
@@ -24,6 +32,10 @@
   {% if member.rejected_at %}<dt>{{ t("member.rejected_at") }}</dt><dd>{{ local(member.rejected_at) }}. {{ t("member.rejected_help") }}</dd>{% endif %}
   {% if member.purge_due_at %}<dt>{{ t("member.purge_due_at") }}</dt><dd>{{ local(member.purge_due_at) }}</dd>{% endif %}
 </dl>
+<h2 class="mt-4">{{ t("member.safety") }}</h2>
+{% if no_shows is not none %}<p>{{ t("member.no_shows") }} {{ no_shows }}</p>{% endif %}
+{% if ended_by_block is not none %}<p>{{ t("member.ended_by_block") }} {{ ended_by_block }}</p>{% endif %}
+{{ ui.report_table(reports) }}
 <h2 class="mt-4">{{ t("member.actions") }}</h2>
 {% if member.id == operator.id %}
 <p>{{ t("member.yourself") }}</p>

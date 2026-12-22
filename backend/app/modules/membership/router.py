@@ -1,5 +1,7 @@
-"""Sign-in, session and own-account routes. All of them are in the gate's allowlist."""
+"""Sign-in, session and own-account routes, all of them in the gate's allowlist, and the
+member's blocks, which are for approved members."""
 
+import uuid
 from http import HTTPStatus
 from typing import Any
 
@@ -7,6 +9,7 @@ from fastapi import APIRouter, Depends, Response
 
 from app.core.errors import problem_doc
 from app.core.identity import SsoCredentials
+from app.core.pagination import PageCursor, PageLimit
 from app.core.rate_limit import (
     CLIENT_SESSION_LIMIT,
     DEVICE_RENEWAL_LIMIT,
@@ -15,12 +18,22 @@ from app.core.rate_limit import (
     limit_session_requests,
     limit_sign_in,
 )
-from app.modules.membership.deps import Account, CurrentUser, Membership, limit_mutations
+from app.core.system.idempotency import IdempotentRoute
+from app.modules.membership.deps import (
+    Account,
+    ApprovedUser,
+    CurrentUser,
+    Membership,
+    Safety,
+    guard_mutation,
+    limit_mutations,
+)
 from app.modules.membership.models import ConsentKind
 from app.modules.membership.schemas import (
     AccountExport,
     AppleNotificationCreate,
     AppleSsoCreate,
+    BlockPage,
     ConsentRead,
     ConsentUpdate,
     MemberRead,
@@ -51,6 +64,15 @@ MUTATION_LIMITED: dict[int | str, dict[str, Any]] = {
 
 auth = APIRouter(prefix="/auth", tags=["auth"])
 me = APIRouter(prefix="/me", tags=["me"], responses=UNAUTHENTICATED)
+# Blocking starts from a booking (`POST /bookings/{id}/block`): another member is never an id.
+safety = APIRouter(
+    tags=["safety"],
+    route_class=IdempotentRoute,
+    responses={
+        **UNAUTHENTICATED,
+        403: problem_doc("`member-not-approved` or `consent-required`"),
+    },
+)
 
 
 def _no_store(response: Response) -> None:
@@ -243,3 +265,36 @@ async def withdraw_consent(kind: ConsentKind, current: CurrentUser, membership: 
     another required kind, member routes answer `consent-required`.
     """
     await membership.withdraw_consent(current.id, kind)
+
+
+@safety.get(
+    "/me/blocks",
+    operation_id="listMyBlocks",
+    responses={422: problem_doc("`validation-error` or `invalid-cursor`")},
+)
+async def list_my_blocks(
+    member: ApprovedUser, safety_service: Safety, cursor: PageCursor = None, limit: PageLimit = 50
+) -> BlockPage:
+    """The members that the caller blocked, newest first. Only the caller's own blocks."""
+    return await safety_service.blocks(member.id, cursor, limit)
+
+
+@safety.delete(
+    "/members/{member_id}/block",
+    operation_id="unblockMember",
+    status_code=HTTPStatus.NO_CONTENT,
+    dependencies=[Depends(guard_mutation)],
+    responses={
+        422: problem_doc(
+            "`validation-error`, `invalid-idempotency-key` or `idempotency-key-reused`"
+        ),
+        429: problem_doc("`rate-limited`"),
+        503: problem_doc("`request-in-progress`: repeat it, with the same key"),
+    },
+)
+async def unblock_member(
+    member_id: uuid.UUID, member: ApprovedUser, safety_service: Safety
+) -> None:
+    """Lift one of the caller's blocks, with the id from `GET /me/blocks`. The answer is the
+    same when there was no such block."""
+    await safety_service.unblock(member.id, member_id)

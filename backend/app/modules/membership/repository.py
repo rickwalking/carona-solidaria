@@ -5,6 +5,7 @@ from collections.abc import Collection, Iterable, Sequence
 from datetime import datetime
 
 from sqlalchemy import and_, delete, exists, func, or_, select, tuple_, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -14,6 +15,7 @@ from app.modules.membership.events import ContinueDeletion
 from app.modules.membership.models import (
     EXPIRY_NOTICE,
     PENDING_LIFETIME,
+    RECOGNIZING,
     REJECTED_LIFETIME,
     AdminSession,
     Consent,
@@ -21,8 +23,10 @@ from app.modules.membership.models import (
     Identity,
     Member,
     MemberBlock,
+    MemberReport,
     MemberStatus,
     RefreshToken,
+    ReportStatus,
     Role,
     StepStatus,
 )
@@ -400,4 +404,140 @@ class MembershipRepository:
     ) -> None:
         await dead_letter(
             self._session, job, handler=handler, last_error=last_error, failed_at=failed_at
+        )
+
+    # --- blocks and reports (CS-010) ----------------------------------------------------
+
+    async def add_block(self, block: MemberBlock) -> bool:
+        """False if it existed already."""
+        added = await self._session.execute(
+            insert(MemberBlock)
+            .values(
+                blocker_id=block.blocker_id,
+                blocked_id=block.blocked_id,
+                created_at=block.created_at,
+            )
+            .on_conflict_do_nothing()
+            .returning(MemberBlock.blocker_id)
+        )
+        return added.first() is not None
+
+    async def delete_block(self, blocker_id: uuid.UUID, blocked_id: uuid.UUID) -> None:
+        await self._session.execute(
+            delete(MemberBlock).where(
+                MemberBlock.blocker_id == blocker_id, MemberBlock.blocked_id == blocked_id
+            )
+        )
+
+    async def page_blocks(
+        self, blocker_id: uuid.UUID, after: Cursor | None, limit: int
+    ) -> Sequence[tuple[MemberBlock, Member]]:
+        """Newest first, with the blocked members."""
+        query = (
+            select(MemberBlock, Member)
+            .join(Member, Member.id == MemberBlock.blocked_id)
+            .where(MemberBlock.blocker_id == blocker_id)
+        )
+        if after is not None:
+            query = query.where(
+                tuple_(MemberBlock.created_at, MemberBlock.blocked_id) < (after.at, after.id)
+            )
+        rows = await self._session.execute(
+            query.order_by(MemberBlock.created_at.desc(), MemberBlock.blocked_id.desc()).limit(
+                limit
+            )
+        )
+        return [(block, member) for block, member in rows.tuples()]
+
+    async def blocks_by(self, blocker_id: uuid.UUID) -> Sequence[MemberBlock]:
+        rows = await self._session.scalars(
+            select(MemberBlock)
+            .where(MemberBlock.blocker_id == blocker_id)
+            .order_by(MemberBlock.created_at, MemberBlock.blocked_id)
+        )
+        return rows.all()
+
+    async def delete_blocks_of(self, member_id: uuid.UUID) -> None:
+        """The ones they made and the ones against them."""
+        await self._session.execute(
+            delete(MemberBlock).where(
+                or_(MemberBlock.blocker_id == member_id, MemberBlock.blocked_id == member_id)
+            )
+        )
+
+    def add_report(self, report: MemberReport) -> None:
+        self._session.add(report)
+
+    async def count_reports_since(self, reporter_id: uuid.UUID, since: datetime) -> int:
+        count = await self._session.scalar(
+            select(func.count()).where(
+                MemberReport.reporter_id == reporter_id, MemberReport.created_at > since
+            )
+        )
+        return int(count or 0)
+
+    async def lock_report(self, report_id: uuid.UUID) -> MemberReport | None:
+        return await self._session.get(
+            MemberReport, report_id, populate_existing=True, with_for_update=True
+        )
+
+    async def list_reports(
+        self,
+        cohorts: Collection[bool],
+        status: ReportStatus | None,
+        about: Collection[uuid.UUID] | None,
+        besides: Collection[uuid.UUID],
+        after: Cursor | None,
+        limit: int,
+    ) -> Sequence[MemberReport]:
+        """Newest first, leaving out the reports about `besides`."""
+        query = select(MemberReport).where(
+            MemberReport.is_test.in_(cohorts), MemberReport.reported_id.not_in(besides)
+        )
+        if status is not None:
+            query = query.where(MemberReport.status == status)
+        if about is not None:
+            query = query.where(MemberReport.reported_id.in_(about))
+        if after is not None:
+            query = query.where(
+                tuple_(MemberReport.created_at, MemberReport.id) < (after.at, after.id)
+            )
+        rows = await self._session.scalars(
+            query.order_by(MemberReport.created_at.desc(), MemberReport.id.desc()).limit(limit)
+        )
+        return rows.all()
+
+    async def get_report(self, report_id: uuid.UUID) -> MemberReport | None:
+        return await self._session.get(MemberReport, report_id, populate_existing=True)
+
+    async def reports_filed_by(self, reporter_id: uuid.UUID) -> Sequence[MemberReport]:
+        rows = await self._session.scalars(
+            select(MemberReport)
+            .where(MemberReport.reporter_id == reporter_id)
+            .order_by(MemberReport.created_at, MemberReport.id)
+        )
+        return rows.all()
+
+    async def is_recognizably_reported(self, member_id: uuid.UUID) -> bool:
+        reported = exists().where(
+            MemberReport.reported_id == member_id, MemberReport.status.in_(RECOGNIZING)
+        )
+        return bool(await self._session.scalar(select(reported)))
+
+    async def delete_reports_before(self, before: datetime) -> int:
+        deleted = await self._session.execute(
+            delete(MemberReport).where(MemberReport.created_at < before).returning(MemberReport.id)
+        )
+        return len(deleted.all())
+
+    async def find_recognized(self, subject_hash: str) -> uuid.UUID | None:
+        """The tombstone that keeps this hash, if any."""
+        return await self._session.scalar(
+            select(Member.id)
+            .where(
+                Member.status == MemberStatus.PURGED,
+                Member.sso_subject_hashes.contains([subject_hash]),
+            )
+            .order_by(Member.purged_at.desc())
+            .limit(1)
         )

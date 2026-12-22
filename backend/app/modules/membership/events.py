@@ -38,6 +38,34 @@ class MemberSuspended(DomainEvent):
     member_id: uuid.UUID
 
 
+class MemberBlockedMember(DomainEvent):
+    """Caronas ends the bookings between the two. The blocked member is never told who."""
+
+    blocker_id: uuid.UUID
+    blocked_id: uuid.UUID
+
+
+class MemberReported(DomainEvent):
+    """Coordinators are told, and review the report in the admin console."""
+
+    report_id: uuid.UUID
+
+
+class ReturningMemberRecognized(DomainEvent):
+    """A new account signed in with a provider account of a purged member whose reports keep
+    it recognizable (ADR 0009). Coordinators are told before they approve it."""
+
+    member_id: uuid.UUID
+    tombstone_id: uuid.UUID
+
+
+class CheckReturningMember(Job):
+    """A first sign-in: compare the new account with the purged members that reports keep
+    recognizable. The worker does it, because only it holds the pepper of the hashes."""
+
+    member_id: uuid.UUID
+
+
 class ContinueDeletion(Job):
     """Run the due deletion steps of a member, and try the ones that had given up again."""
 

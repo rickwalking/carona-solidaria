@@ -1,6 +1,7 @@
 """Google and Apple verification against locally generated keys (ADR 0004, research R3)."""
 
 import json
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -72,55 +73,59 @@ async def apple(
 @pytest.mark.parametrize(
     ("claims", "nonce"),
     [
-        (google_claims(), None),
-        (google_claims(aud=ANDROID, azp=None), None),
-        (google_claims(iss="accounts.google.com"), None),
-        (google_claims(nonce=hashed(NONCE)), NONCE),
-        (google_ios_claims(), NONCE),
-        (google_ios_claims(aud=IOS), NONCE),
-        (google_ios_claims(aud=IOS, azp=None), NONCE),
+        (lambda: google_claims(), None),
+        (lambda: google_claims(aud=ANDROID, azp=None), None),
+        (lambda: google_claims(iss="accounts.google.com"), None),
+        (lambda: google_claims(nonce=hashed(NONCE)), NONCE),
+        (lambda: google_ios_claims(), NONCE),
+        (lambda: google_ios_claims(aud=IOS), NONCE),
+        (lambda: google_ios_claims(aud=IOS, azp=None), NONCE),
     ],
 )
 async def test_google_accepts(
-    auth: AuthComponents, claims: dict[str, Any], nonce: str | None
+    auth: AuthComponents, claims: Callable[[], dict[str, Any]], nonce: str | None
 ) -> None:
-    identity = await google(auth, sign(claims), nonce)
+    """The claims are made when the test runs: `iat` must be recent."""
+    identity = await google(auth, sign(claims()), nonce)
     assert identity == VerifiedIdentity(Provider.GOOGLE, "subject-1", "maria@example.com")
 
 
 @pytest.mark.parametrize(
     ("claims", "nonce"),
     [
-        pytest.param(google_ios_claims(), None, id="ios-without-nonce"),
-        pytest.param(google_ios_claims(nonce=None), None, id="ios-token-without-nonce"),
-        pytest.param(google_ios_claims(nonce=None), NONCE, id="ios-nonce-only-in-request"),
-        pytest.param(google_ios_claims(nonce=NONCE), NONCE, id="ios-unhashed-nonce"),
-        pytest.param(google_ios_claims(), "another-raw-nonce", id="ios-other-nonce"),
-        pytest.param(google_claims(nonce=hashed(NONCE)), None, id="android-ignored-nonce"),
-        pytest.param(google_claims(), NONCE, id="android-nonce-only-in-request"),
-        pytest.param(google_claims(azp=WEB), None, id="issued-to-the-web-client"),
-        pytest.param(google_claims(azp=None), None, id="web-audience-without-azp"),
-        pytest.param(google_claims(azp="other.test"), None, id="issued-to-another-app"),
-        pytest.param(google_claims(aud="other.test"), None, id="audience"),
-        pytest.param(google_claims(aud=[WEB, "other.test"]), None, id="several-audiences"),
-        pytest.param(google_claims(iss="https://evil.test"), None, id="issuer"),
-        pytest.param(google_claims(sub=None), None, id="no-subject"),
-        pytest.param(google_claims(sub=""), None, id="empty-subject"),
-        pytest.param(google_claims(iat=None), None, id="no-iat"),
-        pytest.param(google_claims(exp=None), None, id="no-exp"),
+        pytest.param(lambda: google_ios_claims(), None, id="ios-without-nonce"),
+        pytest.param(lambda: google_ios_claims(nonce=None), None, id="ios-token-without-nonce"),
+        pytest.param(lambda: google_ios_claims(nonce=None), NONCE, id="ios-nonce-only-in-request"),
+        pytest.param(lambda: google_ios_claims(nonce=NONCE), NONCE, id="ios-unhashed-nonce"),
+        pytest.param(lambda: google_ios_claims(), "another-raw-nonce", id="ios-other-nonce"),
+        pytest.param(lambda: google_claims(nonce=hashed(NONCE)), None, id="android-ignored-nonce"),
+        pytest.param(lambda: google_claims(), NONCE, id="android-nonce-only-in-request"),
+        pytest.param(lambda: google_claims(azp=WEB), None, id="issued-to-the-web-client"),
+        pytest.param(lambda: google_claims(azp=None), None, id="web-audience-without-azp"),
+        pytest.param(lambda: google_claims(azp="other.test"), None, id="issued-to-another-app"),
+        pytest.param(lambda: google_claims(aud="other.test"), None, id="audience"),
+        pytest.param(lambda: google_claims(aud=[WEB, "other.test"]), None, id="several-audiences"),
+        pytest.param(lambda: google_claims(iss="https://evil.test"), None, id="issuer"),
+        pytest.param(lambda: google_claims(sub=None), None, id="no-subject"),
+        pytest.param(lambda: google_claims(sub=""), None, id="empty-subject"),
+        pytest.param(lambda: google_claims(iat=None), None, id="no-iat"),
+        pytest.param(lambda: google_claims(exp=None), None, id="no-exp"),
         pytest.param(
-            google_claims(exp=datetime.now(UTC) - timedelta(minutes=2)), None, id="expired"
+            lambda: google_claims(exp=datetime.now(UTC) - timedelta(minutes=2)), None, id="expired"
         ),
         pytest.param(
-            google_claims(iat=datetime.now(UTC) + timedelta(hours=1)), None, id="from-the-future"
+            lambda: google_claims(iat=datetime.now(UTC) + timedelta(hours=1)),
+            None,
+            id="from-the-future",
         ),
     ],
 )
 async def test_google_rejects(
-    auth: AuthComponents, claims: dict[str, Any], nonce: str | None
+    auth: AuthComponents, claims: Callable[[], dict[str, Any]], nonce: str | None
 ) -> None:
+    """The claims are made when the test runs: `iat` must be recent."""
     with pytest.raises(AppError, match="invalid-id-token"):
-        await google(auth, sign(claims), nonce)
+        await google(auth, sign(claims()), nonce)
 
 
 async def test_android_tokens_are_accepted_for_five_minutes(
