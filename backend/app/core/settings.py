@@ -150,6 +150,9 @@ class Settings(AppleSettings):
     store_url_ios: HttpUrl | None = None
     store_url_android: HttpUrl | None = None
 
+    # A pickup point farther than this from the venue is refused (plan EC-T3).
+    max_pickup_distance_km: Annotated[int, Field(ge=1, le=500)] = 50
+
     # Access-token keys by `kid`. The first one signs, all of them verify (rotation).
     jwt_signing_keys: dict[NonBlank, SigningKey] = Field(default_factory=dict)
     consent_versions: ConsentVersions = ConsentVersions()

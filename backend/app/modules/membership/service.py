@@ -13,7 +13,7 @@ import logging
 import secrets
 import time
 import uuid
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from http import HTTPStatus
@@ -46,7 +46,7 @@ from app.core.system.audit import (
     Change,
     record,
 )
-from app.modules.membership.events import ContinueDeletion
+from app.modules.membership.events import ContinueDeletion, MemberSuspended
 from app.modules.membership.models import (
     MAX_ADMINS,
     REQUIRED_CONSENTS,
@@ -55,6 +55,7 @@ from app.modules.membership.models import (
     BirthDate,
     CohortLockedError,
     ConsentKind,
+    ConsentRequiredError,
     ConsentVersionOutdatedError,
     DeletionStep,
     Identity,
@@ -78,15 +79,17 @@ from app.modules.membership.schemas import (
     ConsentExport,
     ConsentRead,
     IdentityExport,
-    MemberCard,
     MemberRead,
     MemberReview,
+    MemberRow,
     MemberUpdate,
     OnboardingCreate,
     SessionExport,
     SessionRead,
 )
+from app.shared.avatar import avatar_tile
 from app.shared.clock import Clock
+from app.shared.events import Message
 from app.shared.ids import new_id
 
 __all__ = [
@@ -96,10 +99,16 @@ __all__ = [
     "ContinueDeletion",
     "CurrentMember",
     "DeletionTasks",
+    "MemberCard",
+    "MemberDirectory",
+    "MemberNotApprovedError",
+    "MemberNotFoundError",
     "MemberStatus",
+    "MemberSuspended",
     "MembershipService",
     "Operator",
     "PersonalData",
+    "RideMember",
     "Role",
     "create_first_admin",
 ]
@@ -133,6 +142,11 @@ class MemberNotFoundError(AppError):
     code = "member-not-found"
 
 
+class MemberNotApprovedError(AppError):
+    status = HTTPStatus.FORBIDDEN
+    code = "member-not-approved"
+
+
 @dataclass(frozen=True, slots=True)
 class CurrentMember:
     """Who is calling, as other contexts see it: ids and flags, no personal data."""
@@ -147,6 +161,7 @@ class CurrentMember:
 class Repository(Protocol):
     async def commit(self) -> None: ...
     async def flush(self) -> None: ...
+    async def publish(self, messages: Iterable[Message]) -> None: ...
     async def get_member(self, member_id: uuid.UUID) -> Member | None: ...
     async def lock_member(self, member_id: uuid.UUID) -> Member | None: ...
     async def find_identity(self, provider: Provider, subject: str) -> Identity | None: ...
@@ -157,6 +172,70 @@ class Repository(Protocol):
     async def revoke_all_sessions(self, member_id: uuid.UUID, now: datetime) -> None: ...
     async def add_steps(self, steps: list[DeletionStep]) -> None: ...
     async def lock_step(self, member_id: uuid.UUID, step: str) -> DeletionStep | None: ...
+
+
+@dataclass(frozen=True, slots=True)
+class MemberCard:
+    """What any approved member may see of another one."""
+
+    first_name: str | None  # None once the account was purged.
+    tile: int
+
+
+@dataclass(frozen=True, slots=True)
+class RideMember:
+    """What the ride guards need to know, as of the lock."""
+
+    is_approved: bool
+    has_required_consents: bool
+
+    @property
+    def can_ride(self) -> bool:
+        return self.is_approved and self.has_required_consents
+
+    def check_can_ride(self) -> None:
+        """The approval gate again, now that the member is locked."""
+        if not self.is_approved:
+            raise MemberNotApprovedError
+        if not self.has_required_consents:
+            raise ConsentRequiredError
+
+
+class DirectoryRepository(Protocol):
+    async def list_members(self, member_ids: Collection[uuid.UUID]) -> Sequence[Member]: ...
+    async def lock_members(self, member_ids: Collection[uuid.UUID]) -> Sequence[Member]: ...
+    async def has_block(self, one: uuid.UUID, other: uuid.UUID) -> bool: ...
+
+
+class MemberDirectory:
+    """Members as other contexts see them. It needs no secrets, so the worker can use it."""
+
+    def __init__(self, repository: DirectoryRepository) -> None:
+        self._repository = repository
+
+    @classmethod
+    def on(cls, session: AsyncSession) -> MemberDirectory:
+        return cls(MembershipRepository(session))
+
+    async def cards(self, member_ids: Collection[uuid.UUID]) -> dict[uuid.UUID, MemberCard]:
+        members = await self._repository.list_members(member_ids)
+        return {m.id: MemberCard(m.first_name, avatar_tile(m.id)) for m in members}
+
+    async def lock_for_rides(
+        self, member_ids: Collection[uuid.UUID]
+    ) -> dict[uuid.UUID, RideMember]:
+        """They cannot be suspended, or block each other, until this transaction ends, and no
+        other ride change that needs one of them runs meanwhile. Lock the event first and
+        offers later (plan section 4)."""
+        members = await self._repository.lock_members(member_ids)
+        return {
+            m.id: RideMember(m.status is MemberStatus.APPROVED, not m.missing_consents)
+            for m in members
+        }
+
+    async def are_blocked(self, one: uuid.UUID, other: uuid.UUID) -> bool:
+        """Whether either one blocked the other. Call it with both of them locked."""
+        return await self._repository.has_block(one, other)
 
 
 def hash_token(token: str) -> bytes:
@@ -377,6 +456,7 @@ class MembershipService:
     async def _suspend(self, member: Member, reason: SuspensionReason, now: datetime) -> None:
         """The one path into `suspended`, whoever caused it."""
         member.suspend(reason)
+        await self._repository.publish(member.pull_events())
         await self._repository.revoke_all_sessions(member.id, now)
 
     async def require_coordinator(self, member_id: uuid.UUID, *, is_test: bool) -> None:
@@ -489,7 +569,7 @@ async def start_deletion(
         [sessions, *(DeletionStep.start(member.id, name, now) for name in names)]
     )
     # Starts them at once. The periodic task finds them in the table anyway.
-    await repository.publish(ContinueDeletion(member_id=member.id))
+    await repository.publish([ContinueDeletion(member_id=member.id)])
 
 
 class AccountService:
@@ -703,22 +783,22 @@ class ConsoleService:
 
     async def list_members(
         self, by: Operator, status: MemberStatus, cursor: str | None, limit: int
-    ) -> tuple[list[MemberCard], str | None]:
-        members = await self._repository.list_members(
+    ) -> tuple[list[MemberRow], str | None]:
+        members = await self._repository.list_by_status(
             by.cohorts, status, None if cursor is None else Cursor.decode(cursor), limit + 1
         )
         page = members[:limit]
         more = len(members) > limit
         return (
-            await self._to_cards(page, by),
+            await self._to_rows(page, by),
             Cursor(page[-1].pending_since, page[-1].id).encode() if more else None,
         )
 
-    async def search_members(self, by: Operator, text: str) -> list[MemberCard]:
+    async def search_members(self, by: Operator, text: str) -> list[MemberRow]:
         if not (text := text.strip()):
             return []
         members = await self._repository.search_members(by.cohorts, text, SEARCH_LIMIT)
-        return await self._to_cards(members, by)
+        return await self._to_rows(members, by)
 
     async def review(
         self, member_id: uuid.UUID, by: Operator, *, to_identify: bool = False
@@ -764,20 +844,20 @@ class ConsoleService:
             email=member.email if identifies else None,
             providers=[i.provider for i in await self._repository.list_identities(member.id)],
             same_phone=[
-                self._to_card(other, shares_phone=True)
+                self._to_row(other, shares_phone=True)
                 for other in same_phone
                 if other.id != member.id
             ],
         )
 
-    async def _to_cards(self, members: Sequence[Member], by: Operator) -> list[MemberCard]:
+    async def _to_rows(self, members: Sequence[Member], by: Operator) -> list[MemberRow]:
         phones = [member.phone for member in members if member.phone]
         sharing = [m.phone for m in await self._repository.shared_phones(phones, by.cohorts)]
-        return [self._to_card(m, shares_phone=sharing.count(m.phone) > 1) for m in members]
+        return [self._to_row(m, shares_phone=sharing.count(m.phone) > 1) for m in members]
 
     @staticmethod
-    def _to_card(member: Member, *, shares_phone: bool) -> MemberCard:
-        return MemberCard(
+    def _to_row(member: Member, *, shares_phone: bool) -> MemberRow:
+        return MemberRow(
             id=member.id,
             name=member.name,
             status=member.status,

@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async
 
 from app.core.access_tokens import AccessClaims
 from app.modules.membership.models import Member
+from app.shared.clock import SystemClock
 from app.shared.ids import new_id
 from tests.helpers.database import Database
 
@@ -25,13 +26,17 @@ WAIT_SECONDS = 10
 
 
 def access_token(app: FastAPI, member: Member) -> str:
-    """A signed-in member, without going through a provider."""
-    auth = app.state.auth
-    token: str = auth.access_tokens.issue(AccessClaims(member.id, new_id()), auth.clock.now())
+    """A signed-in member, without going through a provider. Issued in real time, whatever
+    the app's clock says: PyJWT checks it against the system clock."""
+    tokens = app.state.auth.access_tokens
+    token: str = tokens.issue(AccessClaims(member.id, new_id()), SystemClock().now())
     return token
 
 
 class Server:
+    # Set by tests that change what the application may not.
+    database: Database | None = None
+
     def __init__(self, app: FastAPI, client: httpx.AsyncClient, engine: AsyncEngine) -> None:
         self.app, self.client = app, client
         self.sessions = async_sessionmaker(engine, expire_on_commit=False)
@@ -42,13 +47,20 @@ class Server:
                 session.add(row)
                 await session.flush()
 
-    async def scalar(self, statement: str) -> Any:
+    async def scalar(self, statement: str, **values: Any) -> Any:
         async with self.sessions() as session:
-            return await session.scalar(text(statement))
+            return await session.scalar(text(statement), values)
 
-    async def execute(self, statement: str) -> None:
+    async def execute(self, statement: str, **values: Any) -> None:
         async with self.sessions.begin() as session:
-            await session.execute(text(statement))
+            await session.execute(text(statement), values)
+
+    async def execute_as_owner(self, statement: str, **values: Any) -> None:
+        assert self.database is not None
+        owner = create_async_engine(self.database.url("carona_owner"))
+        async with owner.begin() as connection:
+            await connection.execute(text(statement), values)
+        await owner.dispose()
 
     async def until_blocked(self, count: int = 1) -> None:
         """Wait until `count` connections wait for a lock."""

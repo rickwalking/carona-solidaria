@@ -168,7 +168,15 @@ router = APIRouter(prefix="/offers", route_class=IdempotentRoute)
   stored, and their mutations are safe to repeat or have their own reuse rule. They ignore the
   header. Every `/me` mutation depends on
   `limit_mutations` alone (a test checks it).
-- Ride mutations call `EventsService.require_open(event_id, is_test=member.is_test)` first.
+- `PUT /me/location` is the exception under `/me`: only approved members reach it, so it uses
+  `guard_mutation` like every gated mutation. Its answer has the 500 m area, never the exact point.
+- Ride mutations go through `CaronasService.acquire_ride_guards`, inside `CaronasRepository.run`
+  (which runs a change again, once, if it lost a race). It calls `EventsService.require_open`
+  first and checks the members' status under their lock. Lock order: event, members by id,
+  requests by id, offers by id. The clean-up handlers skip the event and keep the rest.
+- After the event has ended, only leaving a ride with a way back is possible, for 24 h (`grace`,
+  `_check_can_end`).
+- Seats have one rule, `RideOffer._check_room`. Never count seats anywhere else.
 
 ## Admin console (`app/admin`; ADR 0012)
 

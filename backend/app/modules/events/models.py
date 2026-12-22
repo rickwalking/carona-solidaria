@@ -1,7 +1,7 @@
 """ChurchEvent aggregate: schedule, venue and cancellation."""
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
 
 from sqlalchemy import CheckConstraint, ForeignKey, Index, UniqueConstraint, false, true
@@ -59,8 +59,9 @@ class ChurchEvent(RecordsEvents, UUIDPrimaryKey, Base):
     is_test: Mapped[bool] = mapped_column(default=False, server_default=false())
     created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
 
-    def check_open(self, now: datetime) -> None:
-        if not self.is_active or self.ends_at <= now:
+    def check_open(self, now: datetime, grace: timedelta = timedelta(0)) -> None:
+        """Not cancelled, and not over, or not longer than `grace` ago."""
+        if not self.is_active or self.ends_at + grace <= now:
             raise EventClosedError
 
     def schedule(self, starts_at: datetime, ends_at: datetime, now: datetime) -> None:

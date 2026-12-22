@@ -28,6 +28,15 @@
   {% endif %}
   <div><button class="btn btn-primary">{{ t("event.save") }}</button> <a class="btn" href="/admin/events">{{ t("back") }}</a></div>
 </form>
+{% if event and event.is_active %}
+<h2 class="mt-4">{{ t("event.cancel") }}</h2>
+<p>{{ t("event.cancel_help") }}</p>
+<form method="post" action="/admin/events/{{ event.id }}/cancel">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label class="form-check"><input class="form-check-input" type="checkbox" name="confirmed" value="true" required> <span class="form-check-label">{{ t("event.cancel_confirmed") }}</span></label>
+  <button class="btn btn-outline-danger">{{ t("event.cancel") }}</button>
+</form>
+{% endif %}
 {% if event and operator.is_admin %}
 <h2 class="mt-4">{{ t("member.admin_actions") }}</h2>
 {{ ui.post("/admin/events/" ~ event.id ~ "/cohort", csrf, t("event.make_real") if event.is_test else t("event.make_test"), "secondary", {"is_test": "false" if event.is_test else "true"}) }}

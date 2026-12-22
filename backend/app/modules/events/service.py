@@ -3,7 +3,7 @@
 import uuid
 from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from http import HTTPStatus
 from typing import Any, Protocol
 
@@ -25,6 +25,7 @@ from app.shared.ids import new_id
 __all__ = [
     "PERSONAL_DATA",
     "EventCancelled",
+    "EventCatalog",
     "EventClosedError",
     "EventNotFoundError",
     "EventsService",
@@ -32,9 +33,23 @@ __all__ = [
 ]
 
 
+# How far back members see their rides.
+HISTORY = timedelta(days=90)
+
+
 class EventNotFoundError(AppError):
     status = HTTPStatus.NOT_FOUND
     code = "event-not-found"
+
+
+def _to_page(events: Sequence[ChurchEvent], limit: int) -> EventPage:
+    """`events` holds one more than `limit` when there is a next page."""
+    page = events[:limit]
+    more = len(events) > limit
+    return EventPage(
+        items=[EventRead.model_validate(event) for event in page],
+        next_cursor=Cursor(page[-1].starts_at, page[-1].id).encode() if more else None,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,6 +61,56 @@ class OpenEvent:
     ends_at: datetime
     venue_point: GeoPoint
     is_test: bool
+
+
+class CatalogRepository(Protocol):
+    async def list_among(
+        self,
+        event_ids: Collection[uuid.UUID],
+        *,
+        upcoming: bool,
+        now: datetime,
+        since: datetime,
+        after: Cursor | None,
+        limit: int,
+    ) -> Sequence[ChurchEvent]: ...
+    async def list_unfinished(
+        self, event_ids: Collection[uuid.UUID], now: datetime
+    ) -> Sequence[uuid.UUID]: ...
+
+
+class EventCatalog:
+    """Events that another context already refers to. The worker can use it too."""
+
+    def __init__(self, repository: CatalogRepository, clock: Clock) -> None:
+        self._repository, self._clock = repository, clock
+
+    @classmethod
+    def on(cls, session: AsyncSession, clock: Clock) -> EventCatalog:
+        return cls(EventsRepository(session), clock)
+
+    async def page(
+        self, event_ids: Collection[uuid.UUID], *, upcoming: bool, cursor: str | None, limit: int
+    ) -> EventPage:
+        """Upcoming events, the soonest first; or cancelled and past ones, the latest first,
+        for `HISTORY`."""
+        now = self._clock.now()
+        events = await self._repository.list_among(
+            event_ids,
+            upcoming=upcoming,
+            now=now,
+            since=now - HISTORY,
+            after=None if cursor is None else Cursor.decode(cursor),
+            limit=limit + 1,  # One more, to know whether there is a next page.
+        )
+        return _to_page(events, limit)
+
+    async def unfinished(
+        self, event_ids: Collection[uuid.UUID], *, grace: timedelta = timedelta(0)
+    ) -> frozenset[uuid.UUID]:
+        """Those that have not ended yet, or not longer than `grace` ago, cancelled or not."""
+        since = self._clock.now() - grace
+        return frozenset(await self._repository.list_unfinished(event_ids, since))
 
 
 class Repository(Protocol):
@@ -85,12 +150,7 @@ class EventsService:
             after=None if cursor is None else Cursor.decode(cursor),
             limit=limit + 1,  # One more, to know whether there is a next page.
         )
-        page = events[:limit]
-        more = len(events) > limit
-        return EventPage(
-            items=[EventRead.model_validate(event) for event in page],
-            next_cursor=Cursor(page[-1].starts_at, page[-1].id).encode() if more else None,
-        )
+        return _to_page(events, limit)
 
     async def get(self, event_id: uuid.UUID, *, is_test: bool) -> EventRead:
         """Any event of the cohort: a cancelled or past one can still be opened."""
@@ -99,16 +159,19 @@ class EventsService:
             raise EventNotFoundError
         return EventRead.model_validate(event)
 
-    async def require_open(self, event_id: uuid.UUID, *, is_test: bool) -> OpenEvent:
+    async def require_open(
+        self, event_id: uuid.UUID, *, is_test: bool, grace: timedelta = timedelta(0)
+    ) -> OpenEvent:
         """The guard of every ride mutation: call it first, in the mutation's transaction.
 
         The event cannot be cancelled or moved until that transaction ends. Lock order: the
-        event, then members by id, then the offer (plan section 4).
+        event, members by id, ride requests by id, offers by id (plan section 4). With a
+        `grace`, an event that ended not longer ago passes too, but never a cancelled one.
         """
         event = await self._repository.share(event_id, is_test=is_test)
         if event is None:
             raise EventNotFoundError
-        event.check_open(self._clock.now())  # After the lock: waiting for it takes time.
+        event.check_open(self._clock.now(), grace)  # After the lock: waiting for it takes time.
         return OpenEvent(event.id, event.starts_at, event.ends_at, event.venue_point, event.is_test)
 
     # --- coordinator actions (the admin console calls them) -----------------------------
@@ -175,11 +238,13 @@ class EventsService:
         changed = {n for n in EventUpdate.model_fields if getattr(before, n) != getattr(after, n)}
         return Change(AuditAction.EVENT_EDITED, AuditTarget.EVENT, event_id, fields=changed)
 
-    async def cancel(self, event_id: uuid.UUID, by: uuid.UUID) -> None:
+    async def cancel(self, event_id: uuid.UUID, by: uuid.UUID) -> Change:
+        """For good. The rides end with it: Caronas handles `EventCancelled`."""
         event = await self._lock(event_id, by)
         event.cancel(self._clock.now())
         await self._repository.publish(event.pull_events())
         await self._repository.commit()
+        return Change(AuditAction.EVENT_CANCELLED, AuditTarget.EVENT, event_id)
 
     # --- helpers ------------------------------------------------------------------------
 

@@ -10,6 +10,7 @@ from sqlalchemy.engine import Dialect
 from sqlalchemy.types import TypeDecorator
 
 WGS84 = 4326
+EARTH_RADIUS_M = 6_371_008.8
 _EWKB_POINT = 1
 _EWKB_SRID_FLAG = 0x20000000
 
@@ -30,6 +31,16 @@ class GeoPoint:
 
     def __repr__(self) -> str:
         return "GeoPoint(<redacted>)"
+
+    def distance_m(self, other: GeoPoint) -> float:
+        """Great-circle distance, within 0.6% of PostGIS. For limits, not for ordering."""
+        lat, other_lat = math.radians(self.lat), math.radians(other.lat)
+        half_lng = math.radians(other.lng - self.lng) / 2
+        h = (
+            math.sin((other_lat - lat) / 2) ** 2
+            + math.cos(lat) * math.cos(other_lat) * math.sin(half_lng) ** 2
+        )
+        return 2 * EARTH_RADIUS_M * math.asin(math.sqrt(min(1.0, h)))
 
 
 def _from_ewkb(data: bytes) -> GeoPoint:

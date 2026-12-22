@@ -11,7 +11,6 @@ from app.core.errors import AppError
 from app.core.identity import Provider, SsoCredentials
 from app.core.settings import ConsentVersions
 from app.modules.membership.models import (
-    LOCAL_TIME,
     REQUIRED_CONSENTS,
     ConsentKind,
     Identity,
@@ -22,6 +21,7 @@ from app.modules.membership.models import (
 )
 from app.modules.membership.schemas import OnboardingCreate, SessionRead
 from app.modules.membership.service import MembershipService
+from app.shared.clock import local_date
 from tests.helpers.clock import FakeClock
 from tests.helpers.membership import FakeRepository, make_member
 from tests.helpers.providers import (
@@ -250,7 +250,7 @@ def test_required_consents() -> None:
 async def test_onboarding_on_the_eighteenth_birthday() -> None:
     world = World()
     member = await world.member_of(await world.google())
-    today = world.clock.now().astimezone(LOCAL_TIME).date()
+    today = local_date(world.clock.now())
     # Someone born on 29 February comes of age on 1 March of a common year.
     birth_date = date(today.year - 18, today.month, min(today.day, 28))
     profile = await world.service.onboard(member.id, onboarding(birth_date=birth_date))
@@ -326,6 +326,8 @@ async def test_withdrawing_church_membership_suspends_and_ends_every_session() -
         SUSPENDED,
         SuspensionReason.CONSENT_WITHDRAWN,
     )
+    # The rides are cancelled by whoever handles this message.
+    assert [type(m).__name__ for m in world.repository.messages] == ["MemberSuspended"]
     for session in (first, second):
         with pytest.raises(AppError, match="invalid-refresh-token"):
             await world.service.refresh(session.refresh_token)

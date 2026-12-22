@@ -15,6 +15,7 @@ from app.core.request_context import RequestContextMiddleware
 from app.core.settings import Settings
 from app.core.system.router import probes
 from app.core.system.router import router as system_router
+from app.modules.caronas.router import router as caronas_router
 from app.modules.events.router import router as events_router
 from app.modules.membership.router import auth, me
 from app.personal_data import build_holders
@@ -55,5 +56,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(auth, prefix=API_PREFIX)
     app.include_router(me, prefix=API_PREFIX)
     app.include_router(events_router, prefix=API_PREFIX)
+    app.include_router(caronas_router, prefix=API_PREFIX)
     mount_console(app)
     return app

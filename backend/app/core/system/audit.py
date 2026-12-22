@@ -38,6 +38,7 @@ class AuditAction(StrEnum):
     APPLE_REVOCATION = "apple_revocation"
     EVENT_CREATED = "event_created"
     EVENT_EDITED = "event_edited"
+    EVENT_CANCELLED = "event_cancelled"
     EVENT_COHORT_CHANGED = "event_cohort_changed"
     DEAD_LETTER_REPLAYED = "dead_letter_replayed"
     DEAD_LETTER_DISCARDED = "dead_letter_discarded"

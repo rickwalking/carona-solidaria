@@ -112,7 +112,7 @@ async def test_google_accepts(
             google_claims(exp=datetime.now(UTC) - timedelta(minutes=2)), None, id="expired"
         ),
         pytest.param(
-            google_claims(iat=datetime.now(UTC) + timedelta(days=1)), None, id="from-the-future"
+            google_claims(iat=datetime.now(UTC) + timedelta(hours=1)), None, id="from-the-future"
         ),
     ],
 )

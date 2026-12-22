@@ -43,7 +43,8 @@ Chosen option: trigger-derived `event_commitments`, the single allowed business 
   `passenger_id` + `bookings.legs`). A row exists while the source is committing and is deleted
   otherwise; there is no `active` flag. An exclusion violation aborts the status change itself.
 - **Hardening:** trigger functions are `SECURITY DEFINER`, owned by the migration role, with
-  `SET search_path = pg_catalog, public` and schema-qualified references.
+  `SET search_path = pg_catalog, public, pg_temp` (named last, or it would be searched first) and
+  schema-qualified references.
 - **Grants:** the app DB role has no INSERT, UPDATE or DELETE on `event_commitments`, and no
   DELETE on `ride_offers` or `bookings` (history is anonymized, never hard-deleted).
 - **Booking legs:** `bookings.legs` is set at creation from the booking-leg table (passenger's

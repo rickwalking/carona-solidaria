@@ -166,7 +166,7 @@ class AppleNotificationCreate(BaseModel):
 # --- admin console (not part of the API contract) -------------------------------------------
 
 
-class MemberCard(BaseModel):
+class MemberRow(BaseModel):
     """A row of the member list."""
 
     id: uuid.UUID
@@ -197,4 +197,4 @@ class MemberReview(BaseModel):
     birth_date: date | None
     email: str | None
     providers: list[Provider]
-    same_phone: list[MemberCard]
+    same_phone: list[MemberRow]

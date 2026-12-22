@@ -1,10 +1,10 @@
 """Membership queries."""
 
 import uuid
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from datetime import datetime
 
-from sqlalchemy import and_, delete, func, or_, select, tuple_, update
+from sqlalchemy import and_, delete, exists, func, or_, select, tuple_, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -19,12 +19,13 @@ from app.modules.membership.models import (
     DeletionStep,
     Identity,
     Member,
+    MemberBlock,
     MemberStatus,
     RefreshToken,
     Role,
     StepStatus,
 )
-from app.shared.events import dead_letter, publish
+from app.shared.events import Message, dead_letter, publish
 
 # Taken by whoever may add an admin, before any row lock, so that the limit holds.
 ADMIN_COUNT_LOCK = 0x6361726F6E62
@@ -40,6 +41,32 @@ class MembershipRepository:
     async def flush(self) -> None:
         await self._session.flush()
 
+    async def publish(self, messages: Iterable[Message]) -> None:
+        await publish(self._session, messages)
+
+    async def list_members(self, member_ids: Collection[uuid.UUID]) -> Sequence[Member]:
+        members = await self._session.scalars(select(Member).where(Member.id.in_(member_ids)))
+        return members.all()
+
+    async def lock_members(self, member_ids: Collection[uuid.UUID]) -> Sequence[Member]:
+        """The members as of a `FOR NO KEY UPDATE` lock, taken in id order (plan section 4)."""
+        members = await self._session.scalars(
+            select(Member)
+            .where(Member.id.in_(member_ids))
+            .order_by(Member.id)
+            .with_for_update(key_share=True)
+            .execution_options(populate_existing=True)
+        )
+        return members.all()
+
+    async def has_block(self, one: uuid.UUID, other: uuid.UUID) -> bool:
+        """In either direction."""
+        pair = or_(
+            (MemberBlock.blocker_id == one) & (MemberBlock.blocked_id == other),
+            (MemberBlock.blocker_id == other) & (MemberBlock.blocked_id == one),
+        )
+        return bool(await self._session.scalar(select(exists().where(pair))))
+
     async def get_member(self, member_id: uuid.UUID) -> Member | None:
         return await self._session.get(Member, member_id, populate_existing=True)
 
@@ -47,7 +74,7 @@ class MembershipRepository:
         """The member as of the lock. Every change to a member or to their sessions takes
         it first, so they are serialized per member.
 
-        `FOR NO KEY UPDATE`: it conflicts with the `FOR SHARE` ride guards (plan section 4)
+        `FOR NO KEY UPDATE`: it conflicts with the lock of the ride guards (plan section 4)
         but not with foreign-key checks.
         """
         return await self._session.get(
@@ -193,7 +220,7 @@ class MembershipRepository:
             return False
         return True
 
-    async def list_members(
+    async def list_by_status(
         self,
         cohorts: Collection[bool],
         status: MemberStatus,
@@ -317,9 +344,6 @@ class MembershipRepository:
                 select(Member.id).where(Member.sso_subject_hashes.is_not(None))
             )
         )
-
-    async def publish(self, job: ContinueDeletion) -> None:
-        await publish(self._session, [job])
 
     async def dead_letter(
         self, job: ContinueDeletion, *, handler: str, last_error: str, failed_at: str

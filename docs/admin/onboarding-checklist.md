@@ -36,7 +36,7 @@ Set the values in the environment only (`.env.example` lists them). Never commit
 - [ ] Set `ADMIN_BASE_URL`: it ends in `/admin`, and must use https in production.
 
 High-impact actions are: roles, suspend, reactivate, deletion for a member, test accounts and
-test events, and replaying or discarding failed messages.
+test events, cancelling an event, and replaying or discarding failed messages.
 
 ## Each new coordinator or admin
 

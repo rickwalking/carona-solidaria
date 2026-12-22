@@ -17,7 +17,8 @@ from app.admin.session import SESSION_COOKIE, FreshAuthNotConfirmedError, redire
 from app.core.errors import AppError
 from app.core.system.audit import AuditAction, AuditTarget, Change, list_entries
 from app.modules.events.schemas import EventCreate, ManagedEvent
-from app.modules.membership.models import LOCAL_TIME, MemberStatus, Role
+from app.modules.membership.models import MemberStatus, Role
+from app.shared.clock import LOCAL_TIME
 from app.shared.queues import Queue
 from app.worker.dead_letters import DeadLetterNotFoundError
 
@@ -202,8 +203,6 @@ def _to_form(event: ManagedEvent) -> dict[str, str]:
 
 
 class EventsView(BaseView):
-    """Creating, editing and listing. Cancelling needs the rides' handler (CS-008)."""
-
     name = "events"
 
     @page("/events")
@@ -250,6 +249,12 @@ class EventsView(BaseView):
         except AppError as exc:
             return await self._form(ctx, form, event, refused=exc)
         return change
+
+    @action("/events/{event_id:uuid}/cancel", back=EVENT, fresh=True)
+    async def cancel(self, ctx: Context) -> Change | Response:
+        if _text(ctx.request, "confirmed") != "true":
+            return redirect(EVENT.format(event_id=_event_id(ctx)))
+        return await ctx.events.cancel(_event_id(ctx), ctx.operator.id)
 
     @action("/events/{event_id:uuid}/cohort", back=EVENT, fresh=True, admin_only=True)
     async def change_cohort(self, ctx: Context) -> Change:

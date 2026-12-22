@@ -18,7 +18,7 @@ from app.admin.session import ConsoleSessions
 from app.admin.texts import LANGUAGE, error_text, t
 from app.admin.views import VIEWS
 from app.core.errors import AppError, problem_response
-from app.modules.membership.models import LOCAL_TIME
+from app.shared.clock import LOCAL_TIME
 
 HEADERS = {
     "Content-Security-Policy": "default-src 'none'; style-src 'self';"

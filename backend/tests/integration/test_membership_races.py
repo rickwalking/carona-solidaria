@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from app.core.auth import AuthComponents
 from app.core.db import create_sessionmaker
@@ -29,6 +29,7 @@ from app.modules.membership.service import (
 )
 from tests.helpers.database import Database
 from tests.helpers.providers import FakeProviders, google_claims, make_auth, sign
+from tests.helpers.server import clean_database
 
 ROUNDS = 10
 
@@ -84,12 +85,8 @@ LIVE = "SELECT count(*) FROM refresh_tokens WHERE revoked_at IS NULL"
 
 @pytest.fixture
 async def server(database: Database, app_engine: AsyncEngine) -> AsyncIterator[Server]:
-    yield Server(app_engine, make_auth(FakeProviders()))
-    owner = create_async_engine(database.url("carona_owner"))
-    async with owner.begin() as connection:
-        await connection.execute(text("TRUNCATE users CASCADE"))
-        await connection.execute(text("DELETE FROM pgmq.q_jobs"))
-    await owner.dispose()
+    async with clean_database(database):
+        yield Server(app_engine, make_auth(FakeProviders()))
 
 
 async def test_concurrent_use_of_one_refresh_token(server: Server) -> None:

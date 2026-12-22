@@ -252,8 +252,9 @@ async def test_own_account_routes_need_a_token(world: World) -> None:
         assert problem(response) == (401, "not-authenticated"), path
 
 
-async def test_every_own_account_mutation_is_limited_per_member(world: World) -> None:
-    session = await world.api.onboarded()
+@pytest.mark.parametrize("status", ["pending", "approved"])
+async def test_every_own_account_mutation_is_limited_per_member(world: World, status: str) -> None:
+    session = await (world.api.approved() if status == "approved" else world.api.onboarded())
     member = await world.api.member(session)
     limiter = world.api.app.state.auth.limits.mutation
     for _ in range(MEMBER_MUTATION_LIMIT):
@@ -267,10 +268,12 @@ async def test_every_own_account_mutation_is_limited_per_member(world: World) ->
         if method != "get"
     ]
     assert len(mutations) >= 5
+    if status == "pending":  # Only for approved members, so the gate answers first.
+        mutations.remove(("PUT", "/me/location"))
     for method, path in mutations:
         response = await world.api.call(method, path, session["access_token"], {})
         assert problem(response) == (429, "rate-limited"), (method, path)
-    assert (await world.me(session))["status"] == "pending"
+    assert (await world.me(session))["status"] == status
 
 
 # --- restore ----------------------------------------------------------------------------
@@ -456,7 +459,8 @@ async def test_a_step_that_hangs_or_is_killed_ends_too(
     async def hang(_db: AsyncSession, _member: uuid.UUID) -> None:
         await asyncio.sleep(60)
 
-    monkeypatch.setattr("app.modules.membership.service.STEP_TIMEOUT_SECONDS", 1)
+    # Long enough for the Apple step, which runs too.
+    monkeypatch.setattr("app.modules.membership.service.STEP_TIMEOUT_SECONDS", 0.5)
     world.holders = (
         PersonalData("recorder", world.holder.data.export, world.holder.data.purge, hang),
     )

@@ -4,7 +4,7 @@ import uuid
 from collections.abc import Collection, Iterable, Sequence
 from datetime import datetime
 
-from sqlalchemy import select, tuple_
+from sqlalchemy import and_, not_, select, tuple_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -76,6 +76,39 @@ class EventsRepository:
         except IntegrityError:
             return False
         return True
+
+    async def list_among(
+        self,
+        event_ids: Collection[uuid.UUID],
+        *,
+        upcoming: bool,
+        now: datetime,
+        since: datetime,
+        after: Cursor | None,
+        limit: int,
+    ) -> Sequence[ChurchEvent]:
+        """Of these events: the active ones that have not ended, the soonest first; or the
+        others that ended after `since`, the latest first."""
+        position = tuple_(ChurchEvent.starts_at, ChurchEvent.id)
+        is_upcoming = and_(ChurchEvent.is_active, ChurchEvent.ends_at > now)
+        query = select(ChurchEvent).where(ChurchEvent.id.in_(event_ids))
+        if upcoming:
+            query = query.where(is_upcoming).order_by(ChurchEvent.starts_at, ChurchEvent.id)
+        else:
+            query = query.where(not_(is_upcoming), ChurchEvent.ends_at > since)
+            query = query.order_by(ChurchEvent.starts_at.desc(), ChurchEvent.id.desc())
+        if after is not None:
+            place = (after.at, after.id)
+            query = query.where(position > place if upcoming else position < place)
+        return (await self._session.scalars(query.limit(limit))).all()
+
+    async def list_unfinished(
+        self, event_ids: Collection[uuid.UUID], now: datetime
+    ) -> Sequence[uuid.UUID]:
+        result = await self._session.scalars(
+            select(ChurchEvent.id).where(ChurchEvent.id.in_(event_ids), ChurchEvent.ends_at > now)
+        )
+        return result.all()
 
     async def share(self, event_id: uuid.UUID, *, is_test: bool) -> ChurchEvent | None:
         """The event as of a `FOR SHARE` lock: it cannot be changed or cancelled until this
