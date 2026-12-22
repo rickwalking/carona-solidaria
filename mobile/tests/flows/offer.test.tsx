@@ -372,6 +372,36 @@ describe('changing my offer', () => {
     );
   });
 
+  it('can take a change back whose answer was lost', async () => {
+    have();
+    phone.api.on('patch', '/api/v1/offers/:id', () =>
+      phone.api.calls.length === 1 ? HttpResponse.error() : MINE,
+    );
+    await open(EDIT);
+    await button('Salvar mudanças');
+    await less();
+    await press('Salvar mudanças');
+    await screen.findByRole('alert');
+    await act(async () =>
+      fireEvent(screen.getByLabelText(/^Lugares/), 'accessibilityAction', {
+        nativeEvent: { actionName: 'increment' },
+      }),
+    );
+    await press('Salvar mudanças');
+    await waitFor(() =>
+      expect(phone.api.calls.map(({ body }) => body)).toEqual([
+        { seats_total: 2 },
+        { seats_total: 3 },
+      ]),
+    );
+  });
+
+  it('says the date of a ride that leaves on another day', async () => {
+    have({ departure_at: '2027-01-09T22:00:00-03:00' });
+    await open(EDIT);
+    expect(await screen.findByText('Saída: sábado, 9 de jan.')).toBeOnTheScreen();
+  });
+
   it('proposes a new time when the event moved to another day', async () => {
     have({ departure_at: '2027-01-08T08:15:00-03:00' });
     changes();

@@ -10,7 +10,8 @@ import {
   declineBooking,
 } from '@/api/generated/endpoints';
 import type { BookingRead, EventRides, OfferRead } from '@/api/generated/model';
-import { NetworkError, problemMessageKey } from '@/api/problem';
+import { problemMessageKey } from '@/api/problem';
+import { isOutcomeUnknown } from '@/api/use-idempotent-mutation';
 import { DataMessage, NothingYet, useNow, usePullToRefresh } from '@/features/events';
 import { track } from '@/lib/analytics';
 import { formatDate, isSameDay } from '@/lib/format';
@@ -132,17 +133,17 @@ function Offer({ event, offer, query, now, onBack }: OfferProps) {
     () => keepCancelled(offer, (one) => endsWithOffer(one, event, new Date())),
   );
   const { bookings } = offer;
+  const canAnswer = event.is_active && isRunning(offer, now);
   const leaves = new Date(offer.departure_at);
-  const date = formatDate(leaves);
+  const date = formatDate(leaves).toLowerCase();
   const isBehind = isOpenOffer(offer) && !fitsEvent(event, offer);
   const isEarlier =
     offer.direction !== 'from_event' && !isSameDay(leaves, new Date(event.starts_at));
   const otherDay = isBehind
-    ? t('rides:manage.eventMoved', { date })
+    ? t(canAnswer ? 'rides:manage.eventMoved' : 'rides:manage.eventMovedLate', { date })
     : isEarlier
       ? t('rides:manage.leavesOn', { date })
       : null;
-  const canAnswer = event.is_active && isRunning(offer, now);
   const requests = canAnswer ? bookings.filter(waitsForMe) : [];
   const invitations = canAnswer
     ? bookings.filter((one) => one.status === 'pending' && one.initiated_by === 'driver')
@@ -292,7 +293,7 @@ function useRefusal({ booking, onRefused }: Omit<AboutPassenger, 'refused'>) {
     const failure = await run();
     if (failure) {
       const reason = t(problemMessageKey(failure, 'driver'));
-      const isUnknown = failure instanceof NetworkError;
+      const isUnknown = isOutcomeUnknown(failure);
       onRefused({ id: booking.id, status: booking.status, name, reason, isUnknown });
     }
   };

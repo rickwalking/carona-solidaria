@@ -6,7 +6,7 @@ import type { Direction, OfferRead } from '@/api/generated/model';
 import { useProfile } from '@/features/auth';
 import { DataMessage, useMyRides, useNow } from '@/features/events';
 import { useMyLocation } from '@/features/home-area';
-import { hourAndMinute } from '@/lib/format';
+import { formatDate, hourAndMinute, isSameDay } from '@/lib/format';
 import { areaOf, type Point } from '@/lib/location';
 import type { CachedEvent } from '@/lib/query/persistence';
 import {
@@ -165,6 +165,11 @@ export function OfferForm({
               error={timeError}
               tried={tried}
             />
+          )}
+          {!isWayBack && time !== null && !isSameDay(time, new Date(event.starts_at)) && (
+            <AppText variant="strong">
+              {t('rides:manage.leavesOn', { date: formatDate(time).toLowerCase() })}
+            </AppText>
           )}
           {direction !== 'to_event' && <AppText>{t('rides:offerForm.wayBack')}</AppText>}
           <PlaceField

@@ -247,16 +247,16 @@ describe('answering', () => {
       have([JOSE]);
       phone.api.on('post', `/api/v1/bookings/:id/${what}`, () => {
         have([{ ...JOSE, status }]);
-        return HttpResponse.error();
+        return lost();
       });
       await open(PAGE);
       await press(`${label}: José`);
       await waitFor(() => expect(screen.queryByRole('button', { name: /^Aceitar/ })).toBeNull());
       await settle();
-      expect(screen.queryByText(/Sem conexão/)).toBeNull();
+      expect(screen.queryByText(/Sem conexão|Algo deu errado|instabilidade/)).toBeNull();
       if (what === 'accept') {
         await press('Cancelar esta reserva: José');
-        expect(screen.queryByText(/Sem conexão/)).toBeNull();
+        expect(screen.queryByText(/Sem conexão|Algo deu errado|instabilidade/)).toBeNull();
       }
     },
   );
@@ -474,8 +474,14 @@ describe('cancelling', () => {
 });
 
 it.each([
-  ['2027-01-11', 'O evento mudou, mas sua oferta continua para'],
-  ['2027-01-09', 'O evento mudou, mas sua oferta continua para'],
+  [
+    '2027-01-11',
+    'O evento mudou, mas sua oferta continua com a saída antiga \\(domingo, 10 de jan\\.\\)\\. Edite',
+  ],
+  [
+    '2027-01-09',
+    'O evento mudou, mas sua oferta continua com a saída antiga \\(domingo, 10 de jan\\.\\)\\. Edite',
+  ],
   ['2027-01-10', null],
 ])('says when the event moved away from the offer: %s', async (day, text) => {
   have([]);
@@ -489,14 +495,23 @@ it.each([
   }
   await open(PAGE);
   await button('Editar oferta');
-  if (text === null) expect(screen.queryByText(/^O evento mudou|^Saída em/)).toBeNull();
+  if (text === null) expect(screen.queryByText(/^O evento mudou|^Saída:/)).toBeNull();
   else expect(screen.getByText(new RegExp(`^${text}`))).toBeOnTheScreen();
+});
+
+it('says what is left to do when the event moved and the old departure has passed', async () => {
+  jest.setSystemTime(new Date('2027-01-08T09:00:00-03:00'));
+  have([], { departure_at: '2027-01-08T08:15:00-03:00' });
+  await open(PAGE);
+  expect(await screen.findByText(/já passou .* Cancele esta oferta/)).toBeOnTheScreen();
+  expect(await button('Cancelar oferta')).toBeOnTheScreen();
+  expect(screen.queryByRole('button', { name: 'Editar oferta' })).toBeNull();
 });
 
 it('says the date when the ride leaves on the evening before', async () => {
   have([], { departure_at: '2027-01-09T22:00:00-03:00' });
   await open(PAGE);
-  expect(await screen.findByText(/^Saída em .*9 de jan/)).toBeOnTheScreen();
+  expect(await screen.findByText('Saída: sábado, 9 de jan.')).toBeOnTheScreen();
 });
 
 describe('without an offer', () => {
