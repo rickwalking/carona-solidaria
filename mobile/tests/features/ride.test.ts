@@ -1,5 +1,5 @@
 import type { BookingRead } from '@/api/generated/model';
-import { departureAt, fitsEvent, usualDeparture } from '@/features/rides/departure';
+import { departureAt, fitsEvent, sameDeparture, usualDeparture } from '@/features/rides/departure';
 import { endingOf, situationOf } from '@/features/rides/progress';
 import {
   bookingFor,
@@ -250,4 +250,22 @@ it.each([
   ['2027-01-10T09:00:00-03:00', { status: 'completed' }, true, false],
 ] as const)('takes a no-show at %s, %j, active %s: %s', (now, changes, is_active, expected) => {
   expect(canMarkNoShow(booking(changes), { ...WORSHIP, is_active }, new Date(now))).toBe(expected);
+});
+
+describe('sameDeparture', () => {
+  // Starts at 9h and ends at 11h30.
+  const from = event(1, '2027-01-10');
+  const to = event(2, '2027-01-13', {
+    starts_at: '2027-01-13T19:30:00-03:00',
+    ends_at: '2027-01-13T21:00:00-03:00',
+  });
+
+  it.each([
+    ['to_event', '2027-01-10T08:15:00-03:00', '2027-01-13T18:45:00-03:00'],
+    ['round_trip', '2027-01-09T20:00:00-03:00', '2027-01-13T06:30:00-03:00'],
+    ['from_event', '2027-01-10T11:30:00-03:00', '2027-01-13T21:00:00-03:00'],
+    ['from_event', '2027-01-10T11:50:00-03:00', '2027-01-13T21:20:00-03:00'],
+  ] as const)('keeps the distance of %s at %s', (direction, departure_at, expected) => {
+    expect(sameDeparture(from, { direction, departure_at }, to)).toEqual(new Date(expected));
+  });
 });

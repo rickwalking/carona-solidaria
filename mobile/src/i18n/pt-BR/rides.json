@@ -205,6 +205,28 @@
     "cancelInvitationText": "A pessoa não vai mais ver seu convite.",
     "offline": "Conecte-se para ver esta oferta."
   },
+  "repeat": {
+    "title": "Repetir oferta",
+    "this": "Repetir esta oferta",
+    "other": "Repetir em outro evento",
+    "copied": "O que vai para a nova oferta",
+    "seats_one": "{{count}} lugar",
+    "seats_other": "{{count}} lugares",
+    "car": "Carro: {{car}}",
+    "origin": "Saída da mesma região",
+    "notes": "Observações: {{notes}}",
+    "time": "O horário acompanha o início do novo evento.",
+    "notCopied": "Os passageiros não são copiados: todos os lugares começam livres.",
+    "notCopiedHidden": "Os passageiros e as observações ocultadas pela coordenação não são copiados.",
+    "question": "Para qual evento?",
+    "someTaken": "Os eventos em que você já tem carona para este trajeto não aparecem aqui.",
+    "allTaken": "Você já tem carona para este trajeto em todos os próximos eventos.",
+    "noEvents": "Nenhum evento marcado por enquanto. Quando houver um, você pode repetir esta oferta.",
+    "required": "Escolha um evento.",
+    "badTime": "A saída seria {{date}}, {{time}}, e esse horário não serve para este evento.",
+    "otherTime": "Oferecer com outro horário",
+    "send": "Oferecer para este evento"
+  },
   "invite": {
     "title": "Pedido de carona",
     "region": "Cerca de 500 m em volta de onde a pessoa espera, nunca o ponto exato.",

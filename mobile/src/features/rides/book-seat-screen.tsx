@@ -21,6 +21,7 @@ import { useKeepBooking, useRideAction, useRidesOf } from './queries';
 import { departureOf, directionsFor } from './ride';
 import { SENT, toBooking } from './routes';
 import { useYou } from './use-you';
+import { WayBack } from './way-back';
 
 /** S-34 */
 export function BookSeatScreen() {
@@ -98,6 +99,8 @@ function BookForm({ offer, event, onBack }: BookFormProps) {
       content={
         <>
           <DirectionField choice={choice} value={direction} onChange={setChosen} />
+          {/* The time in the title is that of the way there. */}
+          {direction !== 'to_event' && <WayBack direction={offer.direction} />}
           <PeopleFields
             value={people}
             onChange={setPeople}

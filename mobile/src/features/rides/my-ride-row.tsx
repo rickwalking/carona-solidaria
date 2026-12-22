@@ -8,8 +8,10 @@ import {
   Car,
   DirectionIcon,
   Icon,
+  LineAction,
   Pair,
   Row,
+  Rule,
   SignpostLabel,
   space,
   useTextScale,
@@ -19,7 +21,7 @@ import type { MyRide } from './my-rides';
 import { useDriverName } from './offer-row';
 import { endingOf, situationOf } from './progress';
 import { isInvitation } from './ride';
-import { toBooking, toManage, toRequest } from './routes';
+import { toBooking, toManage, toRepeatOffer, toRequest } from './routes';
 import { useYou } from './use-you';
 
 const RADIUS = 28;
@@ -99,12 +101,13 @@ export function MyRideRow({ item, past = false, opens = true, line }: MyRideRowP
   const lines =
     isMyTurn && !online && item.kind === 'booking' ? [t('rides:booking.waitingYou')] : status;
   const last = lines.length - 1;
-  return (
+  const canRepeat = past && item.kind === 'offer';
+  const row = (
     <Row
       seed={item.ride.id}
       spoken={`${[title, t(`ui:directionSpoken.${direction}`), ...lines].join(', ')}.`}
       onPress={opens ? () => router.push(pageOf(item)) : undefined}
-      line={line}
+      line={line && !canRepeat}
     >
       <View style={stacked ? styles.stacked : styles.beside}>
         <View style={styles.figure}>
@@ -129,6 +132,17 @@ export function MyRideRow({ item, past = false, opens = true, line }: MyRideRowP
       </View>
       {opens && <Icon name="open" />}
     </Row>
+  );
+  if (!canRepeat) return row;
+  return (
+    <View>
+      {row}
+      <LineAction
+        label={t('rides:repeat.this')}
+        onPress={() => router.push(toRepeatOffer(item.ride.id))}
+      />
+      {line && <Rule seed={item.ride.id} />}
+    </View>
   );
 }
 

@@ -13,6 +13,7 @@ export { NewRequestScreen } from './new-request-screen';
 export { useCounterpartName } from './offer-row';
 export { OfferScreen } from './offer-screen';
 export { isId, useBooking, useRideAction } from './queries';
+export { RepeatOfferScreen } from './repeat-offer-screen';
 export { RequestScreen } from './request-screen';
 export { useToAnswer } from './use-all-rides';
 export { toBlock, type SafetyOrigin } from './routes';
