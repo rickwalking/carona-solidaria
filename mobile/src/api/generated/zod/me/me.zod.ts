@@ -246,6 +246,7 @@ export const ExportMeResponse = zod
         ]),
       })
       .describe("The member's own profile. The app routes on `needs_onboarding` and `status`."),
+    rejected_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]),
     sessions: zod.array(
       zod
         .object({

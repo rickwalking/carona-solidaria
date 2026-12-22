@@ -15,6 +15,7 @@ dependencies = [
     "pydantic-settings>=2.16.4",
     "pyjwt>=2.15.1",
     "sentry-sdk>=2.78.0,<3",
+    "sqladmin>=0.34.0",
     "sqlalchemy[asyncio]>=2.1.10,<2.2",
     "uvicorn>=0.58.0",
 ]
@@ -138,9 +139,23 @@ type = "protected"
 protected_modules = ["app.modules.*.repository"]
 allowed_importers = ["app.modules.*.service", "app.modules.*.deps"]
 
+# The privileged surface (ADR 0013): only `main` mounts it, and it changes data through
+# services. The contracts above keep it out of the contexts' repositories.
+[[tool.importlinter.contracts]]
+name = "only main imports the admin console"
+type = "protected"
+protected_modules = ["app.admin"]
+allowed_importers = ["app.main"]
+
+[[tool.importlinter.contracts]]
+name = "system and queue repositories are private"
+type = "protected"
+protected_modules = ["app.core.system.repository", "app.worker.repository"]
+allowed_importers = ["app.core.system", "app.worker"]
+
 # A context exposes only `service` and `deps` to the others. A test makes sure that every
-# other module of a context is listed here. `main` mounts routers and
-# SQLAdmin views (CS-006) are declared over models.
+# other module of a context is listed here. `main` mounts routers, and
+# the admin console uses the enums, schemas and errors of a context.
 [[tool.importlinter.contracts]]
 name = "membership internals are private"
 type = "protected"

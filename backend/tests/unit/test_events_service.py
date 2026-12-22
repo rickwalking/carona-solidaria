@@ -136,8 +136,10 @@ async def test_invalid_schedules(starts_in: timedelta, ends_in: timedelta) -> No
 async def test_update_replaces_details_and_schedule() -> None:
     event = make_event(NOW)
     data = event_data(NOW, title="Vigília", description=None, starts_at=NOW + HOUR)
-    updated = await service(FakeEventsRepository(event)).update(event.id, data, by=new_id())
-    assert (updated.title, updated.description) == ("Vigília", None)
+    change = await service(FakeEventsRepository(event)).update(event.id, data, by=new_id())
+    assert (event.title, event.description) == ("Vigília", None)
+    # For the audit log: names only, and only of what changed.
+    assert change.fields == {"title", "starts_at"}
     assert event.starts_at == NOW + HOUR
 
 
@@ -145,10 +147,8 @@ async def test_a_started_event_keeps_its_times() -> None:
     event = make_event(NOW, **ONGOING)
     events = service(FakeEventsRepository(event))
     same_times = {"starts_at": event.starts_at, "ends_at": event.ends_at}
-    updated = await events.update(
-        event.id, event_data(NOW, title="Novo título", **same_times), by=new_id()
-    )
-    assert updated.title == "Novo título"
+    await events.update(event.id, event_data(NOW, title="Novo título", **same_times), by=new_id())
+    assert event.title == "Novo título"
     later = same_times | {"ends_at": event.ends_at + HOUR}
     with pytest.raises(EventAlreadyStartedError) as refusal:
         await events.update(event.id, event_data(NOW, **later), by=new_id())

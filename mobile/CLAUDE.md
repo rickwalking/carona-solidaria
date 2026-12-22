@@ -41,9 +41,37 @@ Plan of the mobile app: `_bmad-output/arch/CS-003.arch-plan.md`; screens and cop
   refresh with retry, logout on refresh failure). Writes go through
   `useIdempotentMutation`, which keeps one `Idempotency-Key` per user intent.
 - `src/lib/session/gate.ts` is the only place that maps a session status to a route.
+- The root layout renders `AppShell` (`src/features/boot`): configuration, version gate (S-02
+  replaces the navigator), session, connection, theme. Read the church's settings from
+  `useConfigStore` (`src/lib/config/app-config.ts`).
 - Import boundaries are ESLint rules: features only through their `index.ts`, secure storage
   only in `lib/session/tokens.ts`, Sentry only in `lib/sentry`, analytics only in
   `lib/analytics`.
+
+## Design system
+
+Look and rules: `_bmad-output/design/DESIGN.md`; reference pictures next to it.
+
+- Build screens from `@/ui` only. Colours, sizes and text styles come from `useTheme()`, `space`,
+  `layout` and `AppText`; no hex value, font name or `fontWeight` in a feature.
+- `src/ui/tokens.json` is a copy of `_bmad-output/design/tokens.json`. Change both together.
+- The four font files are embedded by the `expo-font` plugin; `src/ui/theme/font-files.json` names
+  them. A new font needs its licence in `src/lib/licenses` and a new dev build.
+- A person is drawn from a tile **number** (0 to 167), which the API sends. `tileOfMember` is only
+  for the member's own id. Never log a tile number or send it to analytics.
+- Shapes are drawn with `react-native-svg` from fixed seeds. Do not add icon packages: draw a
+  missing icon in `src/ui/draw/icons.ts`.
+- Every new component or state goes into the gallery (`src/features/gallery`, route `/gallery`,
+  development builds only). `tests/ui/gallery.test.tsx` checks everything in it at 200% text for
+  cut text, touch size and names.
+- Actions that change something use `OnlineSignpost` / `OnlineLineAction`; cached screens show
+  `OfflineMessage`.
+
+## Data on the device (ADR-0012)
+
+- Nothing from a query is stored unless `src/lib/query/persistence.ts` lists its key with a schema
+  of the fields it keeps. Extend `tests/lib/persistence.test.tsx` with every new query.
+- Analytics: only events of `src/lib/analytics/events.ts`, with the name written at the call.
 
 ## Rules
 
@@ -63,7 +91,8 @@ Plan of the mobile app: `_bmad-output/arch/CS-003.arch-plan.md`; screens and cop
 
 Expo Go does not work: the app needs its own dev client (`eas build --profile development`).
 The first one already contains every native module approved in CS-003 plan section 4, so
-CS-014 to CS-023 need no native rebuild for them. **A rebuild is needed** when a change adds
+later stories need no rebuild for them. CS-014 needs a new one: `react-native-svg`, the embedded
+fonts, and the new icon and splash. **A rebuild is needed** when a change adds
 or upgrades a native module, or touches `app.config.ts` plugins, `firebase.json`, icons or
 permissions; the free plan allows 15 iOS builds a month.
 

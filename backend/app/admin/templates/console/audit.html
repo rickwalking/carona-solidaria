@@ -1,0 +1,25 @@
+{% extends "console/layout.html" %}
+{% import "console/macros.html" as ui with context %}
+{% block heading %}{{ t("audit.title") }}{% endblock %}
+{% block content %}
+{% if entries %}
+<div class="table-responsive card">
+<table class="table table-vcenter card-table">
+  <thead><tr><th>{{ t("audit.when") }}</th><th>{{ t("audit.who") }}</th><th>{{ t("audit.action") }}</th><th>{{ t("audit.target") }}</th><th>{{ t("audit.details") }}</th><th>{{ t("audit.origin") }}</th></tr></thead>
+  <tbody>
+  {% for entry in entries %}
+  <tr>
+    <td>{{ local(entry.created_at) }}</td>
+    <td>{% if entry.actor_id %}<a href="/admin/members/{{ entry.actor_id }}">{{ entry.actor_id }}</a>{% else %}{{ t("audit.system") }}{% endif %}</td>
+    <td>{{ t("action." ~ entry.action) }}</td>
+    <td>{% if entry.target_type in ["member", "event"] and entry.target_id %}<a href="/admin/{{ entry.target_type }}s/{{ entry.target_id }}">{{ entry.target_id }}</a>{% else %}{{ entry.target_id or "—" }}{% endif %}</td>
+    <td><code>{{ entry.payload }}</code></td>
+    <td>{{ entry.ip or "—" }}<br><small>{{ entry.user_agent or "" }}</small></td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}<p>{{ t("audit.none") }}</p>{% endif %}
+{{ ui.more(cursor) }}
+{% endblock %}

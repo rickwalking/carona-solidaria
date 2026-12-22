@@ -4,14 +4,17 @@ import uuid
 from collections.abc import Collection, Iterable, Sequence
 from datetime import datetime
 
-from sqlalchemy import delete, exists, or_, select, update
+from sqlalchemy import and_, delete, exists, func, or_, select, tuple_, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.identity import Provider
+from app.core.pagination import Cursor
 from app.modules.membership.events import ContinueDeletion
 from app.modules.membership.models import (
     PENDING_LIFETIME,
+    REJECTED_LIFETIME,
+    AdminSession,
     Consent,
     DeletionStep,
     Identity,
@@ -19,9 +22,13 @@ from app.modules.membership.models import (
     MemberBlock,
     MemberStatus,
     RefreshToken,
+    Role,
     StepStatus,
 )
 from app.shared.events import Message, dead_letter, publish
+
+# Taken by whoever may add an admin, before any row lock, so that the limit holds.
+ADMIN_COUNT_LOCK = 0x6361726F6E62
 
 
 class MembershipRepository:
@@ -122,10 +129,19 @@ class MembershipRepository:
         )
         return bool(revoked.all())
 
-    async def revoke_all_families(self, member_id: uuid.UUID, now: datetime) -> None:
+    async def revoke_all_sessions(self, member_id: uuid.UUID, now: datetime) -> None:
+        """Every device of the app and every browser of the admin console."""
+        for table in (RefreshToken, AdminSession):
+            await self._session.execute(
+                update(table)
+                .where(table.user_id == member_id, table.revoked_at.is_(None))
+                .values(revoked_at=now)
+            )
+
+    async def revoke_admin_session(self, token_hash: bytes, now: datetime) -> None:
         await self._session.execute(
-            update(RefreshToken)
-            .where(RefreshToken.user_id == member_id, RefreshToken.revoked_at.is_(None))
+            update(AdminSession)
+            .where(AdminSession.token_hash == token_hash, AdminSession.revoked_at.is_(None))
             .values(revoked_at=now)
         )
 
@@ -165,6 +181,108 @@ class MembershipRepository:
             .values(apple_refresh_token_enc=None)
         )
 
+    # --- admin console ------------------------------------------------------------------
+
+    def add_admin_session(self, session: AdminSession) -> None:
+        self._session.add(session)
+
+    async def find_admin_session(self, token_hash: bytes) -> AdminSession | None:
+        return await self._session.scalar(
+            select(AdminSession)
+            .where(AdminSession.token_hash == token_hash)
+            .execution_options(populate_existing=True)
+        )
+
+    async def list_admin_sessions(self, member_id: uuid.UUID) -> Sequence[AdminSession]:
+        result = await self._session.scalars(
+            select(AdminSession)
+            .where(AdminSession.user_id == member_id)
+            .order_by(AdminSession.created_at)
+        )
+        return result.all()
+
+    async def delete_admin_sessions(self, member_id: uuid.UUID) -> None:
+        await self._session.execute(delete(AdminSession).where(AdminSession.user_id == member_id))
+
+    async def delete_expired_admin_sessions(self, now: datetime) -> None:
+        await self._session.execute(delete(AdminSession).where(AdminSession.expires_at <= now))
+
+    async def lock_admin_count(self) -> None:
+        await self._session.execute(select(func.pg_advisory_xact_lock(ADMIN_COUNT_LOCK)))
+
+    async def list_admins(self) -> Sequence[Member]:
+        """Suspended ones too: a reactivation must not bring in a fourth."""
+        result = await self._session.scalars(
+            select(Member)
+            .where(Member.role == Role.ADMIN, Member.status != MemberStatus.PURGED)
+            .execution_options(populate_existing=True)
+        )
+        return result.all()
+
+    async def change_cohort(self, member: Member, *, is_test: bool) -> bool:
+        """False if rides point at the member: their foreign keys include `is_test`."""
+        try:
+            async with self._session.begin_nested():
+                member.is_test = is_test
+                await self._session.flush()
+        except IntegrityError:
+            return False
+        return True
+
+    async def lock_member_key(self, member_id: uuid.UUID) -> Member | None:
+        """For `change_cohort`: `is_test` is part of a key that other rows point at, so the
+        change needs the strongest lock. Asked for at once, it waits for a request that holds
+        `FOR KEY SHARE` (an `Idempotency-Key`), instead of deadlocking with it later."""
+        return await self._session.get(
+            Member, member_id, populate_existing=True, with_for_update=True
+        )
+
+    async def list_by_status(
+        self,
+        cohorts: Collection[bool],
+        status: MemberStatus,
+        after: Cursor | None,
+        limit: int,
+    ) -> Sequence[Member]:
+        """Those who wait the longest first."""
+        query = select(Member).where(Member.is_test.in_(cohorts), Member.status == status)
+        if after is not None:
+            query = query.where(tuple_(Member.pending_since, Member.id) > (after.at, after.id))
+        result = await self._session.scalars(
+            query.order_by(Member.pending_since, Member.id).limit(limit)
+        )
+        return result.all()
+
+    async def search_members(
+        self, cohorts: Collection[bool], text: str, limit: int
+    ) -> Sequence[Member]:
+        """By a part of the name, or of the phone number."""
+        matches = [Member.name.icontains(text, autoescape=True)]
+        if digits := "".join(c for c in text if c.isdigit()):
+            matches.append(Member.phone.contains(digits, autoescape=True))
+        result = await self._session.scalars(
+            select(Member)
+            .where(Member.is_test.in_(cohorts), Member.status != MemberStatus.PURGED, or_(*matches))
+            .order_by(Member.name, Member.id)
+            .limit(limit)
+        )
+        return result.all()
+
+    async def shared_phones(
+        self, phones: Collection[str], cohorts: Collection[bool]
+    ) -> Sequence[Member]:
+        """Everyone with one of these numbers (plan, EC-M4)."""
+        result = await self._session.scalars(
+            select(Member)
+            .where(Member.phone.in_(phones), Member.is_test.in_(cohorts))
+            .order_by(Member.created_at, Member.id)
+        )
+        return result.all()
+
+    async def members_by_phone(self, phone: str) -> Sequence[Member]:
+        result = await self._session.scalars(select(Member).where(Member.phone == phone))
+        return result.all()
+
     # --- deletion -----------------------------------------------------------------------
 
     async def add_steps(self, steps: list[DeletionStep]) -> None:
@@ -203,13 +321,21 @@ class MembershipRepository:
         )
         return [(row.member_id, row.step) for row in rows]
 
-    async def expired_pending(self, now: datetime) -> list[uuid.UUID]:
+    async def expired_accounts(self, now: datetime) -> list[uuid.UUID]:
         return list(
             await self._session.scalars(
                 select(Member.id)
                 .where(
-                    Member.status == MemberStatus.PENDING,
-                    Member.pending_since <= now - PENDING_LIFETIME,
+                    or_(
+                        and_(
+                            Member.status == MemberStatus.PENDING,
+                            Member.pending_since <= now - PENDING_LIFETIME,
+                        ),
+                        and_(
+                            Member.status == MemberStatus.REJECTED,
+                            Member.rejected_at <= now - REJECTED_LIFETIME,
+                        ),
+                    )
                 )
                 .order_by(Member.pending_since)
             )

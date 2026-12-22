@@ -91,6 +91,7 @@ from app.modules.events.service import (
     EventCancelled,
     EventCatalog,
     EventClosedError,
+    EventNotFoundError,
     EventsService,
     OpenEvent,
 )
@@ -239,6 +240,8 @@ class CaronasService:
         ids = {actor.id} if counterpart_id is None else {actor.id, counterpart_id}
         members = await self._members.lock_for_rides(ids)
         members[actor.id].check_can_ride()
+        if members[actor.id].is_test != actor.is_test:
+            raise EventNotFoundError  # An admin has just moved the member to the other cohort.
         if counterpart_id is not None and (
             not members[counterpart_id].can_ride
             or await self._members.are_blocked(actor.id, counterpart_id)

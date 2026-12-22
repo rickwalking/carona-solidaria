@@ -1,0 +1,12 @@
+{% extends "console/layout.html" %}
+{% import "console/macros.html" as ui with context %}
+{% block heading %}{{ t("fresh.title") if return_to else t("error.title") }}{% endblock %}
+{% block content %}
+{% if return_to %}
+<p>{{ t("fresh.help") }}</p>
+{{ ui.sign_in(providers, "?fresh=1&return_to=" ~ (return_to | urlencode)) }}
+{% else %}
+<p>{{ error_text(code) }}</p>
+{% endif %}
+<p><a href="{{ return_to or '/admin/' }}">{{ t("back") }}</a></p>
+{% endblock %}

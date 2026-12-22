@@ -19,7 +19,8 @@ from tests.helpers.database import Database
 
 # Everything these tests commit. The other tests expect to find the tables empty.
 CLEAN_UP = (
-    "TRUNCATE users, church_events, idempotency_keys, pgmq.q_domain_events, pgmq.q_jobs CASCADE"
+    "TRUNCATE users, church_events, idempotency_keys, pgmq.q_domain_events, pgmq.q_jobs,"
+    " pgmq.q_domain_events_dlq, pgmq.q_jobs_dlq, pgmq.a_domain_events_dlq, pgmq.a_jobs_dlq CASCADE"
 )
 WAIT_SECONDS = 10
 

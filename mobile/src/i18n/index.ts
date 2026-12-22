@@ -7,9 +7,11 @@ import boot from './pt-BR/boot.json';
 import common from './pt-BR/common.json';
 import errors from './pt-BR/errors.json';
 import events from './pt-BR/events.json';
+import gallery from './pt-BR/gallery.json';
 import inbox from './pt-BR/inbox.json';
 import profile from './pt-BR/profile.json';
 import rides from './pt-BR/rides.json';
+import ui from './pt-BR/ui.json';
 
 /** One file per feature. The church name and verses are interpolated, never written here. */
 export const resources = {
@@ -19,9 +21,11 @@ export const resources = {
   common,
   errors,
   events,
+  gallery,
   inbox,
   profile,
   rides,
+  ui,
 } as const;
 
 export const i18n = createInstance();

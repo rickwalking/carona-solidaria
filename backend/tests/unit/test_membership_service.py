@@ -224,7 +224,7 @@ async def test_purged_or_missing_members_are_not_authenticated() -> None:
     with pytest.raises(AppError, match="member-not-found"):
         await world.service.get_profile(member.id)
     with pytest.raises(AppError, match="member-not-found"):
-        await world.service.suspend(uuid.uuid7())
+        await world.service.suspend(uuid.uuid7(), by=member.id)
 
 
 # --- onboarding -------------------------------------------------------------------------
@@ -340,8 +340,10 @@ async def test_withdrawing_church_membership_suspends_and_ends_every_session() -
 
 
 async def test_a_coordinators_suspension_is_not_relabelled_by_the_member() -> None:
-    world = World(member := make_member(FakeClock().now()))
-    await world.service.suspend(member.id)
+    now = FakeClock().now()
+    member, coordinator = make_member(now), make_member(now, role=Role.COORDINATOR)
+    world = World(member, coordinator)
+    await world.service.suspend(member.id, by=coordinator.id)
     await world.service.withdraw_consent(member.id, ConsentKind.CHURCH_MEMBERSHIP)
     assert member.suspension_reason is SuspensionReason.COORDINATOR
 

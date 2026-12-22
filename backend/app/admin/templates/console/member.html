@@ -1,0 +1,60 @@
+{% extends "console/layout.html" %}
+{% import "console/macros.html" as ui with context %}
+{% block heading %}{{ member.name or t("members.unnamed") }}{% if member.is_test %} <span class="badge">{{ t("test_badge") }}</span>{% endif %}{% endblock %}
+{% block content %}
+{% set path = "/admin/members/" ~ member.id %}
+{% if member.same_phone %}
+<div class="alert alert-warning" role="alert">
+  <div>
+  <strong>{{ t("member.duplicate_title") }}</strong>
+  <p>{{ t("member.duplicate_help") }}</p>
+  <ul>{% for other in member.same_phone %}<li><a href="/admin/members/{{ other.id }}">{{ other.name or t("members.unnamed") }}</a> · {{ t("status." ~ other.status) }}</li>{% endfor %}</ul>
+  </div>
+</div>
+{% endif %}
+<dl class="card card-body">
+  <dt>{{ t("members.status") }}</dt><dd>{{ t("status." ~ member.status) }}{% if member.suspension_reason %} ({{ t("suspension." ~ member.suspension_reason) }}){% endif %}</dd>
+  <dt>{{ t("members.role") }}</dt><dd>{{ t("role." ~ member.role) }}</dd>
+  <dt>{{ t("member.phone") }}</dt><dd>{{ member.phone or "—" }}</dd>
+  {% if member.birth_date %}<dt>{{ t("member.birth_date") }}</dt><dd>{{ member.birth_date.strftime("%d/%m/%Y") }}</dd>{% endif %}
+  {% if member.email %}<dt>{{ t("member.email") }}</dt><dd>{{ member.email }}</dd>{% endif %}
+  <dt>{{ t("member.providers") }}</dt><dd>{{ member.providers | map("capitalize") | join(", ") or "—" }}</dd>
+  <dt>{{ t("member.consents") }}</dt><dd>{{ t("yes") if member.has_current_consents else t("no") }}</dd>
+  {% if member.approved_at %}<dt>{{ t("member.approved_at") }}</dt><dd>{{ local(member.approved_at) }}</dd>{% endif %}
+  {% if member.rejected_at %}<dt>{{ t("member.rejected_at") }}</dt><dd>{{ local(member.rejected_at) }}. {{ t("member.rejected_help") }}</dd>{% endif %}
+  {% if member.purge_due_at %}<dt>{{ t("member.purge_due_at") }}</dt><dd>{{ local(member.purge_due_at) }}</dd>{% endif %}
+</dl>
+<h2 class="mt-4">{{ t("member.actions") }}</h2>
+{% if member.id == operator.id %}
+<p>{{ t("member.yourself") }}</p>
+{% else %}
+{% if member.role == "member" or operator.is_admin %}
+{% if member.status == "pending" %}
+<p>{{ t("member.approve_help") }}</p>
+{% if member.is_onboarded %}{{ ui.post(path ~ "/approve", csrf, t("member.approve")) }}{% endif %}
+{{ ui.post(path ~ "/reject", csrf, t("member.reject"), "outline-danger") }}
+{% elif member.status == "rejected" %}
+{{ ui.post(path ~ "/reset", csrf, t("member.reset")) }}
+{% elif member.status == "approved" %}
+{{ ui.post(path ~ "/suspend", csrf, t("member.suspend"), "outline-danger") }}
+{% elif member.status == "suspended" %}
+{{ ui.post(path ~ "/reactivate", csrf, t("member.reactivate")) }}
+{% endif %}
+{% if member.status != "deletion_requested" %}
+<p><a href="{{ path }}/deletion">{{ t("member.delete") }}</a></p>
+{% endif %}
+{% endif %}
+{% if operator.is_admin %}
+<h2 class="mt-4">{{ t("member.admin_actions") }}</h2>
+<form method="post" action="{{ path }}/role" class="row g-2 mb-3">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <div class="col-auto"><select class="form-select" name="role" aria-label="{{ t('members.role') }}">
+    {% for role in roles %}<option value="{{ role }}"{% if role == member.role %} selected{% endif %}>{{ t("role." ~ role) }}</option>{% endfor %}
+  </select></div>
+  <div class="col-auto"><button class="btn">{{ t("member.change_role") }}</button></div>
+</form>
+{{ ui.post(path ~ "/cohort", csrf, t("member.make_real") if member.is_test else t("member.make_test"), "secondary", {"is_test": "false" if member.is_test else "true"}) }}
+{% if member.role != "member" %}{{ ui.post(path ~ "/revoke-sessions", csrf, t("member.revoke_sessions"), "outline-danger") }}{% endif %}
+{% endif %}
+{% endif %}
+{% endblock %}

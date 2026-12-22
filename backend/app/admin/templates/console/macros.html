@@ -1,0 +1,15 @@
+{% macro post(action, csrf, label, style="primary", values={}) %}
+<form method="post" action="{{ action }}" class="d-inline-block me-2 mb-2">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  {% for name, value in values.items() %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+  <button class="btn btn-{{ style }}">{{ label }}</button>
+</form>
+{% endmacro %}
+{% macro sign_in(providers, query="") %}
+{% for provider in providers %}
+<a class="btn btn-primary me-2 mb-2" href="/admin/login/{{ provider }}{{ query }}">{{ t("login." ~ provider) }}</a>
+{% endfor %}
+{% endmacro %}
+{% macro more(cursor, query="") %}
+{% if cursor %}<a class="btn mt-3" href="?cursor={{ cursor | urlencode }}{{ query }}">{{ t("nav.newer_older") }}</a>{% endif %}
+{% endmacro %}

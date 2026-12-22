@@ -1,3 +1,4 @@
+import { onlineManager } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { AppState } from 'react-native';
 
@@ -21,6 +22,13 @@ export function useSessionLifecycle(): void {
       const stale = tokensPresent && (status !== 'approved' || offline);
       if (next === 'active' && (stale || !tokensKnown())) void resolveSession();
     });
-    return () => subscription.remove();
+    const unsubscribe = onlineManager.subscribe((online) => {
+      const { tokensPresent, offline } = useSessionStore.getState();
+      if (online && tokensPresent && offline) void resolveSession();
+    });
+    return () => {
+      subscription.remove();
+      unsubscribe();
+    };
   }, []);
 }

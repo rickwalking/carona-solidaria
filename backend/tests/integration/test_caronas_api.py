@@ -14,6 +14,7 @@ from app.main import create_app
 from app.modules.caronas.models import Booking, RideOffer, RideRequest
 from app.modules.caronas.privacy import area_of
 from app.modules.membership.models import MemberStatus
+from app.shared.avatar import TILES
 from app.shared.geo import GeoPoint
 from tests.helpers.membership import make_member
 from tests.helpers.rides import HOUR, ORIGIN, PICKUP, VENUE, Rides, problem, refused
@@ -783,6 +784,21 @@ async def test_no_answer_or_message_ever_has_an_exact_point(rides: Rides) -> Non
         assert "Souza" not in answer
         assert "Prado" not in answer
         assert str(spare.id) not in answer
+
+
+def test_another_person_is_a_first_name_and_a_tile() -> None:
+    schemas = create_app().openapi()["components"]["schemas"]
+    for name, person in [
+        ("BookingRead", "counterpart"),
+        ("NearbyOfferPublic", "driver"),
+        ("NearbyRequestPublic", "passenger"),
+    ]:
+        assert person in schemas[name]["required"]
+        assert schemas[name]["properties"][person]["$ref"].endswith("/Counterpart")
+    shown = schemas["Counterpart"]
+    assert set(shown["properties"]) == set(shown["required"]) == {"first_name", "tile"}
+    tile = shown["properties"]["tile"]
+    assert (tile["type"], tile["minimum"], tile["maximum"]) == ("integer", 0, TILES - 1)
 
 
 def test_contract_has_an_exact_point_in_the_reveal_to_the_driver_only() -> None:

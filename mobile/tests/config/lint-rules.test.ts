@@ -119,10 +119,35 @@ VIOLATIONS.push(
   ['src/lib/session/x.ts', "import { getTokens } from './tokens';\nexport { getTokens };", SYNTAX],
 );
 
+VIOLATIONS.push(
+  // Only events of the catalogue, by name (CS-003 plan section 10.1).
+  [
+    FEATURE,
+    "import { track } from '@/lib/analytics';\nexport const x = (n: any) => track(n, {});",
+    SYNTAX,
+  ],
+  [FEATURE, "import { track as t } from '@/lib/analytics';\nexport const x = t;", SYNTAX],
+  // The props of our components that a member reads or hears.
+  ...['label', 'title', 'help', 'reason', 'error', 'accessibilityLabel', 'accessibilityHint'].map(
+    (prop): [string, string, string] => [FEATURE, jsx(`<Text ${prop}="abrir" />`), LITERAL],
+  ),
+  // The allowed props are exact names, and generic ones are not among them.
+  ...['value', 'kindLabel', 'subfigure', 'seeds', 'onLabel', 'whatText'].map(
+    (prop): [string, string, string] => [FEATURE, jsx(`<Text ${prop}="abrir" />`), LITERAL],
+  ),
+  // Prose is refused in an allowed prop too.
+  [FEATURE, jsx('<Text variant="Abrir a porta" />'), SYNTAX],
+);
+
 const ALLOWED: [file: string, code: string][] = [
   ['src/features/events/x.tsx', jsx('<Text testID="a" accessibilityRole="header" />')],
+  ['src/ui/x.tsx', jsx('<Text variant="strong" kind="error" seed="tabs" on="you" />')],
   ['src/features/events/x.ts', imports('@/features/rides')],
   ['src/features/events/x.ts', imports('./events-screen')],
+  [
+    FEATURE,
+    "import { track } from '@/lib/analytics';\nexport const x = () => track('map_toggled', {});",
+  ],
   ['src/lib/analytics/x.ts', imports('@react-native-firebase/analytics')],
   ['src/lib/session/x.ts', imports('./tokens')],
   ['src/api/client.ts', imports('@/lib/session/tokens')],

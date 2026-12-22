@@ -52,6 +52,18 @@
           "profile": {
             "$ref": "#/components/schemas/MemberRead"
           },
+          "rejected_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rejected At"
+          },
           "sessions": {
             "items": {
               "$ref": "#/components/schemas/SessionExport"
@@ -65,6 +77,7 @@
           "profile",
           "created_at",
           "approved_at",
+          "rejected_at",
           "identities",
           "consents",
           "sessions",

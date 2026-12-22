@@ -1,11 +1,14 @@
 import { ApiProblem, NetworkError } from '@/api/problem';
 
-import { fetchMemberStatus } from './member';
+import { fetchMember } from './member';
+import { readCachedMember, writeCachedMember } from './member-cache';
 import { mockedStatus } from './mock';
 import { signOut } from './sign-out';
-import { readCachedStatus, writeCachedStatus } from './status-cache';
 import { useSessionStore } from './store';
 import { getTokens, sessionEpoch } from './tokens';
+
+/** The splash waits this long for `/me` when the device knows the last status (S-01). */
+const SPLASH_LIMIT_MS = 2_000;
 
 let running: Promise<void> | null = null;
 let rerun = false;
@@ -42,21 +45,31 @@ async function resolveOnce(): Promise<void> {
 
   const tokens = await getTokens();
   if (!tokens) {
-    useSessionStore.setState({ status: 'anonymous', tokensPresent: false, offline: false });
+    useSessionStore.setState({
+      status: 'anonymous',
+      memberId: null,
+      analyticsAllowed: false,
+      tokensPresent: false,
+      offline: false,
+    });
     return;
   }
 
   const startedAt = sessionEpoch();
+  const slow =
+    useSessionStore.getState().status === 'booting'
+      ? setTimeout(() => void showCachedStatus(startedAt), SPLASH_LIMIT_MS)
+      : undefined;
   try {
-    const status = await fetchMemberStatus();
+    const member = await fetchMember();
     if (sessionEpoch() !== startedAt) return;
     useSessionStore.setState({
-      status,
+      ...member,
       tokensPresent: true,
       offline: false,
       signOutReason: null,
     });
-    await writeCachedStatus(status);
+    await writeCachedMember(member);
   } catch (error) {
     // A failed refresh, or a sign-out by the user, already moved the session on.
     if (sessionEpoch() !== startedAt) return;
@@ -65,16 +78,28 @@ async function resolveOnce(): Promise<void> {
       return;
     }
     await keepLastKnownStatus(startedAt, error instanceof NetworkError);
+  } finally {
+    clearTimeout(slow);
   }
+}
+
+/** `/me` takes long: go on with the last status, until the answer or the timeout corrects it. */
+async function showCachedStatus(startedAt: number): Promise<void> {
+  const cached = await readCachedMember();
+  if (cached === null || sessionEpoch() !== startedAt) return;
+  if (useSessionStore.getState().status !== 'booting') return;
+  useSessionStore.setState({ ...cached, tokensPresent: true });
 }
 
 /** `/me` could not be read: stay where we are, or start from the last status seen online. */
 async function keepLastKnownStatus(startedAt: number, offline: boolean): Promise<void> {
   const shown = useSessionStore.getState().status;
-  const status =
-    shown === 'booting' || shown === 'anonymous'
-      ? ((await readCachedStatus()) ?? 'anonymous')
-      : shown;
+  const cached = shown === 'booting' || shown === 'anonymous' ? await readCachedMember() : null;
   if (sessionEpoch() !== startedAt) return;
-  useSessionStore.setState({ status, tokensPresent: true, offline });
+  useSessionStore.setState({
+    ...(shown === 'booting' && { status: 'anonymous' as const }),
+    ...cached,
+    tokensPresent: true,
+    offline,
+  });
 }

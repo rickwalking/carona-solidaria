@@ -1,7 +1,7 @@
 # Backend rules (FastAPI, Python 3.14)
 
 Adds to the root `CLAUDE.md` (the 13 rules apply here unchanged). Plan: sections 4, 4b, 5,
-6 and 7 of `_bmad-output/arch/CS-000.arch-plan.md`; ADRs 0002, 0004–0008, 0011.
+6 and 7 of `_bmad-output/arch/CS-000.arch-plan.md`; ADRs 0002, 0004–0009, 0011, 0013.
 
 ## Tooling
 
@@ -126,7 +126,7 @@ PERSONAL_DATA = PersonalData(
 )
 
 # app/personal_data.py: the one list that the API, the worker and the CLI read
-return (RECENT_REQUESTS, caronas.PERSONAL_DATA)
+return (RECENT_REQUESTS, ADMIN_SESSIONS, AUDIT_LOG, events.PERSONAL_DATA, caronas.PERSONAL_DATA)
 ```
 
 - **Every hook can run again**, also after it succeeded, and never commits or rolls back.
@@ -144,6 +144,7 @@ return (RECENT_REQUESTS, caronas.PERSONAL_DATA)
 - Add the context's canaries to `tests/integration/test_canary.py`, which searches every table,
   queue, log line and Sentry event after a purge and after a replay on a restored backup.
 - An account that goes back to `pending` needs a new `pending_since`, or it is purged at once.
+  `rejected_at` is set exactly while the standing is `rejected`; the account is purged a year later.
 - Status checks use `status`; a rule that must survive a restore uses `Member.standing`.
 
 ## Member mutations (`app/core/system/idempotency.py`, `membership/deps.py`)
@@ -186,6 +187,34 @@ router = APIRouter(prefix="/offers", route_class=IdempotentRoute)
   exact column of a ride also goes in `_EXACT_POINTS`, which the retention and the nightly check use.
 - `forget_exact_points` decides by the row's own status and the end of the event. A new status or
   a new use of a point must be added to it, and to `test_no_status_outlives_the_event`.
+
+## Admin console (`app/admin`; ADR 0013)
+
+```python
+class MembersView(BaseView):
+    @page("/members")  # shows something; `admin_only=True` for admins
+    async def members(self, ctx: Context) -> Response: ...
+
+    # A fresh sign-in is for high-impact actions. `back` is where the browser goes afterwards.
+    @action("/members/{member_id:uuid}/suspend", back=MEMBER, fresh=True)
+    async def suspend(self, ctx: Context) -> Change:
+        return await ctx.membership.suspend(_member_id(ctx), ctx.operator.id)
+```
+
+- Every route uses `@page` or `@action`; never SQLAdmin's `ModelView` or a bare `expose`. The
+  structural test (`tests/integration/test_admin_gate.py`) calls every route without a session,
+  and keeps exact lists of what is open, needs no fresh sign-in, or is for admins only.
+- An action calls one domain service, which returns a `Change`. The action and its audit row are
+  committed together: `commit()` in the service only releases a savepoint.
+- The sender of a form decides when its body ends, so the caller is read again after the body, and
+  once more under the member's lock before the commit. Read a form from `request.state.form`.
+- The rules live in the aggregate (`Member.check_managed_by`): nobody acts on themselves, and
+  coordinators and admins answer to admins only. The console adds none of its own.
+- `admin_audit_log` takes enums, numbers and flags under allowlisted names (`core/system/audit.py`).
+  Anything else raises, and undoes the action. The app role cannot update an entry's content.
+- Personal data stays out of URLs (search is a POST), and is shown only where it helps to decide.
+- Whatever takes power away from a member calls `revoke_all_sessions`.
+- Texts are keys of `texts.pt-BR.json`. There is no JavaScript, and the CSP allows none.
 
 ## Tests
 

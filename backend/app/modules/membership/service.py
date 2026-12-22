@@ -1,6 +1,7 @@
 """Membership use cases.
 
 MembershipService  sign-in, sessions, onboarding, profile, consents, approval, suspension
+ConsoleService     the admin console: its sessions, the member pages, roles, cohorts
 AccountService     the member's own deletion, restore and export, and Apple's notifications
 DeletionTasks      what the worker and the CLI run: deletion steps, purges, retention
 """
@@ -33,26 +34,44 @@ from app.core.identity import (
     SsoCredentials,
 )
 from app.core.oidc import ProviderUnavailableError
+from app.core.pagination import Cursor
 from app.core.purge_ledger import PurgeEntry, PurgeLedger
 from app.core.security import NotAuthenticatedError
 from app.core.settings import ConsentVersions
+from app.core.system.audit import (
+    SYSTEM,
+    AppleRevocation,
+    AuditAction,
+    AuditTarget,
+    Change,
+    record,
+)
 from app.modules.membership.events import ContinueDeletion, MemberSuspended
 from app.modules.membership.models import (
+    MAX_ADMINS,
     REQUIRED_CONSENTS,
     SUBJECT_HASH_RETENTION,
+    AdminSession,
     BirthDate,
+    CohortLockedError,
     ConsentKind,
     ConsentRequiredError,
     ConsentVersionOutdatedError,
     DeletionStep,
     Identity,
+    InvalidMemberTransitionError,
     Member,
     MemberStatus,
     NotACoordinatorError,
+    NotAnAdminError,
     PhoneNumber,
     RefreshToken,
+    Role,
+    RoleNotAllowedError,
+    SelfActionError,
     StepStatus,
     SuspensionReason,
+    TooManyAdminsError,
 )
 from app.modules.membership.repository import MembershipRepository
 from app.modules.membership.schemas import (
@@ -61,6 +80,8 @@ from app.modules.membership.schemas import (
     ConsentRead,
     IdentityExport,
     MemberRead,
+    MemberReview,
+    MemberRow,
     MemberUpdate,
     OnboardingCreate,
     SessionExport,
@@ -72,7 +93,9 @@ from app.shared.events import Message
 from app.shared.ids import new_id
 
 __all__ = [
+    "ADMIN_SESSIONS",
     "AccountService",
+    "ConsoleService",
     "ContinueDeletion",
     "CurrentMember",
     "DeletionTasks",
@@ -80,10 +103,14 @@ __all__ = [
     "MemberDirectory",
     "MemberNotApprovedError",
     "MemberNotFoundError",
+    "MemberStatus",
     "MemberSuspended",
     "MembershipService",
+    "Operator",
     "PersonalData",
     "RideMember",
+    "Role",
+    "create_first_admin",
 ]
 
 # They may still sign in, to see their status and manage their consents, but a session
@@ -101,6 +128,7 @@ APPLE_REVOKE_DELAY = timedelta(hours=1)
 TASK_BUDGET_SECONDS = 200
 # Else a step that hangs would use up the whole task, and every run after it.
 STEP_TIMEOUT_SECONDS = 30
+SEARCH_LIMIT = 50
 logger = logging.getLogger(__name__)
 
 
@@ -141,7 +169,7 @@ class Repository(Protocol):
     def add_refresh_token(self, token: RefreshToken) -> None: ...
     async def find_refresh_token(self, token_hash: bytes) -> RefreshToken | None: ...
     async def revoke_family(self, family_id: uuid.UUID, now: datetime) -> bool: ...
-    async def revoke_all_families(self, member_id: uuid.UUID, now: datetime) -> None: ...
+    async def revoke_all_sessions(self, member_id: uuid.UUID, now: datetime) -> None: ...
     async def add_steps(self, steps: list[DeletionStep]) -> None: ...
     async def lock_step(self, member_id: uuid.UUID, step: str) -> DeletionStep | None: ...
 
@@ -168,6 +196,7 @@ class RideMember:
 
     is_approved: bool
     has_required_consents: bool
+    is_test: bool
 
     @property
     def can_ride(self) -> bool:
@@ -186,7 +215,9 @@ def _to_card(member: Member) -> MemberCard:
 
 
 def _to_ride_member(member: Member) -> RideMember:
-    return RideMember(member.status is MemberStatus.APPROVED, not member.missing_consents)
+    return RideMember(
+        member.status is MemberStatus.APPROVED, not member.missing_consents, member.is_test
+    )
 
 
 class DirectoryRepository(Protocol):
@@ -421,34 +452,62 @@ class MembershipService:
         for kind, version in versions.items():
             member.grant_consent(kind, version, now)
 
-    # --- coordinator actions (the admin console, CS-006, calls them) --------------------
+    # --- coordinator actions ------------------------------------------------------------
+    # The admin console calls them and writes the returned `Change` to the audit log, in the
+    # same transaction.
 
-    async def approve(self, member_id: uuid.UUID, by: uuid.UUID) -> None:
+    async def approve(self, member_id: uuid.UUID, by: uuid.UUID) -> Change:
         member, coordinator = await self._lock_pair(member_id, by)
+        before = member.standing
         member.approve(coordinator, self._versions, self._auth.clock.now())
         await self._repository.commit()
+        return _status_change(AuditAction.MEMBER_APPROVED, member, before)
 
-    async def reactivate(self, member_id: uuid.UUID, by: uuid.UUID) -> None:
+    async def reject(self, member_id: uuid.UUID, by: uuid.UUID) -> Change:
         member, coordinator = await self._lock_pair(member_id, by)
+        before = member.standing
+        member.reject(coordinator, self._auth.clock.now())
+        await self._repository.commit()
+        return _status_change(AuditAction.MEMBER_REJECTED, member, before)
+
+    async def reset_to_pending(self, member_id: uuid.UUID, by: uuid.UUID) -> Change:
+        member, coordinator = await self._lock_pair(member_id, by)
+        before = member.standing
+        member.reset_to_pending(coordinator, self._auth.clock.now())
+        await self._repository.commit()
+        return _status_change(AuditAction.MEMBER_RESET, member, before)
+
+    async def reactivate(self, member_id: uuid.UUID, by: uuid.UUID) -> Change:
+        member, coordinator = await self._lock_pair(member_id, by)
+        before = member.standing
         member.reactivate(coordinator, self._versions)
         await self._repository.commit()
+        return _status_change(AuditAction.MEMBER_REACTIVATED, member, before)
 
-    async def suspend(self, member_id: uuid.UUID) -> None:
-        member = await self._lock(member_id)
+    async def suspend(self, member_id: uuid.UUID, by: uuid.UUID) -> Change:
+        member, coordinator = await self._lock_pair(member_id, by)
+        member.check_managed_by(coordinator)
+        before = member.standing
         await self._suspend(member, SuspensionReason.COORDINATOR, self._auth.clock.now())
         await self._repository.commit()
+        return _status_change(AuditAction.MEMBER_SUSPENDED, member, before)
 
     async def _suspend(self, member: Member, reason: SuspensionReason, now: datetime) -> None:
         """The one path into `suspended`, whoever caused it."""
         member.suspend(reason)
         await self._repository.publish(member.pull_events())
-        await self._repository.revoke_all_families(member.id, now)
+        await self._repository.revoke_all_sessions(member.id, now)
 
     async def require_coordinator(self, member_id: uuid.UUID, *, is_test: bool) -> None:
         """For coordinator actions of other contexts, on data of one cohort. The member stays
         locked until the transaction ends: lock the event first (plan section 4)."""
         if not (await self._lock(member_id)).may_coordinate(is_test=is_test):
             raise NotACoordinatorError
+
+    async def require_admin(self, member_id: uuid.UUID) -> None:
+        """Like `require_coordinator`, for what only an admin may do."""
+        if not (await self._lock(member_id)).is_admin:
+            raise NotAnAdminError
 
     # --- helpers ------------------------------------------------------------------------
 
@@ -495,6 +554,16 @@ class MembershipService:
         )
 
 
+def _status_change(action: AuditAction, member: Member, before: MemberStatus) -> Change:
+    return Change(
+        action,
+        AuditTarget.MEMBER,
+        member.id,
+        before={"status": before},
+        after={"status": member.standing},
+    )
+
+
 # --- deletion, export and purge (ADR 0009) ----------------------------------------------
 
 
@@ -530,7 +599,7 @@ async def start_deletion(
     now: datetime,
 ) -> None:
     """In the transaction of the request: end every session, and plan the other steps."""
-    await repository.revoke_all_families(member.id, now)
+    await repository.revoke_all_sessions(member.id, now)
     sessions = DeletionStep.start(member.id, SESSIONS_STEP, now)
     sessions.claim(now)
     sessions.succeed(now)
@@ -584,6 +653,7 @@ class AccountService:
             profile=profile,
             created_at=member.created_at,
             approved_at=member.approved_at,
+            rejected_at=member.rejected_at,
             identities=[
                 IdentityExport.model_validate(identity)
                 for identity in await self._repository.list_identities(member_id)
@@ -636,7 +706,7 @@ class AccountService:
             case AppleEventType.CONSENT_REVOKED:
                 # The person stopped using Apple with the app: sign out, keep the account.
                 identity.apple_refresh_token_enc = None
-                await self._repository.revoke_all_families(member.id, now)
+                await self._repository.revoke_all_sessions(member.id, now)
             case AppleEventType.ACCOUNT_DELETED:
                 # Nobody can sign in to this account any more.
                 identity.apple_refresh_token_enc = None
@@ -648,6 +718,333 @@ class AccountService:
         if member is None or member.status is MemberStatus.PURGED:
             raise MemberNotFoundError
         return member
+
+
+# --- admin console (plan, OPEN-6) -------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class Operator:
+    """Who uses the console, as they are now: read again on every request."""
+
+    id: uuid.UUID
+    role: Role
+    is_test: bool
+    # The provider confirmed who they are in the last 5 minutes.
+    is_fresh: bool
+
+    @property
+    def is_admin(self) -> bool:
+        return self.role is Role.ADMIN and not self.is_test
+
+    @property
+    def cohorts(self) -> frozenset[bool]:
+        """Whose data they see: `Member.may_coordinate`, as a set of `is_test` values."""
+        return frozenset({self.is_test, True} if self.is_admin else {self.is_test})
+
+
+class ConsoleService:
+    """Sessions of the console and what only the console does with members. Every action
+    locks both members, checks the caller's role again and returns what to audit."""
+
+    def __init__(
+        self,
+        session: AsyncSession,
+        auth: AuthComponents,
+        consent_versions: ConsentVersions,
+        holders: Sequence[PersonalData],
+    ) -> None:
+        self._clock, self._holders = auth.clock, holders
+        self._repository = MembershipRepository(session)
+        self._versions = consent_versions.model_dump()
+
+    # --- sessions -----------------------------------------------------------------------
+
+    async def open_session(
+        self,
+        provider: Provider,
+        subject: str,
+        authenticated_at: datetime | None,
+        *,
+        replaces: str | None = None,
+    ) -> tuple[str, Operator]:
+        """For a verified provider account. It never creates a member. `replaces` is the token
+        that the browser had, maybe of someone else: its session ends."""
+        identity = await self._repository.find_identity(provider, subject)
+        old = await self._repository.find_admin_session(hash_token(replaces)) if replaces else None
+        owners = {row.user_id for row in (identity, old) if row is not None}
+        # Members before their sessions, and in id order, as everywhere.
+        locked = {i: await self._repository.lock_member(i) for i in sorted(owners)}
+        member = locked[identity.user_id] if identity else None
+        if member is None or not member.is_coordinator:
+            logger.warning(
+                "admin sign-in refused", extra={"member_id": str(member.id) if member else None}
+            )
+            raise NotACoordinatorError
+        now, token = self._clock.now(), secrets.token_urlsafe(32)
+        if replaces and old:
+            await self._repository.revoke_admin_session(hash_token(replaces), now)
+        admin_session = AdminSession.open(member.id, hash_token(token), authenticated_at, now)
+        self._repository.add_admin_session(admin_session)
+        await self._repository.commit()
+        return token, self._operator(member, admin_session, now)
+
+    async def authenticate(self, token: str, *, lock: bool = False) -> Operator | None:
+        """None unless the session is live and its member still is a coordinator. With `lock`,
+        that stays true until the caller's transaction ends."""
+        admin_session = await self._repository.find_admin_session(hash_token(token))
+        if admin_session is None:
+            return None
+        if lock:
+            await self._repository.lock_member(admin_session.user_id)
+            # Whoever revokes it holds that lock, so only now is the answer final.
+            admin_session = await self._repository.find_admin_session(hash_token(token))
+        now = self._clock.now()
+        if admin_session is None or not admin_session.is_live(now):
+            return None
+        member = await self._repository.get_member(admin_session.user_id)
+        if member is None or not member.is_coordinator:
+            return None
+        return self._operator(member, admin_session, now)
+
+    async def close_session(self, token: str) -> None:
+        admin_session = await self._repository.find_admin_session(hash_token(token))
+        if admin_session is not None:
+            await self._repository.lock_member(admin_session.user_id)
+            await self._repository.revoke_admin_session(hash_token(token), self._clock.now())
+            await self._repository.commit()
+
+    @staticmethod
+    def _operator(member: Member, admin_session: AdminSession, now: datetime) -> Operator:
+        return Operator(member.id, member.role, member.is_test, admin_session.is_fresh(now))
+
+    # --- member pages -------------------------------------------------------------------
+
+    async def list_members(
+        self, by: Operator, status: MemberStatus, cursor: str | None, limit: int
+    ) -> tuple[list[MemberRow], str | None]:
+        members = await self._repository.list_by_status(
+            by.cohorts, status, None if cursor is None else Cursor.decode(cursor), limit + 1
+        )
+        page = members[:limit]
+        more = len(members) > limit
+        return (
+            await self._to_rows(page, by),
+            Cursor(page[-1].pending_since, page[-1].id).encode() if more else None,
+        )
+
+    async def search_members(self, by: Operator, text: str) -> list[MemberRow]:
+        if not (text := text.strip()):
+            return []
+        members = await self._repository.search_members(by.cohorts, text, SEARCH_LIMIT)
+        return await self._to_rows(members, by)
+
+    async def review(
+        self, member_id: uuid.UUID, by: Operator, *, to_identify: bool = False
+    ) -> MemberReview:
+        """`to_identify` is for a deletion that was asked for outside the app: the coordinator
+        has to make sure that it comes from this person. Only who may start it sees the data."""
+        member = await self._repository.get_member(member_id)
+        if (
+            member is None
+            or member.status is MemberStatus.PURGED
+            or member.is_test not in by.cohorts
+        ):
+            raise MemberNotFoundError
+        if to_identify:
+            operator = await self._repository.get_member(by.id)
+            if operator is None:
+                raise MemberNotFoundError
+            member.check_managed_by(operator)
+            if member.status is MemberStatus.DELETION_REQUESTED:
+                raise InvalidMemberTransitionError
+        same_phone = (
+            await self._repository.shared_phones([member.phone], by.cohorts) if member.phone else ()
+        )
+        identifies = to_identify or member.status is MemberStatus.PENDING
+        return MemberReview(
+            id=member.id,
+            name=member.name,
+            phone=member.phone,
+            status=member.status,
+            suspension_reason=member.suspension_reason,
+            role=member.role,
+            is_test=member.is_test,
+            is_onboarded=member.is_onboarded,
+            has_current_consents=all(
+                (active := member.active_consent(kind)) is not None
+                and active.version == self._versions[kind]
+                for kind in REQUIRED_CONSENTS
+            ),
+            approved_at=member.approved_at,
+            rejected_at=member.rejected_at,
+            purge_due_at=member.purge_due_at,
+            birth_date=member.birth_date if identifies else None,
+            email=member.email if identifies else None,
+            providers=[i.provider for i in await self._repository.list_identities(member.id)],
+            same_phone=[
+                self._to_row(other, shares_phone=True)
+                for other in same_phone
+                if other.id != member.id
+            ],
+        )
+
+    async def _to_rows(self, members: Sequence[Member], by: Operator) -> list[MemberRow]:
+        phones = [member.phone for member in members if member.phone]
+        sharing = [m.phone for m in await self._repository.shared_phones(phones, by.cohorts)]
+        return [self._to_row(m, shares_phone=sharing.count(m.phone) > 1) for m in members]
+
+    @staticmethod
+    def _to_row(member: Member, *, shares_phone: bool) -> MemberRow:
+        return MemberRow(
+            id=member.id,
+            name=member.name,
+            status=member.status,
+            role=member.role,
+            is_test=member.is_test,
+            waiting_since=member.pending_since,
+            shares_phone=shares_phone,
+        )
+
+    # --- actions ------------------------------------------------------------------------
+
+    async def change_role(self, member_id: uuid.UUID, role: Role, by: uuid.UUID) -> Change:
+        # Before the members, always: two grants at once must not both see room for one.
+        await self._repository.lock_admin_count()
+        member, admin = await self._lock_pair(member_id, by)
+        before = member.role
+        lost_power = member.change_role(role, admin)
+        await self._repository.flush()
+        if len(await self._repository.list_admins()) > MAX_ADMINS:
+            raise TooManyAdminsError
+        if lost_power:
+            await self._repository.revoke_all_sessions(member.id, self._clock.now())
+        await self._repository.commit()
+        return Change(
+            AuditAction.ROLE_CHANGED,
+            AuditTarget.MEMBER,
+            member.id,
+            before={"role": before},
+            after={"role": role},
+        )
+
+    async def change_cohort(self, member_id: uuid.UUID, is_test: bool, by: uuid.UUID) -> Change:
+        """Only for a member without rides, whatever their state: the database keeps rides and
+        members in one cohort, so it refuses the rest (plan section 10)."""
+        member, admin = await self._lock_pair(member_id, by, changes_key=True)
+        member.check_cohort_change(admin)
+        before = member.is_test
+        if not await self._repository.change_cohort(member, is_test=is_test):
+            raise CohortLockedError
+        if member.role is not Role.MEMBER:  # They no longer coordinate their old cohort.
+            await self._repository.revoke_all_sessions(member.id, self._clock.now())
+        await self._repository.commit()
+        return Change(
+            AuditAction.MEMBER_COHORT_CHANGED,
+            AuditTarget.MEMBER,
+            member.id,
+            before={"is_test": before},
+            after={"is_test": is_test},
+        )
+
+    async def revoke_sessions(self, member_id: uuid.UUID, by: uuid.UUID) -> Change:
+        """Every device and browser of a coordinator: a lost phone, a leaked cookie."""
+        member, admin = await self._lock_pair(member_id, by)
+        if member.id == admin.id:
+            raise SelfActionError
+        if not admin.is_admin:
+            raise NotAnAdminError
+        if member.role is Role.MEMBER:
+            raise InvalidMemberTransitionError
+        await self._repository.revoke_all_sessions(member.id, self._clock.now())
+        await self._repository.commit()
+        return Change(AuditAction.SESSIONS_REVOKED, AuditTarget.MEMBER, member.id)
+
+    async def request_deletion(self, member_id: uuid.UUID, by: uuid.UUID) -> Change:
+        """For someone who cannot sign in and asked through the contact address."""
+        member, coordinator = await self._lock_pair(member_id, by)
+        member.check_managed_by(coordinator)
+        before, now = member.status, self._clock.now()
+        if not member.request_deletion(now):
+            raise InvalidMemberTransitionError
+        await start_deletion(self._repository, self._holders, member, now)
+        await self._repository.commit()
+        return Change(
+            AuditAction.MEMBER_DELETION_REQUESTED,
+            AuditTarget.MEMBER,
+            member.id,
+            before={"status": before},
+            after={"status": member.status},
+        )
+
+    async def _lock_pair(
+        self, member_id: uuid.UUID, by: uuid.UUID, *, changes_key: bool = False
+    ) -> tuple[Member, Member]:
+        members: dict[uuid.UUID, Member] = {}
+        for i in sorted({member_id, by}):  # Always in id order (plan section 4).
+            if changes_key and i == member_id:
+                member = await self._repository.lock_member_key(i)
+            else:
+                member = await self._repository.lock_member(i)
+            if member is None or member.status is MemberStatus.PURGED:
+                raise MemberNotFoundError
+            members[i] = member
+        return members[member_id], members[by]
+
+
+async def create_first_admin(
+    session: AsyncSession, clock: Clock, *, member_id: uuid.UUID | None, phone: str | None
+) -> uuid.UUID:
+    """The command line's way in, while nobody can use the console (plan, EC-M5). The member
+    has registered in the app already."""
+    repository = MembershipRepository(session)
+    await repository.lock_admin_count()
+    admins = await repository.list_admins()
+    if any(admin.is_admin for admin in admins) or len(admins) >= MAX_ADMINS:
+        raise TooManyAdminsError
+    if member_id is None:
+        found = await repository.members_by_phone(PhoneNumber(phone or "").value)
+        if len(found) > 1:
+            raise RoleNotAllowedError  # Ask again with the id: the number is not enough.
+        member_id = found[0].id if found else None
+    member = await repository.lock_member(member_id) if member_id else None
+    if member is None or member.status is MemberStatus.PURGED:
+        raise MemberNotFoundError
+    now, before = clock.now(), member.role
+    member.become_first_admin(now)
+    change = Change(
+        AuditAction.FIRST_ADMIN_CREATED,
+        AuditTarget.MEMBER,
+        member.id,
+        before={"role": before},
+        after={"role": member.role},
+    )
+    await record(session, SYSTEM, change, now)
+    await repository.commit()
+    return member.id
+
+
+async def _export_admin_sessions(session: AsyncSession, member_id: uuid.UUID) -> dict[str, Any]:
+    return {
+        "sessions": [
+            {
+                "created_at": row.created_at,
+                "expires_at": row.expires_at,
+                "revoked_at": row.revoked_at,
+                "authenticated_at": row.authenticated_at,
+            }
+            for row in await MembershipRepository(session).list_admin_sessions(member_id)
+        ]
+    }
+
+
+async def _purge_admin_sessions(session: AsyncSession, member_id: uuid.UUID) -> None:
+    await MembershipRepository(session).delete_admin_sessions(member_id)
+
+
+ADMIN_SESSIONS = PersonalData(
+    name="admin_sessions", export=_export_admin_sessions, purge=_purge_admin_sessions
+)
 
 
 class PurgeFailedError(Exception):
@@ -715,6 +1112,7 @@ class DeletionTasks:
         if step.is_exhausted:
             # The last try was killed before it could record anything.
             step.give_up(step.last_error or "killed", self._clock.now())
+            await self._audit_apple(session, step)
             await self._report_failure(repository, step, None)
             return
         claim_id = step.claim(self._clock.now())
@@ -732,6 +1130,7 @@ class DeletionTasks:
                 await repository.rollback()
                 return
             step.succeed(self._clock.now())
+            await self._audit_apple(session, step)
             await repository.commit()
             logger.info("deletion step done", extra=extra)
         except Exception as exc:
@@ -741,7 +1140,27 @@ class DeletionTasks:
                 await repository.rollback()
                 return
             step.fail(f"{type(exc).__module__}.{type(exc).__qualname__}", self._clock.now())
+            await self._audit_apple(session, step)
             await self._report_failure(repository, step, exc)
+
+    async def _audit_apple(self, session: AsyncSession, step: DeletionStep) -> None:
+        """The outcome of the Apple revocation, once it has one (plan, OPEN-11)."""
+        if step.step != APPLE_STEP or step.status is StepStatus.PENDING:
+            return
+        identities = await MembershipRepository(session).list_identities(step.member_id)
+        if step.status is StepStatus.FAILED:
+            outcome = AppleRevocation.FAILED
+        elif any(identity.provider is Provider.APPLE for identity in identities):
+            outcome = AppleRevocation.REVOKED
+        else:
+            outcome = AppleRevocation.NOT_NEEDED
+        change = Change(
+            AuditAction.APPLE_REVOCATION,
+            AuditTarget.MEMBER,
+            step.member_id,
+            after={"outcome": outcome},
+        )
+        await record(session, SYSTEM, change, self._clock.now())
 
     async def _work(self, session: AsyncSession, member_id: uuid.UUID, name: str) -> None:
         if name == APPLE_STEP:
@@ -783,9 +1202,10 @@ class DeletionTasks:
     # --- purge --------------------------------------------------------------------------
 
     async def purge_due_accounts(self, session: AsyncSession) -> None:
-        """Pending accounts that waited 30 days, and deletions requested 30 days ago."""
+        """Accounts pending for 30 days or rejected for a year, and deletions requested 30
+        days ago."""
         repository, now = MembershipRepository(session), self._clock.now()
-        for member_id in await repository.expired_pending(now):
+        for member_id in await repository.expired_accounts(now):
             # Committed first. From here nobody can approve or restore the account, so the
             # ledger never names one that lives on.
             member = await repository.lock_member(member_id)
@@ -862,6 +1282,7 @@ class DeletionTasks:
         unfinished = await repository.list_steps(member.id, StepStatus.PENDING)
         for step in unfinished:
             step.give_up(step.last_error or "purged first", purged_at)
+            await self._audit_apple(session, step)
         await repository.delete_member_rows(member.id)
         member.become_tombstone(purged_at, hashes)
         await repository.flush()
@@ -900,7 +1321,8 @@ class DeletionTasks:
                 member.sso_subject_hashes = None
             await repository.commit()
 
-    async def delete_expired_refresh_tokens(self, session: AsyncSession) -> None:
+    async def delete_expired_sessions(self, session: AsyncSession) -> None:
+        await MembershipRepository(session).delete_expired_admin_sessions(self._clock.now())
         count = await MembershipRepository(session).delete_expired_refresh_tokens(self._clock.now())
         if count:
             logger.info("expired refresh tokens deleted", extra={"rows": count})

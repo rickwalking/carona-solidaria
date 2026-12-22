@@ -1,4 +1,4 @@
-"""Member aggregate (identities, consents), refresh tokens and deletion steps."""
+"""Member aggregate (identities, consents), sessions and deletion steps."""
 
 import re
 import uuid
@@ -26,6 +26,7 @@ from app.core.identity import Provider, VerifiedIdentity
 from app.modules.membership.events import MemberSuspended
 from app.shared.clock import local_date
 from app.shared.events import RecordsEvents
+from app.shared.ids import new_id
 from app.shared.orm import Base, UUIDPrimaryKey
 
 MINIMUM_AGE = 18
@@ -34,7 +35,14 @@ REFRESH_TOKEN_TTL = timedelta(days=30)
 RESTORE_WINDOW = timedelta(days=30)
 # An account that no coordinator approved is purged after this long.
 PENDING_LIFETIME = timedelta(days=30)
+# A rejected one is kept so that the same sign-in cannot register again, but not for ever.
+REJECTED_LIFETIME = timedelta(days=365)
 SUBJECT_HASH_RETENTION = timedelta(days=365)
+# The admin console: how long a session lasts, how fresh a provider sign-in must be for the
+# high-impact actions, and how many admins there may be (plan, OPEN-6).
+ADMIN_SESSION_TTL = timedelta(hours=12)
+FRESH_AUTH_WINDOW = timedelta(minutes=5)
+MAX_ADMINS = 3
 # Waits after the failed tries of a deletion step: 8 tries over 48 hours.
 STEP_RETRY_DELAYS = tuple(timedelta(minutes=m) for m in (5, 30, 120, 300, 600, 840, 985))
 MAX_STEP_ATTEMPTS = len(STEP_RETRY_DELAYS) + 1
@@ -63,6 +71,9 @@ class Role(StrEnum):
     MEMBER = "member"
     COORDINATOR = "coordinator"
     ADMIN = "admin"
+
+
+ROLE_RANK = {Role.MEMBER: 0, Role.COORDINATOR: 1, Role.ADMIN: 2}
 
 
 class ConsentKind(StrEnum):
@@ -126,9 +137,40 @@ class NotACoordinatorError(AppError):
     code = "not-a-coordinator"
 
 
+class NotAnAdminError(AppError):
+    status = HTTPStatus.FORBIDDEN
+    code = "not-an-admin"
+
+
 class SelfApprovalError(AppError):
     status = HTTPStatus.FORBIDDEN
     code = "self-approval"
+
+
+class SelfActionError(AppError):
+    """Nobody uses the console on their own account."""
+
+    status = HTTPStatus.FORBIDDEN
+    code = "self-action"
+
+
+class RoleNotAllowedError(AppError):
+    """Roles go to approved members only, and `admin` never to a test account."""
+
+    status = HTTPStatus.CONFLICT
+    code = "role-not-allowed"
+
+
+class TooManyAdminsError(AppError):
+    status = HTTPStatus.CONFLICT
+    code = "too-many-admins"
+
+
+class CohortLockedError(AppError):
+    """The member has rides, or is an admin."""
+
+    status = HTTPStatus.CONFLICT
+    code = "cohort-locked"
 
 
 class ConsentRequiredError(AppError):
@@ -235,6 +277,10 @@ class Member(RecordsEvents, UUIDPrimaryKey, Base):
             name="suspension",
         ),
         CheckConstraint(
+            "(coalesce(status_before_deletion, status) = 'rejected') = (rejected_at IS NOT NULL)",
+            name="rejection",
+        ),
+        CheckConstraint(
             "CASE WHEN status = 'deletion_requested' THEN num_nonnulls("
             "status_before_deletion, deletion_requested_at, purge_due_at) = 3"
             " ELSE status_before_deletion IS NULL AND purge_due_at IS NULL END",
@@ -267,6 +313,8 @@ class Member(RecordsEvents, UUIDPrimaryKey, Base):
     # Start of the current wait for approval. Set it again when an account goes back to
     # pending, or it is purged at once.
     pending_since: Mapped[datetime] = mapped_column(default=_utc_now, server_default=func.now())
+    # Only while the account is rejected. The purge counts a year from here.
+    rejected_at: Mapped[datetime | None]
     status_before_deletion: Mapped[MemberStatus | None] = mapped_column(
         _enum(MemberStatus, "member_status")
     )
@@ -369,8 +417,7 @@ class Member(RecordsEvents, UUIDPrimaryKey, Base):
     ) -> None:
         if by.id == self.id:
             raise SelfApprovalError
-        if not by.is_coordinator:
-            raise NotACoordinatorError
+        self.check_managed_by(by)
         if self.status is not expected or not self.is_onboarded:
             raise InvalidMemberTransitionError
         for kind in REQUIRED_CONSENTS:
@@ -388,6 +435,75 @@ class Member(RecordsEvents, UUIDPrimaryKey, Base):
         account never touches real data, whatever its role."""
         own_cohort = self.is_test == is_test
         return self.is_coordinator and (own_cohort or (is_test and self.role is Role.ADMIN))
+
+    @property
+    def is_admin(self) -> bool:
+        """A test account never administers, whatever its role."""
+        return self.is_coordinator and self.role is Role.ADMIN and not self.is_test
+
+    def check_managed_by(self, by: Member) -> None:
+        """Every console action on a member. Coordinators and admins answer to admins only,
+        so that one bad coordinator account cannot lock the others out."""
+        if by.id == self.id:
+            raise SelfActionError
+        if not by.may_coordinate(is_test=self.is_test):
+            raise NotACoordinatorError
+        if self.role is not Role.MEMBER and not by.is_admin:
+            raise NotAnAdminError
+
+    def reject(self, by: Member, now: datetime) -> None:
+        """The account stays for a year, so that the same sign-in cannot register again
+        (plan, EC-M3)."""
+        self.check_managed_by(by)
+        if self.status is not MemberStatus.PENDING:
+            raise InvalidMemberTransitionError
+        self.status, self.rejected_at = MemberStatus.REJECTED, now
+
+    def reset_to_pending(self, by: Member, now: datetime) -> None:
+        """A rejected member gets another review, and the whole time to wait for it."""
+        self.check_managed_by(by)
+        if self.status is not MemberStatus.REJECTED:
+            raise InvalidMemberTransitionError
+        self.status, self.pending_since = MemberStatus.PENDING, now
+        self.rejected_at = None
+
+    def change_role(self, role: Role, by: Member) -> bool:
+        """True if the member lost power: their sessions must end."""
+        if by.id == self.id:
+            raise SelfActionError
+        if not by.is_admin:
+            raise NotAnAdminError
+        if self.role is role or self.status is MemberStatus.PURGED:
+            raise InvalidMemberTransitionError
+        is_grant = ROLE_RANK[role] > ROLE_RANK[self.role]
+        if is_grant and (
+            self.status is not MemberStatus.APPROVED or (role is Role.ADMIN and self.is_test)
+        ):
+            raise RoleNotAllowedError
+        self.role = role
+        return not is_grant
+
+    def check_cohort_change(self, by: Member) -> None:
+        if by.id == self.id:
+            raise SelfActionError
+        if not by.is_admin:
+            raise NotAnAdminError
+        if self.status is MemberStatus.PURGED:
+            raise InvalidMemberTransitionError
+        if self.role is Role.ADMIN:
+            raise CohortLockedError
+
+    def become_first_admin(self, now: datetime) -> None:
+        """Only for the command line, while there is no active admin (plan, EC-M5)."""
+        if self.is_test or not self.is_onboarded:
+            raise RoleNotAllowedError
+        if self.status not in (MemberStatus.PENDING, MemberStatus.APPROVED):
+            raise InvalidMemberTransitionError
+        if self.missing_consents:
+            raise ConsentRequiredError
+        if self.status is MemberStatus.PENDING:
+            self.status, self.approved_at = MemberStatus.APPROVED, now
+        self.role = Role.ADMIN
 
     def suspend(self, reason: SuspensionReason) -> None:
         """Also while a deletion is pending: restoring the account must not undo it."""
@@ -414,8 +530,16 @@ class Member(RecordsEvents, UUIDPrimaryKey, Base):
         return True
 
     def expire(self, now: datetime) -> bool:
-        """Give up a pending account that waited too long. It cannot be restored."""
-        if self.status is not MemberStatus.PENDING or now - self.pending_since < PENDING_LIFETIME:
+        """Give up an account that waited 30 days for approval, or that was rejected a year
+        ago. It cannot be restored."""
+        if not (
+            (self.status is MemberStatus.PENDING and now - self.pending_since >= PENDING_LIFETIME)
+            or (
+                self.status is MemberStatus.REJECTED
+                and self.rejected_at is not None
+                and now - self.rejected_at >= REJECTED_LIFETIME
+            )
+        ):
             return False
         self.request_deletion(now)
         self.purge_due_at = now
@@ -446,6 +570,7 @@ class Member(RecordsEvents, UUIDPrimaryKey, Base):
         self.status, self.purged_at = MemberStatus.PURGED, now
         self.name = self.phone = self.birth_date = self.email = None
         self.status_before_deletion = self.purge_due_at = self.suspension_reason = None
+        self.rejected_at = None
         self.role = Role.MEMBER
         self.sso_subject_hashes = subject_hashes
 
@@ -496,6 +621,48 @@ class RefreshToken(UUIDPrimaryKey, Base):
             token_hash=token_hash,
             created_at=now,
             expires_at=now + REFRESH_TOKEN_TTL,
+        )
+
+
+class AdminSession(UUIDPrimaryKey, Base):
+    """A browser signed in to the admin console. The cookie holds the token, never the row."""
+
+    __tablename__ = "admin_sessions"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), index=True)
+    # SHA-256 of a 256-bit random token, as in `RefreshToken`.
+    token_hash: Mapped[bytes] = mapped_column(unique=True)
+    created_at: Mapped[datetime]
+    expires_at: Mapped[datetime]
+    revoked_at: Mapped[datetime | None]
+    # When the person last proved who they are to the provider, as the provider signed it.
+    # Null if it did not say.
+    authenticated_at: Mapped[datetime | None]
+
+    @classmethod
+    def open(
+        cls,
+        user_id: uuid.UUID,
+        token_hash: bytes,
+        authenticated_at: datetime | None,
+        now: datetime,
+    ) -> AdminSession:
+        return cls(
+            id=new_id(),
+            user_id=user_id,
+            token_hash=token_hash,
+            created_at=now,
+            expires_at=now + ADMIN_SESSION_TTL,
+            authenticated_at=authenticated_at,
+        )
+
+    def is_live(self, now: datetime) -> bool:
+        return self.revoked_at is None and now < self.expires_at
+
+    def is_fresh(self, now: datetime) -> bool:
+        """Good enough for a high-impact action. Unknown is not fresh."""
+        return (
+            self.authenticated_at is not None and now - self.authenticated_at <= FRESH_AUTH_WINDOW
         )
 
 
