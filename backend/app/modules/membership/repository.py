@@ -4,7 +4,7 @@ import uuid
 from collections.abc import Collection, Sequence
 from datetime import datetime
 
-from sqlalchemy import delete, func, or_, select, tuple_, update
+from sqlalchemy import and_, delete, func, or_, select, tuple_, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -13,6 +13,7 @@ from app.core.pagination import Cursor
 from app.modules.membership.events import ContinueDeletion
 from app.modules.membership.models import (
     PENDING_LIFETIME,
+    REJECTED_LIFETIME,
     AdminSession,
     Consent,
     DeletionStep,
@@ -269,13 +270,21 @@ class MembershipRepository:
         )
         return [(row.member_id, row.step) for row in rows]
 
-    async def expired_pending(self, now: datetime) -> list[uuid.UUID]:
+    async def expired_accounts(self, now: datetime) -> list[uuid.UUID]:
         return list(
             await self._session.scalars(
                 select(Member.id)
                 .where(
-                    Member.status == MemberStatus.PENDING,
-                    Member.pending_since <= now - PENDING_LIFETIME,
+                    or_(
+                        and_(
+                            Member.status == MemberStatus.PENDING,
+                            Member.pending_since <= now - PENDING_LIFETIME,
+                        ),
+                        and_(
+                            Member.status == MemberStatus.REJECTED,
+                            Member.rejected_at <= now - REJECTED_LIFETIME,
+                        ),
+                    )
                 )
                 .order_by(Member.pending_since)
             )

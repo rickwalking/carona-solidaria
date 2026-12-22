@@ -16,6 +16,7 @@ is `_bmad-output/arch/CS-000.arch-plan.md`.
 | 0009 | [LGPD: consents, retention, deletion, export and transfers](0009-lgpd.md)                                                 | Accepted |
 | 0010 | [Hosting: Hetzner CX43, Docker Compose, production only, backups](0010-hosting-hetzner-compose.md)                        | Accepted |
 | 0011 | [DB-derived invariants: `event_commitments` maintained only by triggers](0011-db-derived-invariants-event-commitments.md) | Accepted |
+| 0012 | [Admin console: one allowlist entry, default deny inside the mount](0012-admin-console-default-deny.md)                   | Accepted |
 
 To add an ADR, copy [template.md](template.md) to `NNNN-short-title.md` using the next free
 number, fill in every MADR section, and add a row to this table. Supersede an accepted ADR with

@@ -139,6 +139,21 @@ type = "protected"
 protected_modules = ["app.modules.*.repository"]
 allowed_importers = ["app.modules.*.service", "app.modules.*.deps"]
 
+# The privileged surface (ADR 0012): only `main` mounts it, and it changes data through
+# services. The contracts above keep it out of the contexts' repositories.
+[[tool.importlinter.contracts]]
+name = "only main imports the admin console"
+type = "protected"
+protected_modules = ["app.admin"]
+allowed_importers = ["app.main"]
+
+[[tool.importlinter.contracts]]
+name = "admin console does not import repositories"
+type = "forbidden"
+source_modules = ["app.admin"]
+forbidden_modules = ["app.core.system.repository", "app.worker.repository", "sqlalchemy"]
+allow_indirect_imports = true
+
 # A context exposes only `service` and `deps` to the others. A test makes sure that every
 # other module of a context is listed here. `main` mounts routers and
 # SQLAdmin views (CS-006) are declared over models.

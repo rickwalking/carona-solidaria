@@ -1,4 +1,4 @@
-"""Admin console: sessions, audit log and the retention of discarded messages
+"""Admin console: sessions, audit log, rejection date and the retention of discarded messages
 
 Revision ID: 0007
 Revises: 0005
@@ -16,6 +16,7 @@ down_revision: str | None = "0005"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
+REJECTED = "coalesce(status_before_deletion, status) = 'rejected'"
 ARCHIVES = ("pgmq.a_domain_events_dlq", "pgmq.a_jobs_dlq")
 
 
@@ -62,6 +63,14 @@ def upgrade() -> None:
     op.execute("GRANT SELECT, INSERT, DELETE ON admin_audit_log TO carona_app")
     op.execute("GRANT UPDATE (ip, user_agent) ON admin_audit_log TO carona_app")
 
+    op.add_column("users", sa.Column("rejected_at", instant, nullable=True))
+    # Nobody could reject a member before this release, except by hand in the database, and
+    # nothing says when. Such a row gets its whole year from now: never erased too early.
+    op.execute(f"UPDATE users SET rejected_at = now() WHERE {REJECTED}")  # noqa: S608 -- a constant (CS-006)
+    op.create_check_constraint(
+        op.f("ck_users_rejection"), "users", f"({REJECTED}) = (rejected_at IS NOT NULL)"
+    )
+
     for archive in ARCHIVES:
         op.execute(f"GRANT DELETE ON {archive} TO carona_app")
 
@@ -69,5 +78,7 @@ def upgrade() -> None:
 def downgrade() -> None:
     for archive in ARCHIVES:
         op.execute(f"REVOKE DELETE ON {archive} FROM carona_app")
+    op.drop_constraint(op.f("ck_users_rejection"), "users", type_="check")
+    op.drop_column("users", "rejected_at")
     op.drop_table("admin_audit_log")
     op.drop_table("admin_sessions")

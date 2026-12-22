@@ -47,6 +47,8 @@
   "member.providers": "Entra com",
   "member.consents": "Consentimentos em dia",
   "member.approved_at": "Aprovado em",
+  "member.rejected_at": "Recusado em",
+  "member.rejected_help": "Os dados são apagados 1 ano depois.",
   "member.purge_due_at": "Dados apagados em",
   "member.duplicate_title": "Atenção: outra conta usa o mesmo telefone",
   "member.duplicate_help": "Pode ser a mesma pessoa, com uma conta Google e outra Apple. Confirme antes de aprovar.",

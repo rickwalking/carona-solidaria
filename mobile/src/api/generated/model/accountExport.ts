@@ -22,5 +22,6 @@ export interface AccountExport {
   /** Data of the other parts of the app. */
   other: AccountExportOther;
   profile: MemberRead;
+  rejected_at: string | null;
   sessions: SessionExport[];
 }

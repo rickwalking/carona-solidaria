@@ -5,6 +5,7 @@ import re
 import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -12,6 +13,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.admin.texts import has_text
+from app.core.purge_ledger import DirectoryPurgeLedger
 from app.core.system import audit
 from app.core.system.audit import AuditAction
 from app.modules.membership.models import (
@@ -89,6 +91,74 @@ async def test_a_reset_member_gets_the_whole_time_to_wait(console: Console) -> N
         await tasks.purge_due_accounts(session)
     found = await console.reload(member)
     assert (found.status, found.pending_since) == (PENDING, console.clock.now())
+
+
+async def purge(console: Console, directory: Path) -> None:
+    tasks = DeletionTasks((), None, DirectoryPurgeLedger(directory), None, console.clock)
+    async with console.server.sessions() as session:
+        await tasks.purge_due_accounts(session)
+
+
+async def test_a_reset_ends_the_year_and_a_new_rejection_starts_another(
+    console: Console, tmp_path: Path
+) -> None:
+    coordinator = await console.member(Role.COORDINATOR)
+    member = await console.member(status=PENDING)
+
+    async def act(name: str) -> None:
+        response = await console.act(member, name, await console.session(coordinator))
+        assert response.status_code == 303
+
+    await act("reject")
+    assert (await console.reload(member)).rejected_at == console.clock.now()
+    console.clock.advance(timedelta(days=364))
+    await act("reset")
+    assert (await console.reload(member)).rejected_at is None
+    console.clock.advance(timedelta(days=2))
+    await purge(console, tmp_path)
+    assert (await console.reload(member)).status is PENDING
+
+    await act("reject")
+    console.clock.advance(timedelta(days=364, hours=23))
+    await purge(console, tmp_path)
+    assert (await console.reload(member)).status is REJECTED
+    console.clock.advance(timedelta(hours=1))
+    await purge(console, tmp_path)
+    assert (await console.reload(member)).status is MemberStatus.PURGED
+
+
+@pytest.mark.parametrize("first", ["reset", "purge"])
+async def test_a_reset_racing_the_purge(console: Console, tmp_path: Path, first: str) -> None:
+    """Whoever locks the member first wins, and the other one sees it."""
+    coordinator = await console.member(Role.COORDINATOR)
+    member = await console.member(status=REJECTED, **PERSONAL)
+    console.clock.advance(timedelta(days=365))
+    token = await console.session(coordinator)
+    running: list[asyncio.Task[Any]] = []
+
+    async def reset() -> Any:
+        return await console.act(member, "reset", token)
+
+    order = [reset, lambda: purge(console, tmp_path)]
+    async with console.server.sessions.begin() as session:
+        await session.execute(
+            text("SELECT 1 FROM users WHERE id = :id FOR NO KEY UPDATE"), {"id": member.id}
+        )
+        for index, work in enumerate(order if first == "reset" else reversed(order), start=1):
+            running.append(asyncio.create_task(work()))
+            await console.server.until_blocked(index)
+    results = await asyncio.gather(*running)
+    found = await console.reload(member)
+    entries = await DirectoryPurgeLedger(tmp_path).entries()
+    if first == "reset":
+        assert (results[0].status_code, found.status, entries) == (303, PENDING, [])
+        assert (found.name, found.rejected_at) == (PERSONAL["name"], None)
+    else:
+        # The purge has several transactions: the reset may come between them, or after.
+        assert results[1].status_code in (404, 409)
+        assert (found.status, found.name) == (MemberStatus.PURGED, None)
+        assert [entry.user_id for entry in entries] == [member.id]
+        assert [entry.action for entry in await console.audit()] == ["apple_revocation"]
 
 
 class _NoLedger:

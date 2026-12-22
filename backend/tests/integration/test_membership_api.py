@@ -343,8 +343,12 @@ async def test_consents_work_in_any_status(api: Api, status: MemberStatus) -> No
     session = await api.onboarded()
     member_id = str((await api.member(session)).id)
     reason = "'coordinator'" if status is MemberStatus.SUSPENDED else "NULL"
+    rejected_at = "now()" if status is MemberStatus.REJECTED else "NULL"
     await api.session.execute(
-        text(f"UPDATE users SET status = '{status}', suspension_reason = {reason}")  # noqa: S608 -- enum values (CS-004)
+        text(
+            f"UPDATE users SET status = '{status}', suspension_reason = {reason},"  # noqa: S608 -- enum values (CS-004)
+            f" rejected_at = {rejected_at}"
+        )
     )
     await api.session.commit()
     token, path = session["access_token"], "/me/consents/analytics"

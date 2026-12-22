@@ -29,6 +29,7 @@ from app.modules.membership.models import (
     MemberStatus,
     NotACoordinatorError,
     NotAnAdminError,
+    RestoreWindowClosedError,
     Role,
     RoleNotAllowedError,
     SelfActionError,
@@ -170,7 +171,7 @@ def test_nobody_manages_themselves() -> None:
     by = admin()
     for act in (
         lambda: by.check_managed_by(by),
-        lambda: by.reject(by),
+        lambda: by.reject(by, NOW),
         lambda: by.reset_to_pending(by, NOW),
         lambda: by.change_role(Role.MEMBER, by),
         lambda: by.check_cohort_change(by),
@@ -183,11 +184,23 @@ def test_reject_and_reset() -> None:
     member, later = make_member(NOW, MemberStatus.PENDING), NOW + timedelta(days=40)
     with pytest.raises(InvalidMemberTransitionError):
         member.reset_to_pending(coordinator(), later)
-    member.reject(coordinator())
+    member.reject(coordinator(), NOW)
     with pytest.raises(InvalidMemberTransitionError):
-        member.reject(coordinator())
+        member.reject(coordinator(), NOW)
+    assert (member.status, member.rejected_at) == (MemberStatus.REJECTED, NOW)
     member.reset_to_pending(coordinator(), later)
     assert (member.status, member.pending_since) == (MemberStatus.PENDING, later)
+    assert member.rejected_at is None
+
+
+def test_a_rejected_account_expires_after_a_year() -> None:
+    member = make_member(NOW, MemberStatus.REJECTED)
+    year = timedelta(days=365)
+    assert not member.expire(NOW + year - timedelta(seconds=1))
+    assert member.expire(NOW + year)
+    assert (member.status, member.purge_due_at) == (MemberStatus.DELETION_REQUESTED, NOW + year)
+    with pytest.raises(RestoreWindowClosedError):
+        member.restore(NOW + year)
 
 
 def test_change_role() -> None:

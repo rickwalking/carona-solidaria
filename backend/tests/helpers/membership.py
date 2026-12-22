@@ -24,6 +24,8 @@ def make_member(
     onboarded: bool = True,
 ) -> Member:
     member = Member(id=new_id(), status=status, role=role, is_test=False, pending_since=now)
+    if status is MemberStatus.REJECTED:
+        member.rejected_at = now
     if onboarded:
         member.name, member.phone = "Maria Silva", "+5511912345678"
         member.birth_date = date(1990, 5, 20)

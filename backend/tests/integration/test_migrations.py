@@ -2,6 +2,7 @@
 
 import asyncio
 import shutil
+from collections.abc import Callable
 from pathlib import Path
 
 import asyncpg
@@ -94,12 +95,10 @@ def test_autogenerate_handles_geo_point_columns(empty_database: Database, tmp_pa
     command.check(config)
 
 
-def test_existing_members_survive_0005_both_ways(empty_database: Database) -> None:
-    """An account waiting for its deletion goes back to its earlier status in a downgrade."""
-
+def runner(database: Database) -> Callable[[str], list[tuple[object, ...]]]:
     def run(statement: str) -> list[tuple[object, ...]]:
         async def execute() -> list[tuple[object, ...]]:
-            connection = await asyncpg.connect(empty_database.dsn("postgres"))
+            connection = await asyncpg.connect(database.dsn("postgres"))
             try:
                 return [tuple(row) for row in await connection.fetch(statement)]
             finally:
@@ -107,6 +106,12 @@ def test_existing_members_survive_0005_both_ways(empty_database: Database) -> No
 
         return asyncio.run(execute())
 
+    return run
+
+
+def test_existing_members_survive_0005_both_ways(empty_database: Database) -> None:
+    """An account waiting for its deletion goes back to its earlier status in a downgrade."""
+    run = runner(empty_database)
     config = empty_database.alembic_config()
     command.upgrade(config, "0004")
     run(
@@ -137,3 +142,29 @@ def test_existing_members_survive_0005_both_ways(empty_database: Database) -> No
     ]
     command.upgrade(config, "head")
     assert run("SELECT purged_at = updated_at FROM users WHERE status = 'purged'") == [(True,)]
+
+
+def test_existing_rejections_get_a_whole_year_in_0007(empty_database: Database) -> None:
+    """When they were rejected is not known, so nobody is erased too early."""
+    run, config = runner(empty_database), empty_database.alembic_config()
+    command.upgrade(config, "0005")
+    run(
+        "INSERT INTO users (id, role, status, status_before_deletion, deletion_requested_at,"
+        " purge_due_at, created_at, updated_at) VALUES"
+        " (gen_random_uuid(), 'member', 'rejected', NULL, NULL, NULL, '2020-01-01', now()),"
+        " (gen_random_uuid(), 'member', 'deletion_requested', 'rejected', now(), now(),"
+        " '2020-01-01', now()),"
+        " (gen_random_uuid(), 'member', 'approved', NULL, NULL, NULL, '2020-01-01', now())"
+    )
+    dated = (
+        "SELECT status::text, now() - rejected_at < interval '1 hour' FROM users ORDER BY status"
+    )
+    command.upgrade(config, "0007")
+    assert sorted(run(dated)) == [
+        ("approved", None),
+        ("deletion_requested", True),
+        ("rejected", True),
+    ]
+    command.downgrade(config, "0005")
+    assert run("SELECT count(*) FROM users WHERE status = 'rejected'") == [(1,)]
+    command.upgrade(config, "head")

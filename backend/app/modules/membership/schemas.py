@@ -152,6 +152,7 @@ class AccountExport(BaseModel):
     profile: MemberRead
     created_at: datetime
     approved_at: datetime | None
+    rejected_at: datetime | None
     identities: list[IdentityExport]
     consents: list[ConsentExport]
     sessions: list[SessionExport]
@@ -192,6 +193,7 @@ class MemberReview(BaseModel):
     has_current_consents: bool
     waiting_since: datetime
     approved_at: datetime | None
+    rejected_at: datetime | None
     purge_due_at: datetime | None
     birth_date: date | None
     email: str | None

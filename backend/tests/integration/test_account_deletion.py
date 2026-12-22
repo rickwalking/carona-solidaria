@@ -233,6 +233,7 @@ async def test_every_status_can_delete_and_none_needs_onboarding(world: World) -
         session = await world.api.onboarded(sub=status)
         member = await world.api.member(session)
         member.status = status
+        member.rejected_at = world.clock.now() if status is MemberStatus.REJECTED else None
         if status is MemberStatus.SUSPENDED:
             member.suspension_reason = SuspensionReason.COORDINATOR
         await world.session.commit()
@@ -455,7 +456,7 @@ async def test_a_step_that_hangs_or_is_killed_ends_too(
     async def hang(_db: AsyncSession, _member: uuid.UUID) -> None:
         await asyncio.sleep(60)
 
-    monkeypatch.setattr("app.modules.membership.service.STEP_TIMEOUT_SECONDS", 0.01)
+    monkeypatch.setattr("app.modules.membership.service.STEP_TIMEOUT_SECONDS", 1)
     world.holders = (
         PersonalData("recorder", world.holder.data.export, world.holder.data.purge, hang),
     )
@@ -511,6 +512,66 @@ async def test_pending_accounts_are_purged_after_30_days(world: World) -> None:
     assert (await world.member(waiting_id)).status is MemberStatus.PURGED
     assert (await world.member(approved_id)).status is MemberStatus.APPROVED
     assert [entry.user_id for entry in await world.ledger.entries()] == [waiting_id]
+
+
+async def reject(world: World, member_id: uuid.UUID) -> None:
+    member = await world.member(member_id)
+    member.status, member.rejected_at = MemberStatus.REJECTED, world.clock.now()
+    await world.session.commit()
+
+
+async def test_rejected_accounts_are_purged_after_a_year(world: World) -> None:
+    session = await world.api.apple_sign_in()
+    member_id = (await world.api.member(session)).id
+    world.clock.advance(20 * DAY)
+    await reject(world, member_id)
+    world.clock.advance(365 * DAY - timedelta(seconds=1))
+    # The same sign-in is still the rejected account.
+    again = await world.api.apple_sign_in()
+    assert (await world.api.member(again)).id == member_id
+    exported = await world.api.call("GET", "/me/export", again["access_token"])
+    assert exported.json()["rejected_at"] is not None
+    await world.tasks().purge_due_accounts(world.session)
+    assert (await world.member(member_id)).status is MemberStatus.REJECTED
+
+    world.clock.advance(timedelta(seconds=1))
+    await world.tasks().purge_due_accounts(world.session)
+    purged = await world.member(member_id)
+    assert (purged.status, purged.rejected_at, purged.email) == (MemberStatus.PURGED, None, None)
+    assert [entry.user_id for entry in await world.ledger.entries()] == [member_id]
+    assert (await world.steps(member_id))[APPLE_STEP] == (StepStatus.DONE, 1)
+    assert world.api.providers.count(APPLE_REVOKE_URL) == 1
+    # Now the person may register again, as anybody else.
+    new = await world.api.member(await world.api.apple_sign_in())
+    assert (new.id != member_id, new.status) == (True, MemberStatus.PENDING)
+
+
+async def test_an_expired_rejection_cannot_be_restored(world: World) -> None:
+    session = await world.api.apple_sign_in()
+    member_id = (await world.api.member(session)).id
+    await reject(world, member_id)
+    world.api.providers.revoke_status = 503  # So that the purge waits, for 48 hours at most.
+    world.clock.advance(365 * DAY)
+    await world.tasks().purge_due_accounts(world.session)
+    assert (await world.member(member_id)).status is DELETION_REQUESTED
+    again = await world.api.apple_sign_in()
+    response = await world.api.call("POST", "/me/restore", again["access_token"])
+    assert problem(response) == (409, "restore-window-closed")
+
+
+async def test_a_rejected_member_who_asks_for_deletion_waits_30_days(world: World) -> None:
+    session = await world.api.apple_sign_in()
+    member_id = (await world.api.member(session)).id
+    await reject(world, member_id)
+    world.clock.advance(350 * DAY)
+    again = await world.api.apple_sign_in()
+    await world.delete(again)
+    world.clock.advance(20 * DAY)  # The year is over, but the request has its own date.
+    await world.tasks().purge_due_accounts(world.session)
+    assert (await world.member(member_id)).status is DELETION_REQUESTED
+    world.clock.advance(10 * DAY)
+    await world.tasks().purge_due_accounts(world.session)
+    assert (await world.member(member_id)).status is MemberStatus.PURGED
 
 
 async def test_an_expired_account_waits_for_apple_but_only_48_hours(

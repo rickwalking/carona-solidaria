@@ -347,7 +347,7 @@ class MembershipService:
     async def reject(self, member_id: uuid.UUID, by: uuid.UUID) -> Change:
         member, coordinator = await self._lock_pair(member_id, by)
         before = member.standing
-        member.reject(coordinator)
+        member.reject(coordinator, self._auth.clock.now())
         await self._repository.commit()
         return _status_change(AuditAction.MEMBER_REJECTED, member, before)
 
@@ -533,6 +533,7 @@ class AccountService:
             profile=profile,
             created_at=member.created_at,
             approved_at=member.approved_at,
+            rejected_at=member.rejected_at,
             identities=[
                 IdentityExport.model_validate(identity)
                 for identity in await self._repository.list_identities(member_id)
@@ -730,6 +731,7 @@ class ConsoleService:
             ),
             waiting_since=member.pending_since,
             approved_at=member.approved_at,
+            rejected_at=member.rejected_at,
             purge_due_at=member.purge_due_at,
             birth_date=member.birth_date if identifies else None,
             email=member.email if identifies else None,
@@ -1045,9 +1047,10 @@ class DeletionTasks:
     # --- purge --------------------------------------------------------------------------
 
     async def purge_due_accounts(self, session: AsyncSession) -> None:
-        """Pending accounts that waited 30 days, and deletions requested 30 days ago."""
+        """Accounts pending for 30 days or rejected for a year, and deletions requested 30
+        days ago."""
         repository, now = MembershipRepository(session), self._clock.now()
-        for member_id in await repository.expired_pending(now):
+        for member_id in await repository.expired_accounts(now):
             # Committed first. From here nobody can approve or restore the account, so the
             # ledger never names one that lives on.
             member = await repository.lock_member(member_id)

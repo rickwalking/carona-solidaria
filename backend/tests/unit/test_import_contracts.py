@@ -126,6 +126,17 @@ def test_allowed_imports_pass(backend: Path) -> None:
             "from app.modules.events import service\n",
             "core does not import contexts",
         ),
+        (
+            "modules/events/service.py",
+            "from app.admin import texts\n",
+            "only main imports the admin console",
+        ),
+        (
+            "admin/texts.py",
+            "from app.worker import repository\n",
+            "admin console does not import repositories",
+        ),
+        ("admin/texts.py", "import sqlalchemy\n", "admin console does not import repositories"),
     ],
 )
 def test_planted_violation_breaks_its_contract(

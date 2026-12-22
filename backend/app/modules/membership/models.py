@@ -33,6 +33,8 @@ REFRESH_TOKEN_TTL = timedelta(days=30)
 RESTORE_WINDOW = timedelta(days=30)
 # An account that no coordinator approved is purged after this long.
 PENDING_LIFETIME = timedelta(days=30)
+# A rejected one is kept so that the same sign-in cannot register again, but not for ever.
+REJECTED_LIFETIME = timedelta(days=365)
 SUBJECT_HASH_RETENTION = timedelta(days=365)
 # The admin console: how long a session lasts, how fresh a provider sign-in must be for the
 # high-impact actions, and how many admins there may be (plan, OPEN-6).
@@ -275,6 +277,10 @@ class Member(UUIDPrimaryKey, Base):
             name="suspension",
         ),
         CheckConstraint(
+            "(coalesce(status_before_deletion, status) = 'rejected') = (rejected_at IS NOT NULL)",
+            name="rejection",
+        ),
+        CheckConstraint(
             "CASE WHEN status = 'deletion_requested' THEN num_nonnulls("
             "status_before_deletion, deletion_requested_at, purge_due_at) = 3"
             " ELSE status_before_deletion IS NULL AND purge_due_at IS NULL END",
@@ -307,6 +313,8 @@ class Member(UUIDPrimaryKey, Base):
     # Start of the current wait for approval. Set it again when an account goes back to
     # pending, or it is purged at once.
     pending_since: Mapped[datetime] = mapped_column(default=_utc_now, server_default=func.now())
+    # Only while the account is rejected. The purge counts a year from here.
+    rejected_at: Mapped[datetime | None]
     status_before_deletion: Mapped[MemberStatus | None] = mapped_column(
         _enum(MemberStatus, "member_status")
     )
@@ -438,12 +446,13 @@ class Member(UUIDPrimaryKey, Base):
         if self.role is not Role.MEMBER and not by.is_admin:
             raise NotAnAdminError
 
-    def reject(self, by: Member) -> None:
-        """The account stays, so the same sign-in cannot register again (plan, EC-M3)."""
+    def reject(self, by: Member, now: datetime) -> None:
+        """The account stays for a year, so that the same sign-in cannot register again
+        (plan, EC-M3)."""
         self.check_managed_by(by)
         if self.status is not MemberStatus.PENDING:
             raise InvalidMemberTransitionError
-        self.status = MemberStatus.REJECTED
+        self.status, self.rejected_at = MemberStatus.REJECTED, now
 
     def reset_to_pending(self, by: Member, now: datetime) -> None:
         """A rejected member gets another review, and the whole time to wait for it."""
@@ -451,6 +460,7 @@ class Member(UUIDPrimaryKey, Base):
         if self.status is not MemberStatus.REJECTED:
             raise InvalidMemberTransitionError
         self.status, self.pending_since = MemberStatus.PENDING, now
+        self.rejected_at = None
 
     def change_role(self, role: Role, by: Member) -> bool:
         """True if the member lost power: their sessions must end."""
@@ -514,8 +524,16 @@ class Member(UUIDPrimaryKey, Base):
         return True
 
     def expire(self, now: datetime) -> bool:
-        """Give up a pending account that waited too long. It cannot be restored."""
-        if self.status is not MemberStatus.PENDING or now - self.pending_since < PENDING_LIFETIME:
+        """Give up an account that waited 30 days for approval, or that was rejected a year
+        ago. It cannot be restored."""
+        if not (
+            (self.status is MemberStatus.PENDING and now - self.pending_since >= PENDING_LIFETIME)
+            or (
+                self.status is MemberStatus.REJECTED
+                and self.rejected_at is not None
+                and now - self.rejected_at >= REJECTED_LIFETIME
+            )
+        ):
             return False
         self.request_deletion(now)
         self.purge_due_at = now
@@ -546,6 +564,7 @@ class Member(UUIDPrimaryKey, Base):
         self.status, self.purged_at = MemberStatus.PURGED, now
         self.name = self.phone = self.birth_date = self.email = None
         self.status_before_deletion = self.purge_due_at = self.suspension_reason = None
+        self.rejected_at = None
         self.role = Role.MEMBER
         self.sso_subject_hashes = subject_hashes
 

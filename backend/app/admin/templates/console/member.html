@@ -19,6 +19,7 @@
   <dt>{{ t("member.providers") }}</dt><dd>{{ member.providers | map("capitalize") | join(", ") or "—" }}</dd>
   <dt>{{ t("member.consents") }}</dt><dd>{{ t("yes") if member.has_current_consents else t("no") }}</dd>
   {% if member.approved_at %}<dt>{{ t("member.approved_at") }}</dt><dd>{{ local(member.approved_at) }}</dd>{% endif %}
+  {% if member.rejected_at %}<dt>{{ t("member.rejected_at") }}</dt><dd>{{ local(member.rejected_at) }}. {{ t("member.rejected_help") }}</dd>{% endif %}
   {% if member.purge_due_at %}<dt>{{ t("member.purge_due_at") }}</dt><dd>{{ local(member.purge_due_at) }}</dd>{% endif %}
 </dl>
 <h2 class="mt-4">{{ t("member.actions") }}</h2>
