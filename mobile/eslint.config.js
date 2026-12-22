@@ -33,6 +33,10 @@ const BOUNDARIES = {
     regex: '^(@react-native-google-signin/|expo-apple-authentication$)',
     message: 'Only src/lib/sign-in talks to Google and Apple; their buttons are in @/ui.',
   },
+  pushSdk: {
+    regex: '^expo-notifications(/|$)',
+    message: 'Only src/lib/notifications imports the push SDK: it guards the push token.',
+  },
   transport: {
     regex: '(^|/)api/transport$|^\\./transport$|^expo/fetch$',
     message: 'Call the API through src/api/client.ts.',
@@ -178,6 +182,7 @@ const ALL_CODE = [
   'exportFile',
   'position',
   'maps',
+  'pushSdk',
   'routes',
 ];
 
@@ -285,6 +290,10 @@ module.exports = defineConfig([
     [...without('storage', 'tokens', 'transport'), 'anyFeature'],
   ),
   restrict([`src/lib/sign-in/**/*.${CODE}`], [...without('storage', 'signInSdks'), 'anyFeature']),
+  restrict(
+    [`src/lib/notifications/**/*.${CODE}`],
+    [...without('storage', 'pushSdk'), 'anyFeature'],
+  ),
   restrict(
     ['src/ui/components/google-button.tsx', 'src/ui/components/apple-button.tsx'],
     [...without('signInSdks'), 'anyFeature'],

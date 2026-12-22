@@ -6,6 +6,7 @@ import {
 import { deleteMe, restoreMe } from '@/api/generated/endpoints/me/me';
 import { SignInWithSsoResponse } from '@/api/generated/zod/auth/auth.zod';
 import { NetworkError } from '@/api/problem';
+import { openDevice, removeDevice } from '@/lib/notifications/device';
 
 import { resolveSession } from './boot';
 import { clearCachedMember } from './member-cache';
@@ -16,7 +17,19 @@ import { getTokens, saveTokens, sessionEpoch } from './tokens';
 export type SsoCredentials = SignInWithSsoMutationBody;
 
 /** How long signing out waits for the server before it goes on without it. */
-const REVOKE_PATIENCE_MS = 5_000;
+const SERVER_PATIENCE_MS = 5_000;
+/** Of that, for the push token: ending the session matters more, and needs some of the time. */
+const DEVICE_PATIENCE_MS = 3_000;
+
+/** Waits for the work or the time, whichever ends first. Never fails. */
+async function atMost(ms: number, work: Promise<unknown>): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const patience = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, ms);
+  });
+  await Promise.race([work.catch(() => undefined), patience]);
+  clearTimeout(timer);
+}
 
 /** Trades what Google or Apple gave for a session of ours. `/me` then says where it starts. */
 export async function openSession(credentials: SsoCredentials): Promise<void> {
@@ -32,18 +45,16 @@ export async function openSession(credentials: SsoCredentials): Promise<void> {
 }
 
 /**
- * The member signs out. The server ends the session of this device first, because that needs
- * its token; without an answer the device forgets it anyway. CS-020 adds the push token
- * (`DELETE /me/devices`) here.
+ * The member signs out. The server first takes the push token of this phone off the account and
+ * then ends the session, because both need the session; without an answer the device forgets it
+ * anyway, and turns its pushes off by itself (`forgetDevice`).
  */
 export async function endSession(): Promise<void> {
   const startedAt = sessionEpoch();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const patience = new Promise<void>((resolve) => {
-    timer = setTimeout(resolve, REVOKE_PATIENCE_MS);
-  });
-  await Promise.race([revokeSession().catch(() => undefined), patience]);
-  clearTimeout(timer);
+  await atMost(
+    SERVER_PATIENCE_MS,
+    atMost(DEVICE_PATIENCE_MS, removeDevice()).then(() => revokeSession()),
+  );
   await leave('user', startedAt);
 }
 
@@ -53,10 +64,19 @@ async function leave(reason: SignOutReason, startedAt: number): Promise<void> {
   await signOut(reason);
 }
 
-/** Asks for the deletion of the account. The server ends every session with it. */
+/**
+ * Asks for the deletion of the account. The server ends every session with it, so the push token
+ * goes first. If the account stays, so do its pushes.
+ */
 export async function deleteAccount(request: RequestInit): Promise<void> {
   const startedAt = sessionEpoch();
-  await deleteMe(request);
+  await atMost(DEVICE_PATIENCE_MS, removeDevice());
+  try {
+    await deleteMe(request);
+  } catch (error) {
+    if (sessionEpoch() === startedAt) void openDevice();
+    throw error;
+  }
   await leave('deleted', startedAt);
 }
 

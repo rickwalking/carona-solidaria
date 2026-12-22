@@ -2,23 +2,31 @@ import type { Tabs } from 'expo-router';
 import { useMemo, type ComponentProps } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useUnreadCount } from '@/features/inbox';
 import { useSessionStore } from '@/lib/session/store';
 import { TabBar, tileOfMember, type TabItem } from '@/ui';
 
 type TabBarProps = Parameters<NonNullable<ComponentProps<typeof Tabs>['tabBar']>>[0];
 
-/** The four root screens. The badges arrive with the stories that count things. */
+/** The four root screens. The other badges arrive with the stories that count things. */
 export function MainTabBar({ state, emitter, navigateToTab, insets }: TabBarProps) {
   const { t } = useTranslation(['events', 'rides', 'inbox', 'profile']);
   const memberId = useSessionStore((session) => session.memberId);
+  const unread = useUnreadCount() ?? 0;
   const items = useMemo<TabItem[]>(
     () => [
       { key: 'events/index', label: t('events:tab'), figure: 'events' },
       { key: 'my-rides/index', label: t('rides:tab'), figure: 'rides' },
-      { key: 'inbox/index', label: t('inbox:tab'), figure: 'inbox' },
+      {
+        key: 'inbox/index',
+        label: t('inbox:tab'),
+        figure: 'inbox',
+        badge: unread,
+        badgeLabel: t('inbox:unread', { count: unread }),
+      },
       { key: 'profile/index', label: t('profile:tab'), figure: 'profile' },
     ],
-    [t],
+    [t, unread],
   );
 
   const select = (name: string) => {

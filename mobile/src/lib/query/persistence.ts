@@ -10,6 +10,7 @@ import { z } from 'zod';
 
 import type { EventRead } from '@/api/generated/model';
 import { GetEventResponse, ListEventsResponse } from '@/api/generated/zod/events/events.zod';
+import { GetInboxResponse } from '@/api/generated/zod/notifications/notifications.zod';
 import { scrubText } from '@/lib/sentry/scrub';
 
 const STORAGE_NAME = 'query-cache.v1';
@@ -40,14 +41,40 @@ const eventsProjection = ListEventsResponse.pick({ next_cursor: true }).extend({
     .transform((events) => events.filter((event) => event !== null)),
 });
 
+const inboxPageProjection = GetInboxResponse.pick({ next_cursor: true, unread_count: true }).extend(
+  {
+    items: z
+      .array(
+        GetInboxResponse.shape.items.element
+          .pick({
+            id: true,
+            kind: true,
+            ref_type: true,
+            ref_id: true,
+            created_at: true,
+            read_at: true,
+          })
+          .nullable()
+          .catch(null),
+      )
+      .transform((notices) => notices.filter((notice) => notice !== null)),
+  },
+);
+
+/** The first page only: kinds, opaque ids and times. The app writes the text when it shows it. */
+const inboxProjection = z
+  .object({ pages: z.tuple([inboxPageProjection], z.unknown()) })
+  .transform(({ pages: [first] }) => ({ pages: [first], pageParams: [null] }));
+
 /**
  * What may be written to the device, by query key (CS-003 plan section 6.3, ADR 0012). A
  * query that is not here is never stored: nearby lists, areas, bookings and above all the
- * reveal. An entry names every field it keeps. CS-019 and CS-020 add my rides and the inbox.
+ * reveal. An entry names every field it keeps. CS-019 adds my rides.
  */
 const PROJECTIONS: readonly { path: RegExp; schema: z.ZodType }[] = [
   { path: /^\/api\/v1\/events$/, schema: eventsProjection },
   { path: /^\/api\/v1\/events\/[^/]+$/, schema: eventProjection },
+  { path: /^\/api\/v1\/me\/inbox$/, schema: inboxProjection },
 ];
 
 const projectionFor = ([path]: QueryKey) =>

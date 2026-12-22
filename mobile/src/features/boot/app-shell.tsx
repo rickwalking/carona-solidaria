@@ -8,6 +8,7 @@ import { useAnalytics } from '@/lib/analytics/use-analytics';
 import { isUpdateRequired, useConfigLifecycle, useConfigStore } from '@/lib/config/app-config';
 import { queryClient } from '@/lib/query/client';
 import { useQueryEnvironment } from '@/lib/query/online';
+import { usePushNotifications } from '@/lib/notifications';
 import { recordAccentRejected } from '@/lib/sentry/report';
 import { useSessionStore } from '@/lib/session/store';
 import { useSessionLifecycle } from '@/lib/session/use-session-lifecycle';
@@ -24,6 +25,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   useSessionLifecycle();
   useQueryEnvironment();
   useAnalytics();
+  usePushNotifications();
   const { ready, gate, config } = useConfigStore();
   const booting = useSessionStore((state) => state.status === 'booting');
   const updateRequired = isUpdateRequired(gate);

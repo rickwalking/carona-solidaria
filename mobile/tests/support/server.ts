@@ -38,6 +38,9 @@ export const server = setupServer(
   http.get(url('/api/v1/me/location'), () =>
     HttpResponse.json({ area_point: null, changes_left_today: 3 }),
   ),
+  http.get(url('/api/v1/me/inbox'), () =>
+    HttpResponse.json({ items: [], next_cursor: null, unread_count: 0 }),
+  ),
 );
 
 export function problem(status: number, type?: string) {

@@ -64,6 +64,15 @@ function readApiBaseUrl(variant: Variant): string {
   return url;
 }
 
+/** The coordinators' console. Optional: without it the app shows their notices only. */
+function readAdminBaseUrl(variant: Variant): string | undefined {
+  const url = env('ADMIN_BASE_URL');
+  if (url !== undefined && variant !== 'development' && !url.startsWith('https://')) {
+    throw new Error(`app.config.ts: ADMIN_BASE_URL must use https in ${variant}`);
+  }
+  return url;
+}
+
 function readSentryDsn(): string | undefined {
   const dsn = env('SENTRY_DSN');
   if (dsn === undefined) return undefined;
@@ -118,6 +127,7 @@ export default function appConfig(): ExpoConfig {
   const sentryProject = env('SENTRY_PROJECT');
 
   const sentryDsn = readSentryDsn();
+  const adminBaseUrl = readAdminBaseUrl(variant);
   const googleWebClientId = env('GOOGLE_WEB_CLIENT_ID');
   const googleIosClientId = env('GOOGLE_IOS_CLIENT_ID');
 
@@ -213,6 +223,7 @@ export default function appConfig(): ExpoConfig {
     extra: {
       variant,
       apiBaseUrl: readApiBaseUrl(variant),
+      ...(adminBaseUrl !== undefined && { adminBaseUrl }),
       ...(sentryDsn !== undefined && { sentryDsn }),
       ...(googleWebClientId !== undefined && { googleWebClientId }),
       ...(googleIosClientId !== undefined && { googleIosClientId }),

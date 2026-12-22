@@ -108,10 +108,26 @@ interface ScreenProps extends HeaderProps {
   ending?: { label: string; content: ReactNode };
   /** Pull to refresh, on screens that show data. */
   refreshControl?: ScrollViewProps['refreshControl'];
+  /** The end of a list that has more is near. It is called again while it stays near. */
+  onEndNear?: () => void;
 }
 
+/** In screens: early enough that the next rows are there when the reader arrives. */
+const NEAR_END = 1;
+
+const isEndNear = ({ contentOffset, contentSize, layoutMeasurement }: NativeScrollEvent) =>
+  contentSize.height - contentOffset.y - layoutMeasurement.height <
+  NEAR_END * layoutMeasurement.height;
+
 /** Header plus scrolling content on the page colour. Phones and a centred column on tablets. */
-export function Screen({ message, content, ending, refreshControl, ...header }: ScreenProps) {
+export function Screen({
+  message,
+  content,
+  ending,
+  refreshControl,
+  onEndNear,
+  ...header
+}: ScreenProps) {
   const { colors } = useTheme();
   const { bottom } = useSafeAreaInsets();
   const reduceMotion = useReduceMotion();
@@ -127,9 +143,13 @@ export function Screen({ message, content, ending, refreshControl, ...header }: 
         {...(refreshControl && { refreshControl })}
         {...(ending && {
           onLayout: ({ nativeEvent }: LayoutChangeEvent) => setHeight(nativeEvent.layout.height),
-          onScroll: ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) =>
-            setOffset(nativeEvent.contentOffset.y),
-          scrollEventThrottle: 32,
+        })}
+        {...((ending ?? onEndNear) && {
+          scrollEventThrottle: ending ? 32 : 200,
+          onScroll: ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
+            if (ending) setOffset(nativeEvent.contentOffset.y);
+            if (onEndNear && isEndNear(nativeEvent)) onEndNear();
+          },
         })}
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets

@@ -1,3 +1,5 @@
+import { dropPendingLink } from '@/lib/linking/pending';
+import { forgetAnswers } from '@/lib/notifications/state';
 import { queryClient } from '@/lib/query/client';
 import { clearStoredCache } from '@/lib/query/persistence';
 
@@ -11,7 +13,13 @@ import { clearTokens } from './tokens';
  * `analyticsAllowed` (`useAnalytics`).
  */
 export async function signOut(reason: SignOutReason): Promise<void> {
-  const cleared = Promise.all([clearTokens(), clearCachedMember(), clearStoredCache()]);
+  const cleared = Promise.all([
+    clearTokens(),
+    clearCachedMember(),
+    clearStoredCache(),
+    dropPendingLink(),
+    forgetAnswers(),
+  ]);
   queryClient.clear();
   useSessionStore.setState({
     status: 'anonymous',
