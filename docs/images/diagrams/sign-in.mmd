@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant App
+    participant IdP as Google or Apple
+    participant API
+    App->>IdP: sign in
+    IdP-->>App: signed ID token
+    App->>API: ID token
+    API->>API: check signature, issuer, audience, age and nonce
+    API-->>App: access token (15 min) and refresh token (30 days)
+    Note over App,API: Each refresh gives a new refresh token.<br/>Using an old one again ends that session.
+    App->>API: request with the access token
+    API->>API: is this member approved?

@@ -1,0 +1,14 @@
+erDiagram
+    direction LR
+    users ||--o{ identities : "signs in with"
+    users ||--o{ consents : gives
+    users ||--o| member_locations : saves
+    users ||--o{ member_blocks : blocks
+    users ||--o{ member_reports : reports
+    users ||--o{ notifications_inbox : receives
+
+    users {
+        uuid id PK
+        enum role "member, coordinator, admin"
+        enum status "pending, approved, ..."
+    }

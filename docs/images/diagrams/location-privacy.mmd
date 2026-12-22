@@ -1,0 +1,5 @@
+flowchart LR
+    exact["Exact place<br/>private column"] -->|"snapped to a fixed grid"| area["Centre of a cell<br/>of about 500 m"]
+    area --> others["What approved members<br/>see in a search"]
+    exact -->|"only a confirmed booking,<br/>only until the ride is over"| driver["The driver of<br/>that passenger"]
+    exact -->|"at most 24 h<br/>after the event"| gone["Deleted"]

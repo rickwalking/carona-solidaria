@@ -1,0 +1,20 @@
+sequenceDiagram
+    actor P as Passenger
+    participant A as API
+    participant Q as Queue and worker
+    actor D as Driver
+
+    D->>A: offer 3 seats for an event
+    P->>A: look for offers near my area
+    A-->>P: first name, area of about 500 m, rounded distance
+    P->>A: ask for a seat
+    A->>Q: SeatRequested
+    Q-->>D: push and inbox notice
+    D->>A: accept
+    Note over A: locks event, members and offer,<br/>checks seats and commitments
+    A->>Q: BookingAccepted
+    Q-->>P: push and inbox notice
+    P->>A: open the contact
+    A-->>P: driver's name, phone and vehicle
+    D->>A: open the contact
+    A-->>D: passenger's name, phone and exact pickup point

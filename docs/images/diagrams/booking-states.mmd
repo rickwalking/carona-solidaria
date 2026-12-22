@@ -1,0 +1,12 @@
+stateDiagram-v2
+    [*] --> pending: seat requested or invitation sent
+    pending --> accepted: the other side accepts
+    pending --> declined: the other side declines
+    pending --> expired: no answer before departure
+    pending --> cancelled: withdrawn
+    accepted --> cancelled: by the driver or the passenger
+    accepted --> completed: after the event
+    declined --> [*]
+    expired --> [*]
+    cancelled --> [*]
+    completed --> [*]
