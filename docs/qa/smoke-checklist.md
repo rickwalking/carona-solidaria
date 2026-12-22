@@ -85,7 +85,7 @@ their checks; CS-023 completes the list and records the run on a preview build.
 | 3 | A push with the app open: banner of the system; the list and both numbers follow | Android, iOS | |
 | 4 | Tap a push with the app in the background, and with the app closed: its event opens once, "Voltar" leads to the events | Android, iOS | |
 | 5 | The settings of the phone show the channels "Caronas" (high) and "Novidades" (normal), and pushes of each kind use the right one | Android | |
-| 6 | Sign out: the notifications on the lock screen and the number on the icon go away, and no push arrives any more. Also with flight mode on, and after a restart | Android, iOS | |
+| 6 | Sign out: the notifications on the lock screen and the number on the icon (iOS) go away, and no push arrives any more. Also with flight mode on, and after a restart | Android, iOS | |
 | 7 | Sign in with a second account on the same phone: only its pushes arrive | Android, iOS | |
 | 8 | Delete the account: no push arrives any more | Android, iOS | |
 | 9 | Turn notifications off in the settings: message on "Avisos", and both ways back on work | Android, iOS | |
