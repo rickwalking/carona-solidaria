@@ -4,7 +4,7 @@ import { renderRouter } from 'expo-router/testing-library';
 import { http, HttpResponse } from 'msw';
 import { TextInput } from 'react-native';
 
-import type { MemberUpdate } from '@/api/generated/model';
+import type { MemberRead, MemberUpdate } from '@/api/generated/model';
 import { queryClient } from '@/lib/query/client';
 import { resolveSession } from '@/lib/session/boot';
 import { signOut } from '@/lib/session/sign-out';
@@ -151,9 +151,14 @@ describe('S-64', () => {
     // Somebody else signs in on this phone.
     await signedInAs('approved', { id: id(9), name: 'Paulo Lima' });
     await act(() => resolveSession());
+    const seen = new Set<unknown>();
+    const stop = queryClient.getQueryCache().subscribe(() => {
+      seen.add(queryClient.getQueryData<MemberRead>(['/api/v1/me'])?.name);
+    });
     await act(async () => answer());
     await settle();
-    expect(queryClient.getQueryData(['/api/v1/me'])).toMatchObject({ name: 'Paulo Lima' });
+    stop();
+    expect([...seen]).toEqual(['Paulo Lima']);
   });
 });
 
