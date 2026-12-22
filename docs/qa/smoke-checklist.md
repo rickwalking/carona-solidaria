@@ -50,3 +50,25 @@ their checks; CS-023 completes the list and records the run on a preview build.
 | 8   | TalkBack and VoiceOver: each consent is one stop with its date; "Retirar" names its consent; the consequence is read out when it appears; the logo is silent                                                                                 | Android, iOS |                         |
 | 9   | The logo of the church in light and dark, at most 96 x 48, next to a long church name                                                                                                                                                        | Android, iOS |                         |
 | 10  | Largest text of the phone (200%) on the four screens, also at the second step of both withdrawals                                                                                                                                            | Android, iOS |                         |
+
+## Finding and booking a ride (CS-017)
+
+**Not done.** No phone, emulator or Google Maps key was available. It needs a build with a Maps key.
+
+| # | Check | Platform | Passed on (build, date) |
+| --- | --- | --- | --- |
+| 1 | Maps open on both platforms with our quiet style, in light and dark; Google's logo stays visible; no crash when a map opens and closes several times | Android, iOS | |
+| 2 | First use of "Usar minha localização atual": our reason comes before the phone's question; "Continuar" shows that question once | Android, iOS | |
+| 3 | Answer no, then no again: the map is offered, and later "Permitir localização nos Ajustes" opens the settings of this app | Android, iOS | |
+| 4 | Share only an approximate position: the hint appears and the map can be corrected | Android, iOS | |
+| 5 | Location switched off on the phone, or indoors without a signal: after 10 seconds at most the map is offered | Android, iOS | |
+| 6 | The tip of the pin points at the place that is saved: put it on a street corner, save, and compare the region that is shown | Android, iOS | |
+| 7 | The region drawn before saving is the same as the one on "Ver no mapa" afterwards | Android, iOS | |
+| 8 | "Ver no mapa": circles, names below them and the figure of the event are sharp and complete, also after changing between light and dark; zoomed out, circles stay large enough to touch | Android, iOS | |
+| 9 | Touch a circle, a name, and a place where two circles overlap: the right offer or the list of names appears | Android, iOS | |
+| 10 | TalkBack and VoiceOver on the map: names are read with their distance, "Ver em lista" can be reached; the pin map can be left again | Android, iOS | |
+| 11 | Ask for a seat with large text: the bar at the bottom scrolls to the last part and goes away there; the keyboard never hides the notes of a request | Android, iOS | |
+| 12 | "Ligar" opens the phone with the number; "WhatsApp" opens the chat, and the browser without the app | Android, iOS | |
+| 13 | With the contact on screen, leave the app for more than 5 minutes: at the return the number is loaded again, and without a connection it is not there | Android, iOS | |
+| 14 | Look at the picture of the app in the list of recent apps while a contact is on screen, and decide whether that is acceptable | Android, iOS | |
+| 15 | The back button or gesture closes a map that lies over a screen, and the form below still has its values | Android, iOS | |

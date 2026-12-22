@@ -37,6 +37,7 @@ describe('app.config.ts', () => {
     expect(parseEnv(config.extra)).toEqual({
       variant: 'development',
       apiBaseUrl: 'http://localhost:8420',
+      mapsEnabled: false,
     });
     expect(config.updates).toMatchObject({ enabled: false });
   });
@@ -83,6 +84,15 @@ describe('app.config.ts', () => {
         eas: { projectId: 'project' },
       },
     });
+  });
+
+  it('shows maps in every build for members, and in development only when asked', () => {
+    const maps = (env: Record<string, string>) => parseEnv(configWith(env).extra).mapsEnabled;
+    expect(maps({ MAPS_ENABLED: 'true' })).toBe(true);
+    expect(maps({ MAPS_ENABLED: 'no' })).toBe(false);
+    for (const APP_VARIANT of ['preview', 'production']) {
+      expect(maps({ APP_VARIANT, API_BASE_URL })).toBe(true);
+    }
   });
 
   it('embeds exactly the four fonts, and starts on the colours of the page', () => {

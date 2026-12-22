@@ -1,0 +1,35 @@
+{
+  "title": "De onde você costuma sair?",
+  "intro": "Use um lugar perto da sua casa, como uma praça, padaria ou ponto de ônibus. Outras pessoas veem só a região (cerca de 500 m), nunca o ponto exato.",
+  "useGps": "Usar minha localização atual",
+  "locating": "Procurando sua localização.",
+  "useMap": "Escolher no mapa",
+  "defined_zero": "Sua região já está definida.",
+  "defined_one": "Sua região já está definida. Você pode mudar mais {{count}} vez hoje.",
+  "defined_other": "Sua região já está definida. Você pode mudar mais {{count}} vezes hoje.",
+  "denied": "O app não tem permissão para usar sua localização. Escolha no mapa.",
+  "settings": "Permitir localização nos Ajustes",
+  "notFound": "Não conseguimos achar sua localização. Escolha no mapa.",
+  "explainer": {
+    "title": "Sua localização",
+    "body": "Para achar caronas perto de você, o app usa sua localização só agora, uma vez. Não acompanhamos você.",
+    "continue": "Continuar"
+  },
+  "picker": {
+    "title": "Escolher no mapa",
+    "help": "Mova o mapa até o pino ficar no lugar certo.",
+    "approximate": "A localização aproximada pode ficar menos precisa. Ajuste no mapa.",
+    "confirm": "Confirmar este lugar",
+    "moveFirst": "Mova e aproxime o mapa até o lugar certo para continuar."
+  },
+  "preview": {
+    "heading": "É assim que os outros vão ver",
+    "body": "Só esta região aparece para as outras pessoas, nunca o lugar que você marcou.",
+    "save": "Salvar minha região",
+    "again": "Escolher outro lugar"
+  },
+  "saved_zero": "Região salva. Hoje você não pode mais mudar.",
+  "saved_one": "Região salva. Você pode mudar mais {{count}} vez hoje.",
+  "saved_other": "Região salva. Você pode mudar mais {{count}} vezes hoje.",
+  "done": "Pronto"
+}

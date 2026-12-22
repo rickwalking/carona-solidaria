@@ -17,6 +17,21 @@ export const KNOWN_PROBLEM_TYPES = [
   'deletion-requested',
   'invalid-id-token',
   'invalid-authorization-code',
+  'nearby-limit',
+  'search-too-far',
+  'offer-required',
+  'already-requested',
+  'pickup-too-far',
+  'own-offer',
+  'offer-closed',
+  'offer-departed',
+  'request-closed',
+  'invalid-booking-transition',
+  'rides-busy',
+  'event-already-started',
+  'invalid-departure',
+  'direction-in-use',
+  'seats-below-accepted',
 ] as const;
 
 export type KnownProblemType = (typeof KNOWN_PROBLEM_TYPES)[number];
@@ -112,10 +127,9 @@ export function isExpectedProblem(problem: ApiProblem): boolean {
 
 /**
  * Where the call was made, when the same answer needs other words (ux-spec section 11):
- * `ride` a page of one ride or booking, `driver` a driver who answers a request, `nearby` the
- * search around the member.
+ * `ride` a page of one ride or booking, `driver` a driver who answers a request.
  */
-export type ProblemContext = 'ride' | 'driver' | 'nearby';
+export type ProblemContext = 'ride' | 'driver';
 
 /** i18n key of the message for an error (namespace `errors`). */
 export function problemMessageKey(error: unknown, context?: ProblemContext) {
@@ -126,7 +140,6 @@ export function problemMessageKey(error: unknown, context?: ProblemContext) {
     }
     if (error.type !== 'unknown') return `errors:${error.type}` as const;
     if (context === 'ride' && error.status === 404) return 'errors:ride-gone' as const;
-    if (context === 'nearby' && error.status === 429) return 'errors:nearby-limit' as const;
     if (error.status === 429) return 'errors:too-many-requests' as const;
   }
   return 'errors:server' as const;

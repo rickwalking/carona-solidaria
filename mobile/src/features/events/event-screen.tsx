@@ -90,6 +90,7 @@ export function EventScreen({ rides: ridesSlot }: EventScreenProps) {
           {closed !== null && <AppText>{t(`events:closedHelp.${closed}`)}</AppText>}
           {closed === null && refused && <Message kind="error">{t('errors:event-closed')}</Message>}
           <Venue event={event} unreachable={isUnreachable(query)} />
+          {event.description && <AppText>{event.description}</AppText>}
           {closed === null && mine && <MyLegs rides={mine} />}
           {closed === null && !refused && ridesSlot?.({ event, onClosed })}
         </>

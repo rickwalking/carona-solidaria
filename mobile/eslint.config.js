@@ -37,6 +37,14 @@ const BOUNDARIES = {
     regex: '(^|/)api/transport$|^\\./transport$|^expo/fetch$',
     message: 'Call the API through src/api/client.ts.',
   },
+  position: {
+    regex: '^expo-location$',
+    message: 'Only src/lib/location asks where the phone is, once and in the foreground.',
+  },
+  maps: {
+    regex: '^react-native-maps(/|$)',
+    message: 'Only src/ui draws maps, so that people are always regions and never points.',
+  },
   sentry: {
     regex: '^@sentry/',
     message: 'Only src/lib/sentry imports Sentry, so nothing skips the scrubbers.',
@@ -168,6 +176,8 @@ const ALL_CODE = [
   'storage',
   'signInSdks',
   'exportFile',
+  'position',
+  'maps',
   'routes',
 ];
 
@@ -283,6 +293,8 @@ module.exports = defineConfig([
   restrict([`src/lib/analytics/**/*.${CODE}`], [...without('storage', 'analytics'), 'anyFeature']),
   restrict([`src/lib/export/**/*.${CODE}`], [...without('exportFile'), 'anyFeature']),
   restrict([`src/lib/sentry/**/*.${CODE}`], [...without('storage', 'sentry'), 'anyFeature']),
+  restrict([`src/lib/location/**/*.${CODE}`], [...without('position'), 'anyFeature']),
+  restrict(['src/ui/components/map.tsx'], [...without('maps'), 'anyFeature']),
   restrict(['src/api/client.ts'], [...without('tokens', 'transport'), 'anyFeature']),
   ...FEATURES.map((name) => {
     const others = FEATURES.filter((other) => other !== name).join('|');

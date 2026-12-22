@@ -35,6 +35,9 @@ export const server = setupServer(
   configHandler(),
   http.get(url('/api/v1/events'), noItems),
   http.get(url('/api/v1/me/rides'), noItems),
+  http.get(url('/api/v1/me/location'), () =>
+    HttpResponse.json({ area_point: null, changes_left_today: 3 }),
+  ),
 );
 
 export function problem(status: number, type?: string) {

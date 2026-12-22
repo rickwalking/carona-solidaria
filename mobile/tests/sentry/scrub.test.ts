@@ -227,6 +227,15 @@ describe('breadcrumbs', () => {
     );
   });
 
+  it.each(['touch', 'ui.multiClick'])('drops %s: it holds the words on screen', (category) => {
+    const message = 'Touch event within element: Marcos Andrade';
+    expect(scrubBreadcrumb({ category, message, data: { path: [{ label: 'x' }] } })).toBeNull();
+  });
+
+  it('knows a phone that is read digit by digit', () => {
+    expect(scrubText('call 1 1 9 8 7 6 5 4 3 2 1 now')).toBe('call [redacted] now');
+  });
+
   it('scrubs any other breadcrumb', () => {
     expect(
       scrubBreadcrumb({ category: 'ui', message: 'to a@b.co', data: { phone: '1', a: 1 } }),

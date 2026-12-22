@@ -76,11 +76,14 @@
   },
   "map": {
     "yourRegion": "Sua região",
-    "spokenRegion": "{{name}}, região {{distance}}"
+    "spokenRegion": "{{name}}, região {{distance}}",
+    "unavailable": "O mapa não está disponível nesta versão do app."
   },
   "offline": {
     "cached": "Sem conexão. Mostrando informações de {{time}}.",
     "reason": "Conecte-se à internet para continuar."
   },
-  "consent": { "optional": "Opcional" }
+  "consent": {
+    "optional": "Opcional"
+  }
 }

@@ -10,8 +10,8 @@ import { CutSurface, Drawing } from './drawing';
 import { AppText } from './text';
 
 export const MIN_REGION_SIZE = 52;
-const RING = 2.5;
-const SELECTED_RING = 6;
+export const RING = 2.5;
+export const SELECTED_RING = 6;
 const FOCUS_GAP = 4;
 const CARVED_AT = 6;
 

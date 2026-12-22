@@ -5,6 +5,8 @@ import { onlineManager } from '@tanstack/react-query';
 import { configure } from '@testing-library/react-native';
 import * as SecureStore from 'expo-secure-store';
 
+import type React from 'react';
+
 import { resetConfigMemory } from '@/lib/config/app-config';
 import { queryClient } from '@/lib/query/client';
 import { initialSessionState, useSessionStore } from '@/lib/session/store';
@@ -85,6 +87,26 @@ jest.mock(
 );
 jest.mock('expo-sharing', () => ({ shareAsync: jest.fn(async () => undefined) }));
 jest.mock('expo-web-browser', () => ({ openBrowserAsync: jest.fn(async () => ({})) }));
+jest.mock('expo-location', () => ({
+  Accuracy: { Balanced: 3 },
+  getForegroundPermissionsAsync: jest.fn(async () => ({ granted: true, canAskAgain: true })),
+  requestForegroundPermissionsAsync: jest.fn(async () => ({ granted: true, canAskAgain: true })),
+  getCurrentPositionAsync: jest.fn(async () => ({
+    coords: { latitude: -23.5, longitude: -46.6 },
+  })),
+}));
+// Google Maps needs a key and a phone. The tests read what the app would draw on it.
+jest.mock('react-native-maps', () => {
+  const { createElement } = jest.requireActual<typeof React>('react');
+  const drawn = (name: string) => (props: object) => createElement(name, props);
+  return {
+    __esModule: true,
+    default: drawn('GoogleMap'),
+    Circle: drawn('MapCircle'),
+    Marker: drawn('MapMarker'),
+    PROVIDER_GOOGLE: 'google',
+  };
+});
 
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
 beforeEach(async () => {

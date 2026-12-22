@@ -45,6 +45,8 @@ const TEXT_RULES: readonly (readonly [RegExp, string])[] = [
   [/\+\d[\d\s().-]{6,}\d/g, REDACTED],
   [/(?<![\w])(?:55[\s.-]?)?\(?\d{2}\)?[\s.-]?(?:9[\s.-]?)?\d{4}[\s.-]?\d{4}(?![\w])/g, REDACTED],
   [/(?<![\w])9[\s.-]?\d{4}[\s.-]\d{4}(?![\w])/g, REDACTED],
+  // A phone spoken digit by digit, as a screen reader gets it.
+  [/(?<!\w)\d(?:\s\d){7,}(?!\w)/g, REDACTED],
   // Named values last: the rules above need the text around a value to be intact.
   [
     new RegExp(
@@ -117,6 +119,8 @@ export function scrubBreadcrumb(breadcrumb: Breadcrumb): Breadcrumb | null {
   const { category, data } = breadcrumb;
   // Console output is free text from any library.
   if (category === 'console') return null;
+  // The SDK writes down the words that were touched: a name, a phone, anything on screen.
+  if (category === 'touch' || category === 'ui.multiClick') return null;
   const base: Breadcrumb = { ...breadcrumb };
   if (breadcrumb.message !== undefined) base.message = scrubText(breadcrumb.message);
   if (data === undefined) return base;

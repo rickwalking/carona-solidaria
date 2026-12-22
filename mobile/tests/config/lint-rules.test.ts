@@ -88,6 +88,8 @@ const RESTRICTED = [
   'expo-file-system',
   'expo-file-system/legacy',
   'expo-sharing',
+  'expo-location',
+  'react-native-maps',
 ];
 
 VIOLATIONS.push(
@@ -155,6 +157,8 @@ const ALLOWED: [file: string, code: string][] = [
   ],
   ['src/lib/analytics/x.ts', imports('@react-native-firebase/analytics')],
   ['src/lib/session/x.ts', imports('./tokens')],
+  ['src/lib/location/x.ts', imports('expo-location')],
+  ['src/ui/components/map.tsx', imports('react-native-maps')],
   ['src/api/client.ts', imports('@/lib/session/tokens')],
   ['src/lib/export/x.ts', imports('expo-sharing')],
 ];

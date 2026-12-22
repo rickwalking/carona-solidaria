@@ -12,6 +12,27 @@ export const EVENTS_POLICY = { staleTime: 5 * 60_000, gcTime: CACHE_MAX_AGE };
 /** Rides change with every answer of somebody. Not stored on the device until CS-019. */
 export const RIDES_POLICY = { staleTime: 30_000, gcTime: CACHE_MAX_AGE };
 
+/** Offers near the member's region. They come from a location, so they are never stored. */
+export const NEARBY_POLICY = { staleTime: 60_000, gcTime: 5 * 60_000 };
+
+/** The area only, but it comes from the home of the member: memory only as well. */
+export const LOCATION_POLICY = { staleTime: 5 * 60_000, gcTime: 5 * 60_000 };
+
+export const BOOKING_POLICY = { staleTime: 15_000, gcTime: 5 * 60_000 };
+
+/**
+ * The contact of the other person of a ride: loaded when the screen opens, forgotten soon after
+ * it closes, never stored (EC-T5, ADR 0012). `forgetReveals` ends it earlier.
+ */
+export const REVEAL_POLICY = {
+  // Read again whenever the screen opens, and at no other time.
+  staleTime: Infinity,
+  refetchOnMount: 'always',
+  gcTime: 2 * 60_000,
+  refetchOnWindowFocus: false,
+  refetchOnReconnect: false,
+} as const;
+
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
