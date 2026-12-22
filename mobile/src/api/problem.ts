@@ -117,3 +117,12 @@ export function problemMessageKey(error: unknown, context?: ProblemContext) {
   }
   return 'errors:server' as const;
 }
+
+/** Why a screen could not be loaded (ux-spec section 6): it asks for another try. */
+export function loadProblemKey(error: unknown) {
+  if (error instanceof ApiProblem) {
+    if (error.status >= 500) return 'errors:unavailable' as const;
+    if (error.status === 429 || error.type !== 'unknown') return problemMessageKey(error);
+  }
+  return 'errors:load' as const;
+}

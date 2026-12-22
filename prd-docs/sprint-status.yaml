@@ -96,7 +96,7 @@ stories:
     depends-on: [CS-014, CS-004, CS-011]
   CS-016:
     title: "Mobile events tab and event detail"
-    status: backlog
+    status: review
     tier: T2
     epic: CS-000
     depends-on: [CS-014, CS-007]
