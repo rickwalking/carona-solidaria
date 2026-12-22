@@ -144,7 +144,7 @@ export function TextField({
           accessibilityLabel={label}
           accessibilityHint={spokenHint(error, help)}
           accessibilityState={{ disabled }}
-          maxFontSizeMultiplier={maxScale('body')}
+          maxFontSizeMultiplier={INPUT_MAX_SCALE}
           cursorColor={colors.text}
           selectionColor={colors.you}
           style={[styles.input, inputText, { color: colors.text }]}
@@ -196,6 +196,7 @@ export function ValueField({
 }
 
 // A line height on an input cuts letters on iOS; the font's own is used there.
+const INPUT_MAX_SCALE = maxScale('body');
 const { lineHeight: _lineHeight, ...inputText } = TEXT_STYLES.body;
 
 const styles = StyleSheet.create({

@@ -293,7 +293,7 @@ export function isTileNumber(value: number): boolean {
 
 /** The three parts of a tile number (DESIGN.md section 7). The order never changes. */
 export function moduleOf(tile: number): Module {
-  if (!isTileNumber(tile)) throw new RangeError('A tile is a whole number from 0 to 167');
+  if (!isTileNumber(tile)) throw new RangeError('tile-out-of-range');
   const { cuts, bands, centres } = tokens.tile;
   return {
     cut: cuts[tile % 7] ?? '',

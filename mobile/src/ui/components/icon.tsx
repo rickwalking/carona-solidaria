@@ -30,7 +30,7 @@ function CutIcon({ shape, height, color = 'text', style }: ShapeProps) {
         d={shape.d}
         fill={shape.outline ? 'none' : colors[color]}
         {...(shape.outline && { stroke: colors[color], strokeWidth: 1.5 })}
-        {...(shape.evenOdd && { fillRule: 'evenodd' as const })}
+        fillRule={shape.evenOdd ? 'evenodd' : 'nonzero'}
       />
     </Drawing>
   );

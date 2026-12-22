@@ -54,6 +54,10 @@ export function Counter({
       : value >= max
         ? t('counter.maximum', { value })
         : String(value);
+  const actions = [
+    { name: 'increment', label: t('counter.more') },
+    { name: 'decrement', label: t('counter.less') },
+  ];
   return (
     <View style={style}>
       <View
@@ -62,10 +66,7 @@ export function Counter({
         accessibilityLabel={label}
         accessibilityHint={help}
         accessibilityValue={{ text: spoken }}
-        accessibilityActions={[
-          { name: 'increment', label: t('counter.more') },
-          { name: 'decrement', label: t('counter.less') },
-        ]}
+        accessibilityActions={actions}
         onAccessibilityAction={({ nativeEvent }) =>
           change(nativeEvent.actionName === 'increment' ? 1 : -1)
         }

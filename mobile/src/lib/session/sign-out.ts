@@ -1,6 +1,7 @@
 import { queryClient } from '@/lib/query/client';
+import { clearStoredCache } from '@/lib/query/persistence';
 
-import { clearCachedStatus } from './status-cache';
+import { clearCachedMember } from './member-cache';
 import { useSessionStore, type SignOutReason } from './store';
 import { clearTokens } from './tokens';
 
@@ -9,10 +10,12 @@ import { clearTokens } from './tokens';
  * the server calls (`POST /auth/logout`, `DELETE /me/devices`) in front of this.
  */
 export async function signOut(reason: SignOutReason): Promise<void> {
-  const cleared = Promise.all([clearTokens(), clearCachedStatus()]);
+  const cleared = Promise.all([clearTokens(), clearCachedMember(), clearStoredCache()]);
   queryClient.clear();
   useSessionStore.setState({
     status: 'anonymous',
+    memberId: null,
+    analyticsAllowed: false,
     tokensPresent: false,
     offline: false,
     signOutReason: reason,

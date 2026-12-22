@@ -33,7 +33,7 @@ const fromLinear = (v: number) => (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 
 
 function luminance(hex: string): number {
   const rgb = parseHex(hex);
-  if (!rgb) throw new TypeError('Not a #RRGGBB colour');
+  if (!rgb) throw new TypeError('not-a-hex-colour');
   const [r, g, b] = rgb.map(toLinear) as unknown as Triple;
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }

@@ -1,9 +1,9 @@
 import { ApiProblem, NetworkError } from '@/api/problem';
 
-import { fetchMemberStatus } from './member';
+import { fetchMember } from './member';
+import { readCachedMember, writeCachedMember } from './member-cache';
 import { mockedStatus } from './mock';
 import { signOut } from './sign-out';
-import { readCachedStatus, writeCachedStatus } from './status-cache';
 import { useSessionStore } from './store';
 import { getTokens, sessionEpoch } from './tokens';
 
@@ -42,21 +42,27 @@ async function resolveOnce(): Promise<void> {
 
   const tokens = await getTokens();
   if (!tokens) {
-    useSessionStore.setState({ status: 'anonymous', tokensPresent: false, offline: false });
+    useSessionStore.setState({
+      status: 'anonymous',
+      memberId: null,
+      analyticsAllowed: false,
+      tokensPresent: false,
+      offline: false,
+    });
     return;
   }
 
   const startedAt = sessionEpoch();
   try {
-    const status = await fetchMemberStatus();
+    const member = await fetchMember();
     if (sessionEpoch() !== startedAt) return;
     useSessionStore.setState({
-      status,
+      ...member,
       tokensPresent: true,
       offline: false,
       signOutReason: null,
     });
-    await writeCachedStatus(status);
+    await writeCachedMember(member);
   } catch (error) {
     // A failed refresh, or a sign-out by the user, already moved the session on.
     if (sessionEpoch() !== startedAt) return;
@@ -71,10 +77,12 @@ async function resolveOnce(): Promise<void> {
 /** `/me` could not be read: stay where we are, or start from the last status seen online. */
 async function keepLastKnownStatus(startedAt: number, offline: boolean): Promise<void> {
   const shown = useSessionStore.getState().status;
-  const status =
-    shown === 'booting' || shown === 'anonymous'
-      ? ((await readCachedStatus()) ?? 'anonymous')
-      : shown;
+  const cached = shown === 'booting' || shown === 'anonymous' ? await readCachedMember() : null;
   if (sessionEpoch() !== startedAt) return;
-  useSessionStore.setState({ status, tokensPresent: true, offline });
+  useSessionStore.setState({
+    ...(shown === 'booting' && { status: 'anonymous' as const }),
+    ...cached,
+    tokensPresent: true,
+    offline,
+  });
 }

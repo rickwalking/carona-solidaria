@@ -21,6 +21,8 @@ const PAINTS = {
   you: 'you',
   onYou: 'onYou',
 } as const satisfies Record<CarPaint, ColorToken>;
+/** Lines carved into the car end round; the track outside it is cut straight. */
+const LINE_ENDS = { ink: 'butt', paper: 'round', you: 'butt', onYou: 'butt' } as const;
 const PAINTS_ON_YOU = { ...PAINTS, ink: 'onYou', paper: 'you' } as const;
 
 export interface CarProps {
@@ -88,7 +90,7 @@ export function Car({
           {...(stroke && {
             stroke: colors[paints[stroke]],
             strokeWidth,
-            strokeLinecap: stroke === 'paper' ? ('round' as const) : ('butt' as const),
+            strokeLinecap: LINE_ENDS[stroke],
           })}
         />
       ))}

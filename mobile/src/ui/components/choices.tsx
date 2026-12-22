@@ -153,7 +153,6 @@ export function RouteOptions({
           const reason = unavailable[direction];
           const name = t(`direction.${direction}`);
           const help = reason ?? t(`directionHelp.${direction}`);
-          const color = selected ? 'onYou' : 'text';
           return (
             <Option
               key={direction}
@@ -169,14 +168,18 @@ export function RouteOptions({
               <View style={styles.routeTop}>
                 {/* No ink when it cannot be chosen: only the words stay. */}
                 {reason === undefined && (
-                  <DirectionIcon direction={direction} height={36} color={color} />
+                  <DirectionIcon
+                    direction={direction}
+                    height={36}
+                    color={selected ? 'onYou' : 'text'}
+                  />
                 )}
                 {selected && <Icon name="check" color="onYou" />}
               </View>
-              <AppText variant="strong" color={color}>
+              <AppText variant="strong" color={selected ? 'onYou' : 'text'}>
                 {name}
               </AppText>
-              <AppText color={color}>{help}</AppText>
+              <AppText color={selected ? 'onYou' : 'text'}>{help}</AppText>
             </Option>
           );
         })}

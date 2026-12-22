@@ -3,10 +3,11 @@ import { uuid } from 'expo';
 import { Platform } from 'react-native';
 
 import { REFRESH_PATH, refreshAccessToken } from '@/lib/session/refresh';
+import { reportUnknownProblem } from '@/lib/sentry/report';
 import { requestSessionRevalidation } from '@/lib/session/store';
 import { getTokens, sessionEpoch } from '@/lib/session/tokens';
 
-import { ApiProblem, parseProblem, type NetworkError } from './problem';
+import { ApiProblem, isExpectedProblem, parseProblem, type NetworkError } from './problem';
 import { requestWithTimeout, type RawResponse } from './transport';
 
 export const IDEMPOTENCY_HEADER = 'Idempotency-Key';
@@ -23,11 +24,7 @@ const NO_REFRESH_PATHS = new Set(['/api/v1/auth/sso', REFRESH_PATH]);
  */
 export async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
   const method = (options.method ?? 'GET').toUpperCase();
-  const headers = new Headers(options.headers);
-  headers.set('Accept', 'application/json, application/problem+json');
-  headers.set('Accept-Language', 'pt-BR');
-  headers.set('X-App-Version', Application.nativeApplicationVersion ?? 'unknown');
-  headers.set('X-Platform', Platform.OS);
+  const headers = appHeaders(options.headers);
   // Set before the first attempt, so the retry after a refresh reuses it. Mutations sent
   // through `useIdempotentMutation` already carry the key of the user's intent.
   if (!SAFE_METHODS.has(method) && !headers.has(IDEMPOTENCY_HEADER)) {
@@ -51,12 +48,42 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
   }
   if (response.ok) return parseBody<T>(response);
 
-  const problem = parseProblem(response.status, response.body);
+  const problem = readProblem(response);
   // The member lost (or never had) approval: re-read `/me` and let the gate move the user.
   if (problem.status === 403 && problem.type === 'member-not-approved' && pathname !== ME_PATH) {
     requestSessionRevalidation();
   }
   throw problem;
+}
+
+export type PublicAnswer<T> = { changed: false } | { changed: true; body: T; etag: string | null };
+
+/**
+ * Reads something public without the session. With the `etag` of an earlier answer the API
+ * can say that nothing changed.
+ */
+export async function fetchPublic<T>(path: string, etag: string | null): Promise<PublicAnswer<T>> {
+  const headers = appHeaders();
+  if (etag !== null) headers.set('If-None-Match', etag);
+  const response = await requestWithTimeout(path, { method: 'GET', headers });
+  if (etag !== null && response.status === 304) return { changed: false };
+  if (!response.ok) throw readProblem(response);
+  return { changed: true, body: parseBody<T>(response), etag: response.etag };
+}
+
+function appHeaders(own?: RequestInit['headers']): Headers {
+  const headers = new Headers(own);
+  headers.set('Accept', 'application/json, application/problem+json');
+  headers.set('Accept-Language', 'pt-BR');
+  headers.set('X-App-Version', Application.nativeApplicationVersion ?? 'unknown');
+  headers.set('X-Platform', Platform.OS);
+  return headers;
+}
+
+function readProblem(response: RawResponse): ApiProblem {
+  const problem = parseProblem(response.status, response.body);
+  if (problem.slug !== undefined && !isExpectedProblem(problem)) reportUnknownProblem(problem.slug);
+  return problem;
 }
 
 /** What a failed call throws, whatever the contract documents. orval reads this name. */

@@ -16,6 +16,7 @@ export {
   Message,
   Notice,
 } from './components/notice';
+export { OfflineMessage, OnlineLineAction, OnlineSignpost } from './components/online';
 export { ProgressLine } from './components/progress-line';
 export { DateBlock, EventRow, RideRow, Row, TextRow } from './components/rows';
 export { Header, Screen } from './components/screen';

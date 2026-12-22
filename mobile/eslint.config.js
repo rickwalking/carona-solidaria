@@ -80,6 +80,13 @@ const GLOBAL_FETCH = ban(
   'MemberExpression[object.name=/^(globalThis|global|window)$/][property.value=/^(fetch|XMLHttpRequest|WebSocket)$/]',
 );
 SOURCE_SYNTAX.push(...GLOBAL_FETCH);
+SOURCE_SYNTAX.push(
+  ...ban(
+    'Write the event name at the call: only names of the catalogue may be sent.',
+    "CallExpression[callee.name='track']:not([arguments.0.type='Literal'])",
+    "ImportSpecifier[imported.name='track']:not([local.name='track'])",
+  ),
+);
 
 const TOKEN_EXPORTS = ban(
   'Tokens stay inside src/lib/session and src/api/client.ts.',

@@ -78,5 +78,9 @@
     "yourRegion": "Sua região",
     "spokenRegion": "{{name}}, região {{distance}}"
   },
+  "offline": {
+    "cached": "Sem conexão. Mostrando informações de {{time}}.",
+    "reason": "Conecte-se à internet para continuar."
+  },
   "consent": { "optional": "Opcional" }
 }

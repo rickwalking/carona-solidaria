@@ -1,18 +1,14 @@
 import { Platform, type TextStyle } from 'react-native';
 
 import tokens from '../tokens.json';
+import FONT_FILES from './font-files.json';
 
 /**
  * The four embedded files (`expo-font` plugin in app.config.ts). Android names a font by its
  * file, iOS by the PostScript name inside it, and for Piazzolla the two differ. Never combine
  * these with `fontWeight`: Android could draw a false bold.
  */
-export const FONT_FILES = {
-  'display-800': { file: 'Piazzolla-ExtraBold', postScript: 'PiazzollaRoman-ExtraBold' },
-  'display-900': { file: 'Piazzolla-Black', postScript: 'PiazzollaRoman-Black' },
-  'text-500': { file: 'AlegreyaSans-Medium', postScript: 'AlegreyaSans-Medium' },
-  'text-800': { file: 'AlegreyaSans-ExtraBold', postScript: 'AlegreyaSans-ExtraBold' },
-} as const;
+export { FONT_FILES };
 
 export type TextVariant = keyof typeof tokens.type;
 
