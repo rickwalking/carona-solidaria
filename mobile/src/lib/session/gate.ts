@@ -33,9 +33,10 @@ function isAllowed(status: Exclude<SessionStatus, 'booting'>, segments: readonly
       return group === '(auth)' && screen === 'onboarding';
     case 'pending':
     case 'rejected':
+    case 'suspended':
       return path === HOME[status] || path === DELETE_ACCOUNT;
     default:
-      // Each other account status has exactly one screen.
+      // Who asked for the deletion has exactly one screen.
       return path === HOME[status];
   }
 }

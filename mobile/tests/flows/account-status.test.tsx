@@ -227,13 +227,13 @@ describe('S-22, the download of the own data', () => {
     expect(files.size).toBe(0);
   });
 
-  it('stands after the contact and before "Sair", and no deletion is offered', async () => {
+  it('stands after the contact and before "Sair", and the deletion comes last', async () => {
     await openSuspended();
     await screen.findByRole('button', { name: 'Falar com a coordenação' });
     const names = screen
       .getAllByRole('button')
       .map(({ props }) => String(props.accessibilityLabel));
-    expect(names).toEqual(['Falar com a coordenação', DOWNLOAD, 'Sair']);
+    expect(names).toEqual(['Falar com a coordenação', DOWNLOAD, 'Sair', 'Excluir minha conta']);
   });
 
   it.each([
@@ -276,6 +276,19 @@ describe('S-22, the download of the own data', () => {
     expectNothingShared();
   });
 
+  it('stops when the deletion is opened, and can be started again afterwards', async () => {
+    const answer = await startSlowExport();
+    await press('Excluir minha conta');
+    await screen.findByText(/^Sua conta é excluída agora/);
+    await answer();
+    expectNothingShared();
+    await press('Voltar');
+    await heading('Conta suspensa');
+    exports(() => HttpResponse.json(EXPORT));
+    await press(DOWNLOAD);
+    await waitFor(() => expect(share).toHaveBeenCalledTimes(1));
+  });
+
   it('stops when the account gets another status', async () => {
     const answer = await startSlowExport();
     server.use(meHandler('approved'));
@@ -286,8 +299,140 @@ describe('S-22, the download of the own data', () => {
   });
 });
 
-it.each(['/settings/privacy-data', '/delete-account', '/profile'])(
-  'S-22 is all that a suspended member can open, not %s',
+describe('S-22, the deletion', () => {
+  const DELETE = 'Excluir minha conta';
+  const CONSEQUENCE = /^Sua conta é excluída agora/;
+  const deletion = (answer: () => Response) => {
+    const asked = jest.fn(answer);
+    server.use(http.delete(url('/api/v1/me'), asked));
+    return asked;
+  };
+  /** The API lists rides only for approved members. */
+  const askedForRides = jest.fn(() => problem(403, 'member-not-approved'));
+
+  beforeEach(() => {
+    askedForRides.mockClear();
+    server.use(http.get(url('/api/v1/me/rides'), askedForRides));
+  });
+  afterEach(() => expect(askedForRides).not.toHaveBeenCalled());
+
+  async function openDeletion(reason = 'coordinator'): Promise<void> {
+    await signedInAs('suspended', { suspension_reason: reason });
+    await open();
+    await heading('Conta suspensa');
+    await press(DELETE);
+    await screen.findByText(CONSEQUENCE);
+  }
+
+  async function confirm(): Promise<void> {
+    await readStep();
+    await press(DELETE);
+  }
+
+  it.each([
+    ['coordinator', /suspensa pela coordenação/],
+    ['consent_withdrawn', /porque você retirou o consentimento/],
+  ])('is opened and left again (%s)', async (reason, text) => {
+    const deleted = deletion(noContent);
+    await openDeletion(reason);
+    // Their rides were cancelled with the suspension.
+    expect(screen.queryByText(/caronas/)).toBeNull();
+    await press('Voltar');
+    await heading('Conta suspensa');
+    expect(screen.getByText(text)).toBeOnTheScreen();
+
+    await press(DELETE);
+    await screen.findByText(CONSEQUENCE);
+    await press('Continuar');
+    await press('Cancelar');
+    await heading('Conta suspensa');
+    expect(screen.getByText(text)).toBeOnTheScreen();
+    expect(deleted).not.toHaveBeenCalled();
+  });
+
+  it('leads back to S-22 too when a link opened it', async () => {
+    await signedInAs('suspended', { suspension_reason: 'coordinator' });
+    await renderRouter('./app', { initialUrl: '/delete-account' });
+    await screen.findByText(CONSEQUENCE);
+    await press('Voltar');
+    expect(await heading('Conta suspensa')).toBeOnTheScreen();
+  });
+
+  it.each(['coordinator', 'consent_withdrawn'])(
+    'signs out, and the next session starts on S-23 and restores the suspension (%s)',
+    async (reason) => {
+      const deleted = deletion(noContent);
+      await openDeletion(reason);
+      await press('Continuar');
+      await confirm();
+      await heading('Carona Solidária');
+      expect(deleted).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole('alert')).toHaveTextContent('Sua conta foi excluída.');
+
+      await signedInAs('deletion_requested', {
+        suspension_reason: reason,
+        deletion_requested_at: '2026-12-12T15:00:00Z',
+        purge_due_at: '2027-01-11T15:00:00Z',
+      });
+      await act(async () => resolveSession());
+      await heading('Restaurar conta');
+      server.use(
+        http.post(url('/api/v1/me/restore'), () => {
+          const suspended = { status: 'suspended', suspension_reason: reason };
+          server.use(meHandler('suspended', undefined, suspended));
+          return HttpResponse.json(memberBody(suspended));
+        }),
+      );
+      await press('Restaurar minha conta');
+      await heading('Conta suspensa');
+      expect(await screen.findByText('Sua conta foi restaurada.')).toBeOnTheScreen();
+    },
+  );
+
+  it.each([
+    ['the API fails', () => problem(500), /^Algo deu errado do nosso lado/],
+    ['there is no answer', () => HttpResponse.error(), /^Sem conexão com a internet/],
+  ])('says so when %s, and can be tried again', async (_when, answer, text) => {
+    deletion(answer);
+    await openDeletion();
+    await press('Continuar');
+    await confirm();
+    expect(await screen.findByText(text)).toBeOnTheScreen();
+    deletion(noContent);
+    await confirm();
+    expect(await heading('Carona Solidária')).toBeOnTheScreen();
+  });
+
+  it('needs a connection', async () => {
+    const deleted = deletion(noContent);
+    await openDeletion();
+    await press('Continuar');
+    await act(async () => onlineManager.setOnline(false));
+    expect(screen.getByRole('button', { name: DELETE })).toBeDisabled();
+    expect(screen.getByText('Conecte-se à internet para continuar.')).toBeOnTheScreen();
+    await confirm();
+    expect(deleted).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['approved', 'Eventos'],
+    ['deletion_requested', 'Restaurar conta'],
+  ])('makes room when the account becomes %s meanwhile', async (status, title) => {
+    await openDeletion();
+    await press('Continuar');
+    // An approved member lands on the events, which do ask for rides.
+    server.use(
+      meHandler(status),
+      http.get(url('/api/v1/me/rides'), () => HttpResponse.json({ items: [], next_cursor: null })),
+    );
+    await act(async () => resolveSession());
+    expect(await heading(title)).toBeOnTheScreen();
+    expect(screen.queryByText(CONSEQUENCE)).toBeNull();
+  });
+});
+
+it.each(['/settings/privacy-data', '/settings/delete-account', '/profile'])(
+  'S-22 and the deletion are all that a suspended member can open, not %s',
   async (initialUrl) => {
     await signedInAs('suspended');
     await renderRouter('./app', { initialUrl });

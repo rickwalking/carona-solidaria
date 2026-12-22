@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { exportMe } from '@/api/generated/endpoints/me/me';
@@ -8,14 +9,23 @@ import { isoDate } from '@/lib/format';
 
 /**
  * "Baixar meus dados". Not a query and not a mutation: those keep the answer, and this one has
- * everything about the member. Leaving the screen stops it.
+ * everything about the member. Leaving the screen stops it, also for a page on top of it.
  */
 export function useAccountExport() {
   const { t } = useTranslation(['profile', 'errors']);
   const running = useRef<AbortController | null>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<unknown>(null);
-  useEffect(() => () => running.current?.abort(), []);
+  useFocusEffect(
+    useCallback(
+      () => () => {
+        running.current?.abort();
+        running.current = null;
+        setBusy(false);
+      },
+      [],
+    ),
+  );
 
   const start = async () => {
     if (running.current !== null) return;
@@ -31,8 +41,11 @@ export function useAccountExport() {
     } catch (error) {
       if (!signal.aborted) setFailure(error);
     } finally {
-      running.current = null;
-      if (!signal.aborted) setBusy(false);
+      // Stopped: another one may be running by now.
+      if (!signal.aborted) {
+        running.current = null;
+        setBusy(false);
+      }
     }
   };
 

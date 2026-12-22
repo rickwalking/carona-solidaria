@@ -35,7 +35,7 @@ export function SuspendedScreen() {
         <>
           <AppText>{t(`suspended.${reason}`)}</AppText>
           {withdrawn && consent !== undefined && !given && <GiveConsent consent={consent} />}
-          <AccountActions>
+          <AccountActions deleteLabel={t('delete.action')}>
             <AccountExport />
           </AccountActions>
         </>

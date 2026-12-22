@@ -26,6 +26,7 @@ const SCREENS: [title: string, status: string, path?: string][] = [
   ['Conta suspensa', 'suspended'],
   ['Restaurar conta', 'deletion_requested'],
   ['Excluir minha conta', 'pending', '/delete-account'],
+  ['Excluir minha conta', 'suspended', '/delete-account'],
   ['Editar dados', 'approved', '/settings/edit-profile'],
   ['Privacidade e dados', 'approved', '/settings/privacy-data'],
   ['Excluir minha conta', 'approved', '/settings/delete-account'],
@@ -58,6 +59,7 @@ describe.each([1, 1.5, 2])('at text size %s on a narrow phone', (fontScale) => {
     );
     await signedInAs('suspended', { suspension_reason: 'coordinator' });
     await renderRouter('./app', { initialUrl: '/' });
+    expect(await screen.findByRole('button', { name: 'Excluir minha conta' })).toBeOnTheScreen();
     await userEvent.press(await screen.findByRole('button', { name: 'Baixar meus dados' }));
     expect(await screen.findByText(/^Algo deu errado do nosso lado/)).toBeOnTheScreen();
     const tree = screen.toJSON();
