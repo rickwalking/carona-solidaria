@@ -402,6 +402,15 @@ describe('changing my offer', () => {
     expect(await screen.findByText('Saída: sábado, 9 de jan.')).toBeOnTheScreen();
   });
 
+  it.each([true, false])('says when a coordinator hid my notes: %s', async (notes_hidden) => {
+    have({ notes: 'Tenho cadeirinha', notes_hidden });
+    await open(EDIT);
+    await button('Salvar mudanças');
+    expect(screen.queryAllByText(/^A coordenação ocultou suas observações/)).toHaveLength(
+      notes_hidden ? 1 : 0,
+    );
+  });
+
   it('proposes a new time when the event moved to another day', async () => {
     have({ departure_at: '2027-01-08T08:15:00-03:00' });
     changes();

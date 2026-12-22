@@ -135,6 +135,7 @@
     "carRequired": "Escreva o modelo e a cor do carro.",
     "notes": "Observações (opcional)",
     "notesHelp": "Ex.: posso passar pela Av. Brasil",
+    "notesHidden": "A coordenação ocultou suas observações. Os outros membros não as veem.",
     "preview": "Como os outros vão ver",
     "privacy": "Quem tiver lugar confirmado vê seu nome, telefone e carro. Seu endereço de saída nunca é mostrado.",
     "check": "Confira os campos marcados.",

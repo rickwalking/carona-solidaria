@@ -222,6 +222,7 @@ export function OfferForm({
               maxLength={NOTES_MAX}
               multiline
             />
+            {offer?.notes_hidden && <AppText>{t('rides:offerForm.notesHidden')}</AppText>}
             <Preview
               direction={direction}
               departure={departure ?? first}
