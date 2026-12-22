@@ -145,6 +145,7 @@ const VALID: Record<EventName, Record<string, unknown>> = {
   offer_created: { direction: 'to_event', seats_bucket: '2' },
   booking_decided: { decision: 'accepted', initiated_by: 'driver' },
   booking_cancelled: { by: 'passenger', late: false },
+  report_sent: {},
   push_prompt_result: { granted: true },
   map_toggled: {},
   screen_viewed: { route: '/(app)/(tabs)/my-rides' },

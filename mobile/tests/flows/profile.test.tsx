@@ -50,6 +50,7 @@ describe('S-60', () => {
       'Você, Maria Silva, (11) 98765-4321',
       'Sua região, Ainda não definida',
       'Notificações',
+      'Pessoas bloqueadas',
       'Privacidade e dados',
       'Licenças',
       'Sair',

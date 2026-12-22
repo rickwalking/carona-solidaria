@@ -13,6 +13,7 @@ import {
 } from '@/api/generated/endpoints';
 import type { EventRidesPage, Problem } from '@/api/generated/model';
 import { EVENTS_POLICY, RIDES_POLICY } from '@/lib/query/client';
+import { ridesWithoutBlocked } from '@/lib/query/blocked';
 import { isWhole, type CachedEvent, type CachedRidesPage } from '@/lib/query/persistence';
 
 const LIST = getListEventsQueryKey();
@@ -40,7 +41,10 @@ export const useEvents = () =>
 
 const COMING_RIDES = queryOptions<CachedRidesPage, LoadError>({
   queryKey: getListMyRidesQueryKey(),
-  queryFn: ({ signal }) => allPages((page) => listMyRides(page, { signal })),
+  queryFn: async ({ client, signal }) => {
+    const rides = await allPages((page) => listMyRides(page, { signal }));
+    return { ...rides, items: ridesWithoutBlocked(client, rides.items) };
+  },
   ...RIDES_POLICY,
   // What the device kept is recent but has no details: it is loaded again.
   staleTime: ({ state }) => (state.data && isWhole(state.data) ? RIDES_POLICY.staleTime : 0),
@@ -60,7 +64,10 @@ export const useRideSummaries = () => useQuery(COMING_RIDES);
 
 const PAST_RIDES = queryOptions<EventRidesPage, LoadError>({
   queryKey: getListMyRidesQueryKey({ past: true }),
-  queryFn: ({ signal }) => allPages((page) => listMyRides({ ...page, past: true }, { signal })),
+  queryFn: async ({ client, signal }) => {
+    const rides = await allPages((page) => listMyRides({ ...page, past: true }, { signal }));
+    return { ...rides, items: ridesWithoutBlocked(client, rides.items) };
+  },
   ...RIDES_POLICY,
 });
 
@@ -70,21 +77,28 @@ export const usePastRides = () => useQuery(PAST_RIDES);
 /** People may still be on the way back this long after the event has ended. */
 const WAY_BACK_MS = 24 * 60 * 60_000;
 
-const waysBackOf = ({ items }: EventRidesPage) => {
+const justEndedOf = ({ items }: EventRidesPage) => {
   const since = Date.now() - WAY_BACK_MS;
-  return items
-    .filter(({ event }) => event.is_active && new Date(event.ends_at).getTime() > since)
-    .map((rides) => ({
-      ...rides,
-      offers: rides.offers.filter(({ direction }) => direction !== 'to_event'),
-      bookings: rides.bookings.filter(({ direction }) => direction !== 'to_event'),
-      requests: rides.requests.filter(({ direction }) => direction !== 'to_event'),
-    }));
+  return items.filter(
+    ({ event }) => event.is_active && new Date(event.ends_at).getTime() > since,
+  );
 };
 
-/** Of events that ended a moment ago, which `useMyRides` no longer has: the ways back. */
+const waysBackOf = (page: EventRidesPage) =>
+  justEndedOf(page).map((rides) => ({
+    ...rides,
+    offers: rides.offers.filter(({ direction }) => direction !== 'to_event'),
+    bookings: rides.bookings.filter(({ direction }) => direction !== 'to_event'),
+    requests: rides.requests.filter(({ direction }) => direction !== 'to_event'),
+  }));
+
+/** Of events that ended in the last 24 h, which `useMyRides` no longer has: the ways back. */
 export const useWaysBack = (enabled = true) =>
   useQuery({ ...PAST_RIDES, enabled, select: waysBackOf });
+
+/** The same with the ways there. They are over, but a no-show can still be marked. */
+export const useJustEnded = (enabled = true) =>
+  useQuery({ ...PAST_RIDES, enabled, select: justEndedOf });
 
 const eventId = z.uuid();
 /** The id can come from a link, so it may be anything. */

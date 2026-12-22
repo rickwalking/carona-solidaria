@@ -5,6 +5,7 @@ export { DataMessage, isUnreachable, NothingYet, usePullToRefresh } from './load
 export {
   useEvent,
   useEvents,
+  useJustEnded,
   useMyRides,
   usePastRides,
   useRideSummaries,

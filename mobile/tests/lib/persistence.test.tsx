@@ -146,6 +146,8 @@ function seed(client: QueryClient) {
     [['/api/v1/bookings/1'], { id: 1, name: 'Paulo' }],
     [['/api/v1/bookings/1/reveal'], { phone: PHONE, pickup_point: point, vehicle: 'Gol' }],
     [['reveal', '1'], { phone: PHONE }],
+    [['/api/v1/me/blocks'], { items: [{ first_name: 'Paulo', member_id: EVENT_ID }] }],
+    [['blocked-now'], [{ booking: EVENT_ID, first_name: 'Paulo', tile: 1, at: 1 }]],
     [[{ path: '/api/v1/events' }], { phone: PHONE }],
   ];
   for (const [key, data] of all) client.setQueryData(key, data);

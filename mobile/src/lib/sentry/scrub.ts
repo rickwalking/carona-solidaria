@@ -6,7 +6,7 @@ const MAX_TEXT = 8_000;
 
 /** Values under these names are dropped whatever they look like. */
 const SENSITIVE_KEY =
-  /^((?:.*_)?(?:lat|lng|lon)|.*latitude|.*longitude|coords?|coordinates?|.*_?point|phone.*|.*phone|tel|whatsapp|e?mail|.*_email|name|first_?name|last_?name|full_?name|display_?name|birth.*|address|.*token.*|jwt|authorization|authorization_?code|cookies?|set-cookie|password|.*secret|nonce|query(_?string)?|http\.query|search|body|http\.fragment)$/i;
+  /^((?:.*_)?(?:lat|lng|lon)|.*latitude|.*longitude|coords?|coordinates?|.*_?point|phone.*|.*phone|tel|whatsapp|e?mail|.*_email|name|first_?name|last_?name|full_?name|display_?name|birth.*|address|.*token.*|jwt|authorization|authorization_?code|cookies?|set-cookie|password|.*secret|nonce|query(_?string)?|http\.query|search|body|details|http\.fragment)$/i;
 
 const CAMEL_COORDINATE_KEY = /[a-z](Lat|Lng|Lon)$/;
 

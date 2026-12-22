@@ -107,6 +107,13 @@ Look and rules: `_bmad-output/design/DESIGN.md`; reference pictures next to it.
 - `src/features/profile`: S-60 and S-63 to S-65. A row of S-60 for a screen of another story appears
   when `app/(app)/(tabs)/profile/index.tsx` gives its address (`ProfileLinks`). `DeleteAccountScreen`
   is the only way to delete, also from S-20 and S-21.
+- `src/features/safety`: S-70, S-71 and S-62. Another member is never an id: reports, blocks and no-shows
+  start from a booking (`ReportAndBlock`, `NoShow` in `features/rides`). Their words are the same whoever
+  blocked, reported or marked whom, and errors of a hidden pair read like "not found".
+- What a member writes in a report is in the state of its form and in the request only. Never put it, the
+  reason or the person into a query, a route, analytics or a log (`tests/flows/safety.test.tsx`).
+- The API ends the bookings of a blocked pair a moment after the block. `src/lib/query/blocked.ts` hides
+  them until then: every query that reads my rides or a search passes its answer through it.
 - Files leave the app only through `src/lib/export`, which deletes them afterwards and at each start.
 
 ## Rules

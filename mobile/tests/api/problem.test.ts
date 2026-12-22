@@ -97,6 +97,8 @@ it.each([
   'request-closed',
   'rides-busy',
   'seats-below-accepted',
+  'no-show-too-early',
+  'report-limit',
 ])('has a text of its own for %s of the rides API', (type) => {
   const problem = parseProblem(409, JSON.stringify({ type }));
   expect(problem.type).toBe(type);

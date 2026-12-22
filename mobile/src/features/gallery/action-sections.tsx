@@ -102,6 +102,13 @@ export function ActionSections() {
           value={which}
           onChange={setWhich}
         />
+        <Filter<Which>
+          vertical
+          label={t('filter.label')}
+          options={options}
+          value={null}
+          onChange={setWhich}
+        />
       </Section>
       <Section title={t('sections.route')}>
         <RouteOptions label={t('route.label')} value={route} onChange={setRoute} />

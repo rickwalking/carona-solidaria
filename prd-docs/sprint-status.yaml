@@ -132,7 +132,7 @@ stories:
     depends-on: [CS-015, CS-011]
   CS-022:
     title: "Mobile safety UI: report, block, no-show"
-    status: backlog
+    status: review
     tier: T2
     epic: CS-000
     depends-on: [CS-018, CS-010]
