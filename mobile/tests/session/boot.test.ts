@@ -114,6 +114,45 @@ describe('when /me takes long', () => {
     expect(state().status).toBe('suspended');
   }, 30_000);
 
+  it.each([
+    ['a sign-out', 'anonymous'],
+    ['the answer', 'suspended'],
+  ])(
+    'does not put the last status over %s that came meanwhile',
+    async (what, status) => {
+      await signIn();
+      server.use(meHandler('approved'));
+      await resolveSession();
+      useSessionStore.setState(initialSessionState, true);
+      const release = holdAnswer('suspended');
+      let readStorage = (_stored: string) => undefined as void;
+      const stored = (await AsyncStorage.getItem('session.member.v1')) ?? '';
+      const reading = new Promise<void>((started) => {
+        jest.mocked(AsyncStorage.getItem).mockImplementationOnce(() => {
+          started();
+          return new Promise<string>((resolve) => {
+            readStorage = resolve;
+          });
+        });
+      });
+      const running = resolveSession();
+      await reading;
+      if (what === 'a sign-out') {
+        await signOut('user');
+      } else {
+        release();
+        await running;
+      }
+      readStorage(stored);
+      await delay(20);
+      expect(state().status).toBe(status);
+      release();
+      await running;
+      expect(state().status).toBe(status);
+    },
+    30_000,
+  );
+
   it('keeps waiting when no status is known', async () => {
     await signIn();
     const release = holdAnswer('approved');

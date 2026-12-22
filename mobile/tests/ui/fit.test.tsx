@@ -43,8 +43,8 @@ const headWidth = (word: string, scale: number) => {
 };
 
 it.each(SCREENS)('never breaks a word of the crossroads at %i dp and text %f', (width, scale) => {
-  const column = Math.min(width - 40, 560);
-  const inArm = (armsFit(ARMS, width, scale) ? (column - 8) / 2 : column) - 52;
+  const column = Math.min(width, 560) - 40;
+  const inArm = (armsFit(ARMS, width, scale) ? (column - 8) / 2 : column) - 56;
   for (const word of words(ARMS)) expect(headWidth(word, scale)).toBeLessThanOrEqual(inArm);
 });
 

@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { waitFor } from '@testing-library/react-native';
 import { http, HttpResponse } from 'msw';
 import { Platform } from 'react-native';
 
@@ -54,11 +55,29 @@ it('asks with the ETag, and takes a changed answer', async () => {
   expect(state().config?.church_name).toBe('Depois');
 });
 
-it('is ready before the API answers, and starts without any configuration', async () => {
-  server.use(http.get(PATH, () => problem(500)));
+it('is ready before the API answers', async () => {
+  let answer = () => undefined as void;
+  const held = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  server.use(
+    http.get(PATH, async () => {
+      await held;
+      return undefined;
+    }),
+    configHandler(),
+  );
   const running = startConfig();
-  await AsyncStorage.getAllKeys();
+  await waitFor(() => expect(state().ready).toBe(true));
+  expect(state().config).toBeNull();
+  answer();
   await running;
+  expect(state().config?.church_name).toBe('Igreja Exemplo');
+});
+
+it('starts without any configuration', async () => {
+  server.use(http.get(PATH, () => problem(500)));
+  await startConfig();
   expect(state()).toEqual({ ready: true, gate: null, config: null });
   expect(isUpdateRequired(null)).toBe(false);
   expect(storeUrl(null)).toBeNull();
@@ -104,6 +123,7 @@ it.each([
   server.use(http.get(PATH, () => HttpResponse.error()));
   await restart();
   expect(isUpdateRequired(state().gate)).toBe(true);
+  expect(state().config?.church_name).toBe('Igreja Exemplo');
 });
 
 it('keeps what this version cannot read, for the one after it', async () => {

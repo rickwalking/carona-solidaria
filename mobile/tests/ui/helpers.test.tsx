@@ -23,6 +23,21 @@ it.each([
   expect(cutTexts(view.toJSON(), ICON_MAX_SCALE)).toEqual([expect.stringContaining(problem)]);
 });
 
+it('finds a short word that is too narrow to touch', async () => {
+  const style = { minHeight: 48, alignSelf: 'flex-start' } as const;
+  const view = await renderUi(
+    <>
+      <Pressable accessibilityRole="button" accessibilityLabel="x" style={style} />
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="y"
+        style={[style, { minWidth: 48 }]}
+      />
+    </>,
+  );
+  expect(smallTargets(view.toJSON())).toEqual(['x']);
+});
+
 it('finds a control that is too small to touch', async () => {
   const view = await renderUi(
     <Pressable accessibilityRole="button" accessibilityLabel="x" style={{ minHeight: 40 }} />,

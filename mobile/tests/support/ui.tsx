@@ -103,11 +103,18 @@ export function cutTexts(tree: ReturnType<RenderResult['toJSON']>, iconMaxScale:
 
 const TOUCH_ROLES = new Set(['button', 'link', 'tab', 'radio', 'checkbox']);
 
-/** Labels of controls whose guaranteed height is below 48 dp. */
+/** Controls that may be smaller than 48 dp: in height, or in width when they hug their text. */
 export function smallTargets(tree: ReturnType<RenderResult['toJSON']>): unknown[] {
   return nodesOf(tree)
     .filter((node) => TOUCH_ROLES.has(String(node.props.accessibilityRole ?? node.props.role)))
-    .filter((node) => !inside(node).some((part) => Number(styleOf(part).minHeight ?? 0) >= 48))
+    .filter((node) => {
+      const { alignSelf, minWidth, width, paddingLeft, paddingRight } = styleOf(node);
+      const padding = Number(paddingLeft ?? 0) + Number(paddingRight ?? 0);
+      const narrow =
+        alignSelf === 'flex-start' && Math.max(Number(minWidth ?? width ?? 0), padding) < 48;
+      const low = !inside(node).some((part) => Number(styleOf(part).minHeight ?? 0) >= 48);
+      return low || narrow;
+    })
     .map((node) => node.props.accessibilityLabel);
 }
 

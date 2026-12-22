@@ -34,7 +34,7 @@ export function setAnalyticsAllowed(allowed: boolean): Promise<void> {
   queue = queue.then(allowed ? start : stop).catch(() => {
     // The SDK did not answer. We record nothing, and the next call tries again.
     collecting = false;
-    wanted = null;
+    if (wanted === allowed) wanted = null;
   });
   return queue;
 }

@@ -154,6 +154,21 @@ it('checks again what it reads: a fuller copy of another version is cut down', a
   expect(restored.getQueryData(DETAIL)).not.toHaveProperty('venue_point');
 });
 
+it('removes a copy whose writing ended after the sign-out', async () => {
+  const client = newClient();
+  seed(client);
+  const write = jest.mocked(AsyncStorage.setItem);
+  const real = write.getMockImplementation();
+  write.mockImplementationOnce(async (name, value) => {
+    // The session ends while the file is being written.
+    await clearStoredCache();
+    await real?.(name, value);
+  });
+  await save(client);
+  await waitFor(async () => expect(await AsyncStorage.getItem(STORE)).toBeNull());
+  expect(write).toHaveBeenCalledWith(STORE, expect.anything());
+});
+
 it('is not read by another member', async () => {
   const client = newClient();
   seed(client);

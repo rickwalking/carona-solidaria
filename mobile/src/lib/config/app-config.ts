@@ -38,7 +38,12 @@ const configSchema = GetConfigResponse.extend({
  * The answer as it came. The ETag stands for all of it, so an updated app must find here what
  * the version before it could not read.
  */
-const storedSchema = z.object({ etag: z.string().nullable(), body: z.unknown() });
+const storedSchema = z.object({
+  etag: z.string().nullable(),
+  body: z.unknown(),
+  /** The last answer this app could read, while `body` is one that it cannot. */
+  readable: z.unknown().optional(),
+});
 
 interface ConfigState {
   /** The device cache was read, so the first screen can be drawn. */
@@ -75,6 +80,7 @@ async function readStored(): Promise<void> {
     const raw = await AsyncStorage.getItem(STORAGE_NAME);
     const stored = raw === null ? null : storedSchema.parse(JSON.parse(raw));
     if (stored !== null && useConfigStore.getState().gate === null) {
+      take(stored.readable ?? stored.body);
       take(stored.body);
       etag = stored.etag;
     }
@@ -102,7 +108,11 @@ async function fetchConfig(): Promise<void> {
     take(answer.body);
     checkedAt = Date.now();
     etag = answer.etag;
-    await AsyncStorage.setItem(STORAGE_NAME, JSON.stringify({ etag, body: answer.body }));
+    // Without it the church's name and colour would be gone at the next start.
+    const readable = configSchema.safeParse(answer.body).success
+      ? undefined
+      : useConfigStore.getState().config;
+    await AsyncStorage.setItem(STORAGE_NAME, JSON.stringify({ etag, body: answer.body, readable }));
   } catch {
     // Offline or a bad answer: `checkedAt` stays old, so the next start, return or connection retries.
   }

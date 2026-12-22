@@ -1,4 +1,4 @@
-import { act, screen, userEvent } from '@testing-library/react-native';
+import { act, screen, userEvent, waitFor } from '@testing-library/react-native';
 import { addBreadcrumb } from '@sentry/react-native';
 import NetInfo, { type NetInfoState } from '@react-native-community/netinfo';
 import * as Firebase from '@react-native-firebase/analytics';
@@ -6,16 +6,25 @@ import { onlineManager } from '@tanstack/react-query';
 import * as SecureStore from 'expo-secure-store';
 import { renderRouter } from 'expo-router/testing-library';
 import { http, HttpResponse } from 'msw';
-import { AppState, Linking, type AppStateStatus } from 'react-native';
+import {
+  AppState,
+  Linking,
+  StyleSheet,
+  useColorScheme,
+  type AppStateStatus,
+  type ViewStyle,
+} from 'react-native';
 
 import { apiFetch } from '@/api/client';
 import { signOut } from '@/lib/session/sign-out';
 import { useSessionStore } from '@/lib/session/store';
 import { resetTokenMemory, saveTokens } from '@/lib/session/tokens';
 
+import tokens from '@/ui/tokens.json';
+
 import { pretendBuild, setMockSession } from '../support/env';
 import { configHandler, MEMBER_ID, meHandler, problem, server, url } from '../support/server';
-import { loadUiFirst } from '../support/ui';
+import { loadUiFirst, nodesOf } from '../support/ui';
 
 const open = (initialUrl = '/') => renderRouter('./app', { initialUrl });
 loadUiFirst(async () => {
@@ -187,6 +196,14 @@ describe('what the shell keeps running', () => {
   });
 
   it('measures with the consent of the member only, until they sign out', async () => {
+    const listeners = new Set<(state: AppStateStatus) => void>();
+    jest.mocked(AppState.addEventListener).mockImplementation((_type, listener) => {
+      const added = listener as (state: AppStateStatus) => void;
+      listeners.add(added);
+      return { remove: () => listeners.delete(added) } as unknown as ReturnType<
+        typeof AppState.addEventListener
+      >;
+    });
     const restore = pretendBuild('preview', false);
     const { setAnalyticsCollectionEnabled, logEvent } = jest.mocked(Firebase);
     await saveTokens({ access: 'a', refresh: 'r' });
@@ -209,10 +226,46 @@ describe('what the shell keeps running', () => {
       'screen_view',
       expect.objectContaining({ screen_name: '/(app)/(tabs)/profile' }),
     );
+    // A withdrawal that the SDK did not take is tried again when the app returns.
+    setAnalyticsCollectionEnabled.mockClear();
+    setAnalyticsCollectionEnabled.mockRejectedValueOnce(new Error('native'));
     await act(() => signOut('user'));
     await heading('Entrar');
+    expect(setAnalyticsCollectionEnabled).toHaveBeenCalledTimes(1);
+    await act(async () => listeners.forEach((listener) => listener('active')));
+    expect(setAnalyticsCollectionEnabled).toHaveBeenCalledTimes(2);
     expect(setAnalyticsCollectionEnabled).toHaveBeenLastCalledWith('analytics', false);
     restore();
+  });
+});
+
+describe('the look', () => {
+  const headerColor = () => {
+    const fields = nodesOf(screen.toJSON()).map(
+      ({ props }) => StyleSheet.flatten(props.style as ViewStyle)?.backgroundColor,
+    );
+    // The page comes first, then the header.
+    return fields.filter((color) => typeof color === 'string');
+  };
+
+  it('takes the colour of the church', async () => {
+    server.use(configHandler({ accent_color: '#FFD9A0' }));
+    await open();
+    await heading('Entrar');
+    await waitFor(() => expect(headerColor()).toContain('#FFD9A0'));
+  });
+
+  it('follows the colour scheme of the phone', async () => {
+    await open();
+    await heading('Entrar');
+    expect(headerColor()).toContain(tokens.color.light.page.value);
+    await screen.unmount();
+    jest.mocked(useColorScheme).mockReturnValue('dark');
+    await open();
+    await heading('Entrar');
+    expect(headerColor()).toContain(tokens.color.dark.page.value);
+    expect(headerColor()).not.toContain(tokens.color.light.page.value);
+    jest.mocked(useColorScheme).mockReturnValue('light');
   });
 });
 

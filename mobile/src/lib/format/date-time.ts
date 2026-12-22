@@ -7,7 +7,6 @@ const format = (options: Intl.DateTimeFormatOptions) =>
 const weekdayShort = format({ weekday: 'short' });
 const weekdayLong = format({ weekday: 'long' });
 const dayAndMonthLong = format({ day: 'numeric', month: 'long' });
-const monthShort = format({ month: 'short' });
 const day = format({ day: 'numeric' });
 const clock = format({ hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 const isoWeekday = new Intl.DateTimeFormat('en-US', { timeZone: TIME_ZONE, weekday: 'short' });
@@ -38,10 +37,6 @@ export const formatDay = (date: Date): string => day.format(date);
 
 /** "dom." */
 export const formatWeekday = (date: Date): string => withDot(weekdayShort.format(date));
-
-/** "dom., 10 de jan." */
-export const formatDate = (date: Date): string =>
-  `${formatWeekday(date)}, ${formatDay(date)} de ${withDot(monthShort.format(date))}`;
 
 /** For a screen reader: "domingo, 10 de janeiro". */
 export const speakDate = (date: Date): string =>

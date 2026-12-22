@@ -127,7 +127,7 @@ const ARM_PADDING = 36 + space.l;
 
 /** Side by side only while the longest word of both fits on one line. */
 export function armsFit(labels: readonly string[], screenWidth: number, scale: number): boolean {
-  const width = Math.min(screenWidth, CONTENT_MAX + 2 * layout.screenMargin);
+  const width = Math.min(screenWidth, CONTENT_MAX);
   const text = (width - 2 * layout.screenMargin - space.s) / 2 - ARM_PADDING;
   const longest = Math.max(...labels.flatMap((label) => label.split(' ')).map((w) => w.length));
   return longest * LETTER_WIDTH * Math.min(scale, maxScale('head')) <= text;

@@ -24,7 +24,6 @@
     "events": "Carregando eventos",
     "rides": "Carregando caronas"
   },
-  "you": "Você",
   "position": "{{index}} de {{total}}",
   "pair": {
     "confirmed": "Confirmada",

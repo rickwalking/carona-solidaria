@@ -1,5 +1,4 @@
 export {
-  formatDate,
   formatDay,
   formatTime,
   formatWeekday,

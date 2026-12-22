@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import path from 'node:path';
+
 import { act, screen, userEvent } from '@testing-library/react-native';
 
 import { GalleryScreen } from '@/features/gallery';
@@ -5,6 +8,11 @@ import { ICON_MAX_SCALE } from '@/ui/theme/theme';
 import tokens from '@/ui/tokens.json';
 
 import { cutTexts, layOut, loadUiFirst, nodesOf, renderUi, smallTargets } from '../support/ui';
+
+const PARTS =
+  'DateBlock DevotionalText DirectionIcon Drawing ErrorText HeaderEdge Icon NamePlate Row Rule'
+    .split(' ')
+    .sort();
 
 loadUiFirst(() => renderUi(<GalleryScreen />));
 
@@ -25,6 +33,24 @@ describe.each([
     expect(cutTexts(tree, ICON_MAX_SCALE)).toEqual([]);
     expect(smallTargets(tree)).toEqual([]);
   });
+});
+
+it('shows every component there is', () => {
+  const read = (file: string) =>
+    fs.readFileSync(path.resolve(__dirname, '../../src', file), 'utf8');
+  const folder = 'features/gallery';
+  const gallery = fs
+    .readdirSync(path.resolve(__dirname, '../../src', folder))
+    .map((file) => read(`${folder}/${file}`))
+    .join('\n');
+  const exported = [...read('ui/index.ts').matchAll(/export \{([^}]*)\} from '\.\/components/g)]
+    .flatMap(([, names = '']) => names.split(','))
+    .map((name) => name.trim())
+    .filter((name) => /^[A-Z]/.test(name));
+  expect(exported.length).toBeGreaterThan(30);
+  const missing = exported.filter((name) => !new RegExp(`<${name}[\\s<>]`).test(gallery));
+  // Parts that are only ever seen inside another component.
+  expect(missing.sort()).toEqual(PARTS);
 });
 
 it('gives every control a name, and draws nothing a screen reader would stop at', async () => {

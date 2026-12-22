@@ -66,6 +66,16 @@ it('tries every step of a withdrawal, and again until it worked', async () => {
   expect(sdk.setAnalyticsCollectionEnabled).toHaveBeenCalledTimes(2);
 });
 
+it('measures again when an opt-in follows a withdrawal that failed', async () => {
+  await setAnalyticsAllowed(true);
+  sdk.setAnalyticsCollectionEnabled.mockRejectedValueOnce(new Error('native'));
+  void setAnalyticsAllowed(false);
+  await setAnalyticsAllowed(true);
+  jest.clearAllMocks();
+  track('map_toggled', {});
+  expect(sdk.logEvent).toHaveBeenCalledTimes(1);
+});
+
 it('ends off when the consent changes twice quickly', async () => {
   void setAnalyticsAllowed(true);
   await setAnalyticsAllowed(false);
