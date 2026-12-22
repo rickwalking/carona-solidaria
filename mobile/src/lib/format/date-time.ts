@@ -68,6 +68,10 @@ export function formatDate(date: Date): string {
   return `${name}, ${day.format(date)} de ${withDot(monthShort.format(date))}`;
 }
 
+/** "4 de jan., 19h46": when something happened. */
+export const formatMoment = (date: Date): string =>
+  `${day.format(date)} de ${withDot(monthShort.format(date))}, ${formatTime(date)}`;
+
 const DAY_MS = 24 * 60 * 60_000;
 /** Days since 1970 on the calendar of the church. */
 function dayNumber(date: Date): number {

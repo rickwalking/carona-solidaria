@@ -75,6 +75,13 @@ function readSentryDsn(): string | undefined {
 }
 
 /**
+ * A flag of its own, because an over-the-air update is prepared where the secret keys cannot be
+ * read. Builds for members always have the keys (`assertNativeConfigOnEas`).
+ */
+const readMapsEnabled = (variant: Variant): boolean =>
+  variant !== 'development' || env('MAPS_ENABLED') === 'true';
+
+/**
  * On an EAS builder every native module must be configured, or the dev client would ship
  * without it. Elsewhere (`expo config`, lint, tests) the values may be missing: secret
  * variables cannot be read outside the builder.
@@ -209,6 +216,7 @@ export default function appConfig(): ExpoConfig {
       ...(sentryDsn !== undefined && { sentryDsn }),
       ...(googleWebClientId !== undefined && { googleWebClientId }),
       ...(googleIosClientId !== undefined && { googleIosClientId }),
+      mapsEnabled: readMapsEnabled(variant),
       ...(projectId !== undefined && { eas: { projectId } }),
     },
   };

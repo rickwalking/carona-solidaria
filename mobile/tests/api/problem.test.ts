@@ -57,7 +57,6 @@ it('reports a refused sign-in, which can mean that our setup is broken', () => {
 
 it.each([
   [404, 'not-found', 'ride', 'Esta carona não está mais disponível.'],
-  [429, 'rate-limited', 'nearby', 'Você fez muitas buscas hoje. A lista volta a atualizar amanhã.'],
   [
     409,
     'offer-full',
@@ -69,4 +68,37 @@ it.each([
   const problem = parseProblem(status, JSON.stringify({ type }));
   expect(i18n.t(problemMessageKey(problem, context))).toBe(text);
   expect(i18n.t(problemMessageKey(problem))).not.toBe(text);
+});
+
+it('tells a used-up day of searches from too many calls in a minute', () => {
+  const text = (type: string) =>
+    i18n.t(problemMessageKey(parseProblem(429, JSON.stringify({ type }))));
+  expect(text('nearby-limit')).toBe(
+    'Você fez muitas buscas hoje. A lista volta a atualizar amanhã.',
+  );
+  expect(text('rate-limited')).toBe(
+    'Muitas tentativas seguidas. Espere um minuto e tente de novo.',
+  );
+});
+
+it.each([
+  'nearby-limit',
+  'search-too-far',
+  'offer-required',
+  'already-requested',
+  'direction-in-use',
+  'event-already-started',
+  'invalid-booking-transition',
+  'invalid-departure',
+  'offer-closed',
+  'offer-departed',
+  'own-offer',
+  'pickup-too-far',
+  'request-closed',
+  'rides-busy',
+  'seats-below-accepted',
+])('has a text of its own for %s of the rides API', (type) => {
+  const problem = parseProblem(409, JSON.stringify({ type }));
+  expect(problem.type).toBe(type);
+  expect(i18n.exists(problemMessageKey(problem))).toBe(true);
 });

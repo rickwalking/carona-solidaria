@@ -102,7 +102,7 @@ stories:
     depends-on: [CS-014, CS-007]
   CS-017:
     title: "Mobile home area and finding/booking a ride (passenger)"
-    status: backlog
+    status: review
     tier: T3
     epic: CS-000
     depends-on: [CS-016, CS-008]

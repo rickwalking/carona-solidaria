@@ -41,11 +41,13 @@ describe('S-60', () => {
   it('has no row for a screen that does not exist yet', async () => {
     await open('/profile');
     await heading('Perfil');
+    await screen.findByRole('button', { name: 'Sua região, Ainda não definida' });
     const names = screen
       .getAllByRole('button')
       .map((node) => String(node.props.accessibilityLabel));
     expect(names).toEqual([
       'Você, Maria Silva, (11) 98765-4321',
+      'Sua região, Ainda não definida',
       'Privacidade e dados',
       'Licenças',
       'Sair',

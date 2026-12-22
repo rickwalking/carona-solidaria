@@ -1,14 +1,25 @@
-import type { ComponentRef, ReactNode, Ref } from 'react';
+import { useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, ScrollView, StyleSheet, View, type ScrollViewProps } from 'react-native';
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+  type LayoutChangeEvent,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+  type ScrollViewProps,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useReduceMotion } from '../hooks/use-accessibility';
 import { usePressState } from '../hooks/use-press-state';
 import { useTextScale, useTheme } from '../theme/context';
 import { CONTENT_MAX, layout, space } from '../theme/theme';
 import { HeaderEdge, Rule } from './drawing';
 import { FocusFrame } from './focus-frame';
 import { Icon } from './icon';
+import { ContinueBar } from './notice';
 import { AppText, Heading } from './text';
 
 interface HeaderProps {
@@ -24,6 +35,8 @@ interface HeaderProps {
 
 const SMALL_FIGURE = 72;
 const NO_FIGURE_ABOVE = 1.75;
+/** This much of the last part has to show before the continue bar goes away. */
+const ENDING_SEEN = 96;
 
 /** The one field at the top that says where you are. */
 export function Header({ title, onBack, onMore, figure, figureSize = 120, children }: HeaderProps) {
@@ -88,29 +101,36 @@ interface ScreenProps extends HeaderProps {
   /** Under the header, above the content: the offline message. */
   message?: ReactNode;
   content?: ReactNode;
-  /** Fixed below the content: a continue bar. */
-  footer?: ReactNode;
-  scrollRef?: Ref<ComponentRef<typeof ScrollView>>;
+  /**
+   * The last part of a long form. Until it is on screen, a bar at the bottom names it and
+   * scrolls there.
+   */
+  ending?: { label: string; content: ReactNode };
   /** Pull to refresh, on screens that show data. */
   refreshControl?: ScrollViewProps['refreshControl'];
 }
 
 /** Header plus scrolling content on the page colour. Phones and a centred column on tablets. */
-export function Screen({
-  message,
-  content,
-  footer,
-  scrollRef,
-  refreshControl,
-  ...header
-}: ScreenProps) {
+export function Screen({ message, content, ending, refreshControl, ...header }: ScreenProps) {
   const { colors } = useTheme();
   const { bottom } = useSafeAreaInsets();
+  const reduceMotion = useReduceMotion();
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const [endingY, setEndingY] = useState<number | null>(null);
+  const [height, setHeight] = useState(0);
+  const [offset, setOffset] = useState(0);
+  const isBelow = endingY !== null && height > 0 && endingY + ENDING_SEEN > offset + height;
   return (
     <View style={[styles.screen, { backgroundColor: colors.page }]}>
       <ScrollView
-        ref={scrollRef}
+        ref={scroll}
         {...(refreshControl && { refreshControl })}
+        {...(ending && {
+          onLayout: ({ nativeEvent }: LayoutChangeEvent) => setHeight(nativeEvent.layout.height),
+          onScroll: ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) =>
+            setOffset(nativeEvent.contentOffset.y),
+          scrollEventThrottle: 32,
+        })}
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
         contentContainerStyle={{ paddingBottom: bottom + space.xl }}
@@ -120,8 +140,23 @@ export function Screen({
           {message}
           {content}
         </View>
+        {ending && (
+          <View
+            style={styles.content}
+            onLayout={({ nativeEvent }) => setEndingY(nativeEvent.layout.y)}
+          >
+            {ending.content}
+          </View>
+        )}
       </ScrollView>
-      {footer}
+      {ending && (
+        <ContinueBar
+          label={ending.label}
+          visible={isBelow}
+          bottomInset={bottom}
+          onPress={() => scroll.current?.scrollTo({ y: endingY ?? 0, animated: !reduceMotion })}
+        />
+      )}
     </View>
   );
 }

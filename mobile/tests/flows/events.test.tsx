@@ -231,10 +231,9 @@ describe('one event', () => {
       screen.getByLabelText('quarta-feira, 6 de janeiro, das 19 e 30 às 21 horas'),
     ).toBeOnTheScreen();
     expect(screen.getByText('Igreja Exemplo')).toBeOnTheScreen();
-    // Choices and offers come with CS-017 to CS-019.
     expect(
       screen.getAllByRole('button').map(({ props }) => props.accessibilityLabel as string),
-    ).toEqual(['Voltar']);
+    ).toEqual(['Voltar', 'Preciso de carona', 'Definir minha região']);
     expect(screen.queryByText(/^Ida:/)).toBeNull();
     await userEvent.press(screen.getByRole('button', { name: 'Voltar' }));
     expect(await heading('Eventos')).toBeOnTheScreen();
@@ -246,6 +245,16 @@ describe('one event', () => {
     await heading('Culto de Domingo');
     await userEvent.press(screen.getByRole('button', { name: 'Voltar' }));
     expect(await heading('Eventos')).toBeOnTheScreen();
+  });
+
+  it('shows what the organizers wrote about it, below the place', async () => {
+    serve([{ ...WORSHIP, description: 'Entrada pela lateral.' }]);
+    await open(`/event/${WORSHIP.id}`);
+    expect(await screen.findByText('Entrada pela lateral.')).toBeOnTheScreen();
+    const texts = nodesOf(screen.toJSON()).flatMap(({ type, children }) =>
+      type === 'Text' ? [String(children?.[0])] : [],
+    );
+    expect(texts.indexOf('Entrada pela lateral.')).toBeGreaterThan(texts.indexOf('Igreja Exemplo'));
   });
 
   it('shows both days of an event that ends on another one', async () => {

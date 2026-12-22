@@ -9,6 +9,8 @@ const extraSchema = z.object({
   /** OAuth client ids of Google sign-in, public values. Without them it is not available. */
   googleWebClientId: z.string().min(1).optional(),
   googleIosClientId: z.string().min(1).optional(),
+  /** Without the Google Maps key of the build, a map would crash on Android. */
+  mapsEnabled: z.boolean().default(false),
 });
 
 export type AppEnv = z.infer<typeof extraSchema>;

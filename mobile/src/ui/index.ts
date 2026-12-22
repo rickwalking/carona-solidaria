@@ -6,8 +6,10 @@ export { CutSurface, Drawing, HeaderEdge, Rule } from './components/drawing';
 export { TextField, ValueField } from './components/field';
 export { AppMark, EventFigure, HalfFigure, Pair, type PairSituation } from './components/figures';
 export { GoogleButton } from './components/google-button';
+export { FullScreen, Overlay } from './components/full-screen';
 export { DirectionIcon, Icon } from './components/icon';
 export { LineAction } from './components/line-action';
+export { PinMap, RegionMap, type RegionOnMap } from './components/map';
 export { MapRegion, NamePlate } from './components/map-region';
 export {
   ConsentRow,
@@ -28,6 +30,7 @@ export { AppText, Heading } from './components/text';
 export type { Direction } from './draw/car';
 export { isTileNumber, TILE_COUNT, tileOfMember, type EventFigureKind } from './draw/tile';
 export { resolveAccent } from './theme/accent';
+export type { Departure } from './speech';
 export { ThemeProvider, useTextScale, useTheme } from './theme/context';
 export { mapStyle } from './theme/map-style';
 export { layout, space, type ColorScheme } from './theme/theme';

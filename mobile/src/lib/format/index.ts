@@ -3,6 +3,7 @@ export {
   formatDay,
   formatDayAndMonth,
   formatFullDate,
+  formatMoment,
   formatTime,
   formatWeekday,
   isSameDay,
@@ -12,3 +13,4 @@ export {
   weekdayIndex,
   weeksAhead,
 } from './date-time';
+export { formatPhone, speakPhone } from './phone';

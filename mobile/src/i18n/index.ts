@@ -8,6 +8,7 @@ import common from './pt-BR/common.json';
 import errors from './pt-BR/errors.json';
 import events from './pt-BR/events.json';
 import gallery from './pt-BR/gallery.json';
+import homeArea from './pt-BR/homeArea.json';
 import inbox from './pt-BR/inbox.json';
 import profile from './pt-BR/profile.json';
 import rides from './pt-BR/rides.json';
@@ -22,6 +23,7 @@ export const resources = {
   errors,
   events,
   gallery,
+  homeArea,
   inbox,
   profile,
   rides,

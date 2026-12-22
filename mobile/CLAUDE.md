@@ -47,7 +47,8 @@ Plan of the mobile app: `_bmad-output/arch/CS-003.arch-plan.md`; screens and cop
 - Import boundaries are ESLint rules: features only through their `index.ts`, secure storage
   only in `lib/session/tokens.ts`, the Google and Apple SDKs only in `lib/sign-in` (their
   buttons in `ui`), Sentry only in `lib/sentry`, analytics only in
-  `lib/analytics`.
+  `lib/analytics`, the phone's position only in `lib/location`, Google Maps only in
+  `ui/components/map.tsx`.
 
 ## Design system
 
@@ -78,6 +79,17 @@ Look and rules: `_bmad-output/design/DESIGN.md`; reference pictures next to it.
   policy. An event restored from the device has no position, so `useEvent` treats it as old.
   `EventsScreen` takes the next ride (CS-019) and `EventScreen` the offers and choices (CS-017) as a
   prop; `onClosed` of the latter handles `event-closed`.
+- `src/features/home-area`: `HomeAreaScreen` (S-32), `PointPicker` for an exact place, `useMyLocation` for
+  my region. Searches start from that region, never from the phone's position.
+- `src/features/rides`: pages of a ride are opened with `routes.ts`, which takes ids only. An exact
+  place stays in the state of the form and goes to the API. Changes go through `useRideAction`
+  (one at a time, one key, everything about rides read again afterwards).
+- The contact of a ride (`/reveal`) uses `REVEAL_POLICY` and lives in memory. `forgetReveals` removes it
+  on cancel, at the end of its time, at sign-out and after 5 minutes in the background
+  (`lib/query/background.ts`). A new screen that shows it needs the same tests
+  (`tests/flows/booking.test.tsx`).
+- Maps show people as regions (`RegionMap`), never as markers at a point. In development they are off until
+  `MAPS_ENABLED=true`, because Android crashes without a Maps key.
 
 - `src/features/profile`: S-60 and S-63 to S-65. A row of S-60 for a screen of another story appears
   when `app/(app)/(tabs)/profile/index.tsx` gives its address (`ProfileLinks`). `DeleteAccountScreen`

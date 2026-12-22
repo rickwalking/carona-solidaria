@@ -31,8 +31,15 @@ const failureOf = ({ error, errorUpdatedAt, dataUpdatedAt, failureReason }: Load
 export const isUnreachable = (query: LoadedQuery): boolean =>
   failureOf(query) !== null || (query.fetchStatus === 'fetching' && query.failureReason !== null);
 
+interface NothingYetProps {
+  query: LoadedQuery;
+  what?: 'events' | 'rides';
+  /** What will appear once there is a connection. */
+  offlineText?: string;
+}
+
 /** In place of the content while there is nothing to show. */
-export function NothingYet({ query }: { query: LoadedQuery }) {
+export function NothingYet({ query, what = 'events', offlineText }: NothingYetProps) {
   const { t } = useTranslation(['events', 'errors', 'ui']);
   const online = useOnline();
   // What the device kept may still arrive.
@@ -40,11 +47,15 @@ export function NothingYet({ query }: { query: LoadedQuery }) {
   const retry = () => void query.refetch();
   if (!online && !restoring) {
     return (
-      <OfflineMessage updatedAt={null} emptyText={t('events:offline.empty')} onRetry={retry} />
+      <OfflineMessage
+        updatedAt={null}
+        emptyText={offlineText ?? t('events:offline.empty')}
+        onRetry={retry}
+      />
     );
   }
   const error = shown(query.error);
-  if (error === null) return <Loading what="events" />;
+  if (error === null) return <Loading what={what} />;
   return (
     <View>
       <ErrorText>{t(loadProblemKey(error))}</ErrorText>
