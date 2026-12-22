@@ -1,5 +1,6 @@
 import { useSegments } from 'expo-router';
 import { useEffect } from 'react';
+import { AppState } from 'react-native';
 
 import { useSessionStore } from '@/lib/session/store';
 
@@ -12,7 +13,13 @@ export function useAnalytics(): void {
 
   useEffect(() => {
     // Null: not known yet. Nothing is recorded, and nothing is reset either.
-    if (allowed !== null) void setAnalyticsAllowed(allowed);
+    if (allowed === null) return undefined;
+    void setAnalyticsAllowed(allowed);
+    // Does nothing unless the SDK failed before: a withdrawal must arrive in the end.
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void setAnalyticsAllowed(allowed);
+    });
+    return () => subscription.remove();
   }, [allowed]);
 
   useEffect(() => {

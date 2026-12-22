@@ -1,4 +1,4 @@
-import { screen, userEvent } from '@testing-library/react-native';
+import { act, screen, userEvent } from '@testing-library/react-native';
 
 import { GalleryScreen } from '@/features/gallery';
 import { ICON_MAX_SCALE } from '@/ui/theme/theme';
@@ -15,6 +15,9 @@ describe.each([
 ])('every component at text size %f on a %i dp screen', (fontScale, width) => {
   it('never cuts text, and stays easy to touch', async () => {
     const view = await renderUi(<GalleryScreen />, { fontScale, width });
+    // The loading text comes late on purpose.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 350)));
+    expect(screen.getByText('Carregando eventos')).toBeOnTheScreen();
     await layOut(view, width - 40);
     const tree = view.toJSON();
     expect(cutTexts(tree, ICON_MAX_SCALE)).toEqual([]);

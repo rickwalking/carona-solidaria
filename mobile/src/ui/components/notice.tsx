@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   AccessibilityInfo,
@@ -55,7 +55,7 @@ const SUCCESS_MS = 6_000;
 
 interface MessageProps {
   children: string;
-  /** `success` goes away after 6 seconds. The content of the screen repeats what it says. */
+  /** `success` goes away after 6 seconds, or asks its owner to remove it (`onDismiss`). The content of the screen repeats what it says. */
   kind?: 'info' | 'success' | 'error';
   onRetry?: () => void;
   onDismiss?: () => void;
@@ -66,15 +66,19 @@ interface MessageProps {
 export function Message({ children, kind = 'info', onRetry, onDismiss, style }: MessageProps) {
   const { t } = useTranslation('ui');
   const [gone, setGone] = useState<string | null>(null);
+  const dismiss = useRef(onDismiss);
+  useEffect(() => {
+    dismiss.current = onDismiss;
+  });
   useEffect(() => {
     AccessibilityInfo.announceForAccessibility(children);
     if (kind !== 'success') return undefined;
     const timer = setTimeout(() => {
-      setGone(children);
-      onDismiss?.();
+      if (dismiss.current) dismiss.current();
+      else setGone(children);
     }, SUCCESS_MS);
     return () => clearTimeout(timer);
-  }, [children, kind, onDismiss]);
+  }, [children, kind]);
 
   if (kind === 'success' && gone === children) return null;
   return (
@@ -263,7 +267,7 @@ const styles = StyleSheet.create({
   consent: { flexDirection: 'row', gap: space.m, minHeight: layout.touchMin, paddingTop: space.s },
   box: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },
   consentLine: { height: layout.lineAction, marginTop: space.s },
-  readAll: { marginLeft: 32 + space.m },
+  readAll: { marginLeft: 32 + space.m, marginTop: space.s },
   empty: { gap: space.l },
   loading: { minHeight: 24 },
 });

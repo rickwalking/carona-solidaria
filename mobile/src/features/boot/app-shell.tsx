@@ -24,9 +24,9 @@ export function AppShell({ children }: { children: ReactNode }) {
   useSessionLifecycle();
   useQueryEnvironment();
   useAnalytics();
-  const { ready, config } = useConfigStore();
+  const { ready, gate, config } = useConfigStore();
   const booting = useSessionStore((state) => state.status === 'booting');
-  const updateRequired = isUpdateRequired(config);
+  const updateRequired = isUpdateRequired(gate);
   const accent = useAccent(config?.accent_color);
   const drawn = ready && (updateRequired || !booting);
 

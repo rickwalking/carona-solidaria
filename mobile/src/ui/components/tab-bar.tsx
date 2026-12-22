@@ -1,4 +1,4 @@
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { usePressState } from '../hooks/use-press-state';
 import { useTextScale, useTheme } from '../theme/context';
@@ -25,6 +25,25 @@ export interface TabItem {
   badgeLabel?: string;
 }
 
+/** Average advance of the bold text font per letter at 100%, a little on the safe side. */
+const LETTER_WIDTH = 8.5;
+const TAB_PADDING = 2;
+
+/**
+ * Normally a tab is as wide as its label. When the four do not fit, all get the same width, or
+ * the longest label would take it from the short ones and break them; if a word still does not
+ * fit, the labels stop growing earlier.
+ */
+export function tabLayout(labels: readonly string[], screenWidth: number, scale: number) {
+  const limit = Math.min(scale, ICON_MAX_SCALE);
+  const letters = labels.join('').length;
+  const natural = letters * LETTER_WIDTH * limit + labels.length * 2 * (TAB_PADDING + space.xs);
+  if (natural <= screenWidth) return { even: false, scaleLimit: ICON_MAX_SCALE };
+  const longest = Math.max(...labels.flatMap((label) => label.split(' ')).map((w) => w.length));
+  const room = screenWidth / labels.length - 2 * TAB_PADDING;
+  return { even: true, scaleLimit: Math.min(ICON_MAX_SCALE, room / (longest * LETTER_WIDTH)) };
+}
+
 interface TabBarProps {
   items: readonly TabItem[];
   selected: string;
@@ -37,6 +56,12 @@ interface TabBarProps {
 /** Only on the four root screens. */
 export function TabBar({ items, selected, onSelect, you, bottomInset = 0 }: TabBarProps) {
   const { colors } = useTheme();
+  const { width, fontScale } = useWindowDimensions();
+  const { even, scaleLimit } = tabLayout(
+    items.map(({ label }) => label),
+    width,
+    fontScale,
+  );
   return (
     <View style={{ backgroundColor: colors.page, paddingBottom: bottomInset }}>
       <Rule seed="tabs" thickness={3} />
@@ -46,6 +71,8 @@ export function TabBar({ items, selected, onSelect, you, bottomInset = 0 }: TabB
             key={item.key}
             item={item}
             you={you}
+            even={even}
+            scaleLimit={scaleLimit}
             selected={item.key === selected}
             onPress={() => onSelect(item.key)}
           />
@@ -56,13 +83,15 @@ export function TabBar({ items, selected, onSelect, you, bottomInset = 0 }: TabB
 }
 
 interface TabProps {
+  even: boolean;
+  scaleLimit: number;
   item: TabItem;
   you: number | null;
   selected: boolean;
   onPress: () => void;
 }
 
-function Tab({ item, you, selected, onPress }: TabProps) {
+function Tab({ item, you, even, scaleLimit, selected, onPress }: TabProps) {
   const { pressed, focused, handlers } = usePressState();
   const { label, badge, badgeLabel } = item;
   const hasBadge = badge === 'mark' || (badge ?? 0) > 0;
@@ -73,7 +102,7 @@ function Tab({ item, you, selected, onPress }: TabProps) {
       accessibilityLabel={hasBadge && badgeLabel !== undefined ? `${label}, ${badgeLabel}` : label}
       accessibilityState={{ selected }}
       onPress={onPress}
-      style={styles.tab}
+      style={[styles.tab, even && styles.even]}
     >
       {selected && <CutSurface shape="block" seed={label} color="you" />}
       {(selected || pressed) && (
@@ -87,7 +116,7 @@ function Tab({ item, you, selected, onPress }: TabProps) {
       <AppText
         variant={selected ? 'strong' : 'body'}
         color={selected ? 'onYou' : 'text'}
-        scaleLimit={ICON_MAX_SCALE}
+        scaleLimit={scaleLimit}
         style={styles.label}
       >
         {label}
@@ -148,7 +177,7 @@ function Tag({ value, selected }: { value: number | 'mark' | undefined; selected
 }
 
 const styles = StyleSheet.create({
-  items: { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: space.s },
+  items: { flexDirection: 'row', justifyContent: 'space-between' },
   tab: {
     minHeight: ITEMS_HEIGHT,
     flexGrow: 1,
@@ -156,9 +185,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingTop: space.s,
     paddingBottom: space.xs,
-    paddingHorizontal: space.xs,
+    paddingHorizontal: TAB_PADDING + space.xs,
     marginTop: space.xs,
   },
+  even: { flexBasis: 0, paddingHorizontal: TAB_PADDING },
   figure: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: FIGURE },
   label: { textAlign: 'center' },
   lineAbove: { position: 'absolute', left: 0, right: 0, top: -2 },

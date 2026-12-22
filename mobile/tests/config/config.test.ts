@@ -11,6 +11,7 @@ import {
   storeUrl,
   useConfigStore,
 } from '@/lib/config/app-config';
+import { saveTokens } from '@/lib/session/tokens';
 import { isOlderThan } from '@/lib/config/version';
 
 import { CONFIG, configHandler, problem, server, url } from '../support/server';
@@ -31,6 +32,8 @@ it('loads, keeps and shows the configuration again without a connection', async 
 });
 
 it('asks with the ETag, and takes a changed answer', async () => {
+  // With a session, or the missing header would prove nothing.
+  await saveTokens({ access: 'a', refresh: 'r' });
   const seen: (string | null)[] = [];
   server.use(
     http.get(PATH, ({ request }) => {
@@ -56,13 +59,13 @@ it('is ready before the API answers, and starts without any configuration', asyn
   const running = startConfig();
   await AsyncStorage.getAllKeys();
   await running;
-  expect(state()).toEqual({ ready: true, config: null });
+  expect(state()).toEqual({ ready: true, gate: null, config: null });
   expect(isUpdateRequired(null)).toBe(false);
   expect(storeUrl(null)).toBeNull();
   expect(devotionalFor(null, 'empty_state')).toBeNull();
 });
 
-it.each(['not json', '{}', '{"etag":null,"config":{}}'])(
+it.each(['not json', '{}', '{"etag":"\\"1\\"","body":{}}'])(
   'ignores an unreadable copy: %s',
   async (stored) => {
     await AsyncStorage.setItem('config.v1', stored);
@@ -79,8 +82,40 @@ it('still reads the minimum version when it does not know a kind of text', async
     }),
   );
   await startConfig();
-  expect(isUpdateRequired(state().config)).toBe(true);
+  expect(isUpdateRequired(state().gate)).toBe(true);
   expect(state().config?.devotional).toHaveLength(3);
+});
+
+it.each([
+  { logo_url: { light: 'a', dark: 'b' } },
+  { support_contact: null },
+  { accent_color: undefined },
+  { church_name: undefined },
+  { devotional: 'none' },
+  { store_urls: null },
+])('learns that it is too old from an answer it cannot read: %j', async (changes) => {
+  await startConfig();
+  const min_supported_version = { android: '9.0.0', ios: '9.0.0' };
+  server.use(configHandler({ ...changes, min_supported_version }, '"2"'));
+  await revalidateConfig();
+  expect(isUpdateRequired(state().gate)).toBe(true);
+  expect(state().config?.church_name).toBe('Igreja Exemplo');
+  // Also at the next start, without a connection.
+  server.use(http.get(PATH, () => HttpResponse.error()));
+  await restart();
+  expect(isUpdateRequired(state().gate)).toBe(true);
+});
+
+it('keeps what this version cannot read, for the one after it', async () => {
+  const text = { placement: 'new_place', reference: 'R', text: 'T' };
+  server.use(configHandler({ devotional: [text], new_field: 1 }));
+  await startConfig();
+  expect(state().config?.devotional).toEqual([]);
+  const stored = JSON.parse((await AsyncStorage.getItem('config.v1')) ?? '') as unknown;
+  expect(stored).toEqual({
+    etag: '"1"',
+    body: expect.objectContaining({ devotional: [text], new_field: 1 }) as unknown,
+  });
 });
 
 it('compares the version of this platform only', async () => {

@@ -45,16 +45,23 @@ default and still useful offline.
   bookings, mutations and errors.
 - **Lifetime.** 24 hours per query. The cache is bound to the app version and the member id;
   signing out deletes it, and a write that was already on its way is discarded.
+- **Named fields.** A projection picks its fields one by one. A new field of the API is not stored
+  until somebody adds it.
 - **Session copy.** For an offline start the device also keeps the member's status and opaque id
-  (`session.member.v1`), without name or contact. Tokens stay in secure storage.
+  (`session.member.v1`), without name or contact. The splash waits at most two seconds for `/me` when there is a copy;
+  the answer then corrects it. Tokens stay in secure storage.
 - **Offline.** The connection state of the phone drives TanStack's `onlineManager`; no other
-  host is called to test it. Cached screens show when their oldest data was loaded. Actions are
-  disabled with the reason, mutations use `networkMode: 'always'` and there is no queue.
-- **`/config`** has its own store with the ETag. The app starts from the stored copy, asks the
-  API with `If-None-Match`, and again when it returns after an hour. The church name, texts and
+  host is called to test it. Cached screens show when their oldest data was loaded. The main
+  action is disabled with the reason; secondary line actions go away, as `DESIGN.md` section 5 says
+  for an action that is not available. Mutations use `networkMode: 'always'` and there is no queue.
+- **`/config`** has its own store with the ETag. The app starts from the stored copy and asks the
+  API with `If-None-Match`; after an hour it asks again when it returns or gets a connection. The
+  answer is stored as it came, because the ETag stands for all of it: an updated app finds there
+  what the version before could not read. The church name, texts and
   accent come only from there; the accent must pass the check of `DESIGN.md` section 10.
 - **Version gate.** Below `min_supported_version` of its platform the app shows the update screen
-  _instead of_ the navigator, so no link or notification leads past it. A version that cannot be
+  _instead of_ the navigator, so no link or notification leads past it. The minimum version is
+  read on its own, so a change in any other field cannot hide it. A version that cannot be
   read never blocks anybody.
 
 ## Consequences

@@ -22,13 +22,19 @@ export type CachedEvent = Omit<EventRead, 'venue_point'> & Partial<Pick<EventRea
 const looksPrivate = (text: string) => scrubText(text) !== text;
 const plainText = z.string().refine((text) => !looksPrivate(text));
 
-const eventProjection = GetEventResponse.omit({ venue_point: true }).extend({
+/** Fields are named one by one: a new field of the API is not stored until it is added here. */
+const eventProjection = GetEventResponse.pick({
+  id: true,
+  starts_at: true,
+  ends_at: true,
+  is_active: true,
+}).extend({
   title: plainText,
   venue_name: plainText,
   description: plainText.nullable().catch(null),
 });
 
-const eventsProjection = ListEventsResponse.extend({
+const eventsProjection = ListEventsResponse.pick({ next_cursor: true }).extend({
   items: z
     .array(eventProjection.nullable().catch(null))
     .transform((events) => events.filter((event) => event !== null)),

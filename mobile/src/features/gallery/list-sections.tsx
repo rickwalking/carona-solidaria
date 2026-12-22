@@ -3,18 +3,22 @@ import { useTranslation } from 'react-i18next';
 
 import {
   EmptyState,
+  EventFigure,
   EventRow,
+  Header,
   LineAction,
   Loading,
   MapRegion,
   RideRow,
   TabBar,
+  TextRow,
   type TabItem,
 } from '@/ui';
 
 import { YOU } from './drawing-sections';
 import { Section, Shelf } from './section';
 
+const FIRST_TAB = 'events';
 const nothing = () => undefined;
 const SUNDAY = new Date('2027-01-10T09:00:00-03:00');
 const WEDNESDAY = new Date('2027-01-06T19:30:00-03:00');
@@ -26,7 +30,7 @@ export function ListSections() {
   const [marcos, helena, paulo] = [t('names.marcos'), t('names.helena'), t('names.paulo')];
   const venue = t('event.venue');
   const tabs: TabItem[] = [
-    { key: 'events', label: t('events:tab'), figure: 'events' },
+    { key: FIRST_TAB, label: t('events:tab'), figure: 'events' },
     {
       key: 'rides',
       label: t('rides:tab'),
@@ -37,6 +41,7 @@ export function ListSections() {
     { key: 'inbox', label: t('inbox:tab'), figure: 'inbox', badge: 12, badgeLabel: t('badge') },
     { key: 'profile', label: t('profile:tab'), figure: 'profile' },
   ];
+  const marked = tabs.map((item) => ({ ...item, badge: 'mark' as const }));
   return (
     <>
       <Section title={t('sections.event')}>
@@ -46,6 +51,15 @@ export function ListSections() {
           venue={venue}
           figure="culto"
           involvement="rider"
+          line
+          onPress={nothing}
+        />
+        <EventRow
+          title={t('event.prayer')}
+          startsAt={WEDNESDAY}
+          venue={venue}
+          figure="oracao"
+          involvement="driver"
           line
           onPress={nothing}
         />
@@ -85,6 +99,10 @@ export function ListSections() {
           onPress={nothing}
         />
       </Section>
+      <Section title={t('sections.rows')}>
+        <TextRow label={t('row.open')} detail={t('row.detail')} onPress={nothing} />
+        <TextRow label={t('row.plain')} detail={t('row.detail')} line={false} />
+      </Section>
       <Section title={t('sections.map')}>
         <Shelf>
           <MapRegion name={null} />
@@ -103,8 +121,17 @@ export function ListSections() {
       <Section title={t('sections.loading')}>
         <Loading what="events" />
       </Section>
+      <Section title={t('sections.header')}>
+        <Header
+          title={t('event.worship')}
+          onBack={nothing}
+          onMore={nothing}
+          figure={(size) => <EventFigure kind="culto" size={size} on="header" />}
+        />
+      </Section>
       <Section title={t('sections.tabs')}>
         <TabBar items={tabs} selected={tab} onSelect={setTab} you={YOU} />
+        <TabBar items={marked} selected={FIRST_TAB} onSelect={nothing} you={null} />
       </Section>
     </>
   );

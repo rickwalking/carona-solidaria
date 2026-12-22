@@ -53,6 +53,19 @@ it('stops at once when the consent is withdrawn, and resets the device', async (
   expect(sdk.logEvent).not.toHaveBeenCalled();
 });
 
+it('tries every step of a withdrawal, and again until it worked', async () => {
+  await setAnalyticsAllowed(true);
+  jest.clearAllMocks();
+  sdk.setAnalyticsCollectionEnabled.mockRejectedValueOnce(new Error('native'));
+  await setAnalyticsAllowed(false);
+  expect(sdk.setConsent).toHaveBeenCalledTimes(1);
+  expect(sdk.resetAnalyticsData).toHaveBeenCalledTimes(1);
+  await setAnalyticsAllowed(false);
+  expect(sdk.setAnalyticsCollectionEnabled).toHaveBeenCalledTimes(2);
+  await setAnalyticsAllowed(false);
+  expect(sdk.setAnalyticsCollectionEnabled).toHaveBeenCalledTimes(2);
+});
+
 it('ends off when the consent changes twice quickly', async () => {
   void setAnalyticsAllowed(true);
   await setAnalyticsAllowed(false);

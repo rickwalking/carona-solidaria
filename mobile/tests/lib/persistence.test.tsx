@@ -95,6 +95,20 @@ it('stores events only, with nothing that finds or reaches a person', async () =
   expect(stored).toContain('Culto de domingo');
 });
 
+it('stores the named fields and no other, whatever the API adds', async () => {
+  const client = newClient();
+  const grown = { ...event, driver_name: 'Paulo', seats: 3 };
+  client.setQueryData<unknown>(LIST, { items: [grown], next_cursor: null, total: 1 });
+  client.setQueryData<unknown>(DETAIL, grown);
+  await save(client);
+  const restored = await restore();
+  const fields = 'description ends_at id is_active starts_at title venue_name'.split(' ');
+  const list = restored.getQueryData<{ items: object[] }>(LIST);
+  expect(Object.keys(list ?? {}).sort()).toEqual(['items', 'next_cursor']);
+  expect(Object.keys(list?.items[0] ?? {}).sort()).toEqual(fields);
+  expect(Object.keys(restored.getQueryData<object>(DETAIL) ?? {}).sort()).toEqual(fields);
+});
+
 it('leaves out free text with a contact, and an event it cannot read', async () => {
   const client = newClient();
   client.setQueryData<unknown>(LIST, {

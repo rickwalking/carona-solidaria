@@ -55,6 +55,7 @@
     "seats_one": "{{count}} lugar",
     "seats_other": "{{count}} lugares",
     "distance": "a ~{{km}} km de você",
+    "near": "a menos de 1 km de você",
     "spokenLeaves": "sai às {{time}}",
     "spokenAfterEvent": "sai após o encontro",
     "spokenSeats_zero": "sem lugares",

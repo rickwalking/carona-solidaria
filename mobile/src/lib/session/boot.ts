@@ -7,6 +7,9 @@ import { signOut } from './sign-out';
 import { useSessionStore } from './store';
 import { getTokens, sessionEpoch } from './tokens';
 
+/** The splash waits this long for `/me` when the device knows the last status (S-01). */
+const SPLASH_LIMIT_MS = 2_000;
+
 let running: Promise<void> | null = null;
 let rerun = false;
 
@@ -53,6 +56,10 @@ async function resolveOnce(): Promise<void> {
   }
 
   const startedAt = sessionEpoch();
+  const slow =
+    useSessionStore.getState().status === 'booting'
+      ? setTimeout(() => void showCachedStatus(startedAt), SPLASH_LIMIT_MS)
+      : undefined;
   try {
     const member = await fetchMember();
     if (sessionEpoch() !== startedAt) return;
@@ -71,7 +78,17 @@ async function resolveOnce(): Promise<void> {
       return;
     }
     await keepLastKnownStatus(startedAt, error instanceof NetworkError);
+  } finally {
+    clearTimeout(slow);
   }
+}
+
+/** `/me` takes long: go on with the last status, until the answer or the timeout corrects it. */
+async function showCachedStatus(startedAt: number): Promise<void> {
+  const cached = await readCachedMember();
+  if (cached === null || sessionEpoch() !== startedAt) return;
+  if (useSessionStore.getState().status !== 'booting') return;
+  useSessionStore.setState({ ...cached, tokensPresent: true });
 }
 
 /** `/me` could not be read: stay where we are, or start from the last status seen online. */

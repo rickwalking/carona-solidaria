@@ -32,7 +32,7 @@ export function setAnalyticsAllowed(allowed: boolean): Promise<void> {
   if (!isMeasuredBuild() || allowed === wanted) return queue;
   wanted = allowed;
   queue = queue.then(allowed ? start : stop).catch(() => {
-    // The SDK did not answer. Nothing is sent, and the next change tries again.
+    // The SDK did not answer. We record nothing, and the next call tries again.
     collecting = false;
     wanted = null;
   });
@@ -48,9 +48,16 @@ async function start(): Promise<void> {
 
 async function stop(): Promise<void> {
   const analytics = getAnalytics();
-  await setAnalyticsCollectionEnabled(analytics, false);
-  await setConsent(analytics, { analytics_storage: false, ...NO_ADS });
-  await resetAnalyticsData(analytics);
+  // Every step is tried, also when one before it fails.
+  const failures: unknown[] = [];
+  for (const step of [
+    () => setAnalyticsCollectionEnabled(analytics, false),
+    () => setConsent(analytics, { analytics_storage: false, ...NO_ADS }),
+    () => resetAnalyticsData(analytics),
+  ]) {
+    await step().catch((error: unknown) => failures.push(error));
+  }
+  if (failures.length > 0) throw failures[0];
 }
 
 /**

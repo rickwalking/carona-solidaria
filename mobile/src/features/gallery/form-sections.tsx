@@ -76,6 +76,8 @@ export function FormSections() {
           multiline
         />
         <TextField label={t('field.note')} value={note} onChangeText={nothing} error={t('error')} />
+        <TextField label={t('field.note')} value={note} onChangeText={nothing} disabled />
+        <TextField label={t('field.note')} value={note} onChangeText={nothing} loading />
       </Section>
       <Section title={t('sections.notice')}>
         <Notice you={YOU} other={{ tile: OTHER, name: t('names.paulo') }}>
@@ -85,7 +87,10 @@ export function FormSections() {
       </Section>
       <Section title={t('sections.message')}>
         <Message>{t('message.info')}</Message>
-        <Message kind="success">{t('message.success')}</Message>
+        {/* It stays here because its owner does not remove it. */}
+        <Message kind="success" onDismiss={nothing}>
+          {t('message.success')}
+        </Message>
         <Message kind="error" onRetry={nothing}>
           {t('message.error')}
         </Message>

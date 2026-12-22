@@ -7,7 +7,7 @@ import { AppMark, AppText, Screen, Signpost } from '@/ui';
 /** S-02. Nothing else is reachable, so there is no way back. */
 export function UpdateRequiredScreen() {
   const { t } = useTranslation('boot');
-  const url = useConfigStore((state) => storeUrl(state.config));
+  const url = useConfigStore((state) => storeUrl(state.gate));
   return (
     <Screen
       title={t('updateRequired.title')}

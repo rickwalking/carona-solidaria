@@ -1,18 +1,27 @@
+import { useLayoutEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View, type StyleProp, type ViewStyle } from 'react-native';
+import {
+  Animated,
+  StyleSheet,
+  useAnimatedValue,
+  View,
+  type StyleProp,
+  type ViewStyle,
+} from 'react-native';
 import { Path } from 'react-native-svg';
 
 import {
   CAR_BOX,
   CAR_BOX_WITH_TRACK,
   carParts,
+  type CarPart,
   MAX_DRAWN_SEATS,
   type CarPaint,
   type Direction,
 } from '../draw/car';
 import { speakCar } from '../speech';
 import { useTheme } from '../theme/context';
-import type { ColorToken } from '../theme/theme';
+import { motion, type ColorToken } from '../theme/theme';
 import { Drawing } from './drawing';
 
 const PAINTS = {
@@ -76,13 +85,14 @@ export function Car({
     direction,
   });
   const paints = onYou ? PAINTS_ON_YOU : PAINTS;
-  const image = (
+  const { before, opacity } = useSeatChange(`${offered} ${taken} ${yours}`, direction, parts);
+  const draw = (pieces: readonly CarPart[]) => (
     <Drawing
       width={box.width * scale}
       height={box.height * scale}
       viewBox={`${box.x} ${box.y} ${box.width} ${box.height}`}
     >
-      {parts.map(({ d, fill, stroke, strokeWidth }) => (
+      {pieces.map(({ d, fill, stroke, strokeWidth }) => (
         <Path
           key={d}
           d={d}
@@ -96,6 +106,12 @@ export function Car({
       ))}
     </Drawing>
   );
+  const image = (
+    <View>
+      {before && <View style={StyleSheet.absoluteFill}>{draw(before)}</View>}
+      <Animated.View style={{ opacity }}>{draw(parts)}</Animated.View>
+    </View>
+  );
   if (decorative) return <View style={style}>{image}</View>;
   return (
     <View
@@ -107,4 +123,40 @@ export function Car({
       {image}
     </View>
   );
+}
+
+interface Shown {
+  seats: string;
+  direction: Direction;
+  parts: readonly CarPart[];
+  before: readonly CarPart[] | null;
+}
+
+/**
+ * When the seats change on screen, the new drawing appears over the old one, so a person fades
+ * into the seat. Only opacity changes, so it is the same with reduced motion.
+ */
+function useSeatChange(seats: string, direction: Direction, parts: readonly CarPart[]) {
+  const opacity = useAnimatedValue(1);
+  const [shown, setShown] = useState<Shown>({ seats, direction, parts, before: null });
+  if (shown.seats !== seats || shown.direction !== direction) {
+    const before = shown.direction === direction ? shown.parts : null;
+    setShown({ seats, direction, parts, before });
+  }
+  const { before } = shown;
+  useLayoutEffect(() => {
+    if (before === null) return undefined;
+    opacity.setValue(0);
+    const fade = Animated.timing(opacity, {
+      toValue: 1,
+      duration: motion.press,
+      useNativeDriver: true,
+    });
+    fade.start();
+    return () => {
+      fade.stop();
+      opacity.setValue(1);
+    };
+  }, [before, opacity]);
+  return { before, opacity };
 }

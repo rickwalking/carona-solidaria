@@ -34,6 +34,7 @@ export function DrawingSections() {
   const { t } = useTranslation('gallery');
   const { colors } = useTheme();
   const [joined, setJoined] = useState(false);
+  const [seats, setSeats] = useState(1);
   const paulo = t('names.paulo');
   return (
     <>
@@ -105,8 +106,10 @@ export function DrawingSections() {
           <Car direction="from_event" offered={3} taken={3} driver={paulo} length={144} />
           <Car direction="round_trip" offered={4} taken={2} yours={1} driver={paulo} length={144} />
           <Car direction="to_event" offered={2} taken={1} driver={null} length={144} />
+          <Car direction="round_trip" offered={4} taken={seats} driver={null} length={144} />
           <Car direction="to_event" offered={6} taken={2} driver={paulo} length={144} />
         </Shelf>
+        <LineAction label={t('carToggle')} onPress={() => setSeats((seats + 1) % 5)} />
       </Section>
     </>
   );

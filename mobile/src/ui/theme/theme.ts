@@ -31,6 +31,8 @@ export const space = {
 } as const;
 
 export const layout = tokens.layout;
+/** The content stays a column of this width on a tablet. */
+export const CONTENT_MAX = 560;
 
 export const motion = {
   press: tokens.motion.press,

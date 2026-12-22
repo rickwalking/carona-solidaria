@@ -5,6 +5,7 @@ import {
   StyleSheet,
   useWindowDimensions,
   View,
+  type AccessibilityActionEvent,
   type AccessibilityActionInfo,
   type StyleProp,
   type ViewStyle,
@@ -23,7 +24,7 @@ import {
 import { WEEK_HEIGHT, WEEK_WIDTH, weekPath } from '../draw/icons';
 import type { EventFigureKind } from '../draw/tile';
 import { usePressState } from '../hooks/use-press-state';
-import { departureText, speakRide, type RideFacts } from '../speech';
+import { departureText, distanceText, speakRide, type RideFacts } from '../speech';
 import { useTextScale, useTheme } from '../theme/context';
 import { layout, space } from '../theme/theme';
 import { Car } from './car';
@@ -72,27 +73,30 @@ export function Row({
     name,
     label,
   }));
-  return (
-    <Pressable
-      {...handlers}
-      accessible
-      accessibilityRole={onPress ? 'button' : 'text'}
-      accessibilityLabel={spoken}
-      accessibilityActions={accessibilityActions}
-      onAccessibilityAction={({ nativeEvent }) =>
-        actions.find(({ name }) => name === nativeEvent.actionName)?.onPress()
-      }
-      disabled={!onPress}
-      onPress={onPress}
-      style={style}
-    >
-      {focused && <FocusFrame />}
+  const spokenProps = {
+    accessible: true,
+    accessibilityLabel: spoken,
+    accessibilityActions,
+    onAccessibilityAction: ({ nativeEvent }: AccessibilityActionEvent) =>
+      actions.find(({ name }) => name === nativeEvent.actionName)?.onPress(),
+    style,
+  };
+  const content = (
+    <>
       <View style={styles.row}>{children}</View>
       <View style={styles.line}>
         {(line || pressed) && (
           <Rule seed={seed} thickness={pressed ? PRESSED_LINE : layout.lineThin} />
         )}
       </View>
+    </>
+  );
+  // Not a disabled button: that would be read out as unavailable and lose the actions.
+  if (!onPress) return <View {...spokenProps}>{content}</View>;
+  return (
+    <Pressable {...handlers} {...spokenProps} accessibilityRole="button" onPress={onPress}>
+      {focused && <FocusFrame />}
+      {content}
     </Pressable>
   );
 }
@@ -222,7 +226,7 @@ export function RideRow({ offeredSeats, onPress, actions, line, ...ride }: RideR
   const offered = Math.max(offeredSeats ?? freeSeats, freeSeats, 1);
   const when = departureText(t, departure);
   const seats = t('ride.seats', { count: Math.max(0, freeSeats) });
-  const distance = distanceKm == null ? null : t('ride.distance', { km: Math.round(distanceKm) });
+  const distance = distanceKm == null ? null : distanceText(t, distanceKm);
   const route = t(`direction.${direction}`);
 
   const carWidth = (140 * CAR_LENGTH) / 194;

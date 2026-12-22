@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { usePressState } from '../hooks/use-press-state';
 import { useTextScale, useTheme } from '../theme/context';
-import { layout, space } from '../theme/theme';
+import { CONTENT_MAX, layout, space } from '../theme/theme';
 import { HeaderEdge, Rule } from './drawing';
 import { FocusFrame } from './focus-frame';
 import { Icon } from './icon';
@@ -134,7 +134,7 @@ const styles = StyleSheet.create({
     paddingTop: space.xl,
     gap: space.l,
     width: '100%',
-    maxWidth: 560,
+    maxWidth: CONTENT_MAX,
     alignSelf: 'center',
   },
 });

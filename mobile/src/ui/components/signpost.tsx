@@ -1,9 +1,19 @@
+import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import {
+  AccessibilityInfo,
+  Pressable,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+  type StyleProp,
+  type ViewStyle,
+} from 'react-native';
 
 import { usePressState } from '../hooks/use-press-state';
 import { useTextScale } from '../theme/context';
-import { layout, space } from '../theme/theme';
+import { maxScale } from '../theme/fonts';
+import { CONTENT_MAX, layout, space } from '../theme/theme';
 import { CutSurface } from './drawing';
 import { AppText } from './text';
 
@@ -80,8 +90,12 @@ export function Signpost({
 
 /** A bold sentence that says what went wrong. Announced when it appears. */
 export function ErrorText({ children, style }: { children: string; style?: StyleProp<ViewStyle> }) {
+  // A live region would do this on Android only.
+  useEffect(() => {
+    AccessibilityInfo.announceForAccessibility(children);
+  }, [children]);
   return (
-    <View accessibilityLiveRegion="polite" style={style}>
+    <View style={style}>
       <AppText variant="strong" accessibilityRole="alert">
         {children}
       </AppText>
@@ -107,9 +121,23 @@ interface CrossroadsProps {
   style?: StyleProp<ViewStyle>;
 }
 
+/** Average advance of the heading font per letter, a little on the safe side. */
+const LETTER_WIDTH = 12.5;
+const ARM_PADDING = 36 + space.l;
+
+/** Side by side only while the longest word of both fits on one line. */
+export function armsFit(labels: readonly string[], screenWidth: number, scale: number): boolean {
+  const width = Math.min(screenWidth, CONTENT_MAX + 2 * layout.screenMargin);
+  const text = (width - 2 * layout.screenMargin - space.s) / 2 - ARM_PADDING;
+  const longest = Math.max(...labels.flatMap((label) => label.split(' ')).map((w) => w.length));
+  return longest * LETTER_WIDTH * Math.min(scale, maxScale('head')) <= text;
+}
+
 /** Two choices of equal weight, pointing apart. Hide both when the event is over and say so. */
 export function Crossroads({ left, right, style }: CrossroadsProps) {
-  const { stacked } = useTextScale();
+  const { stacked: largeText, scale } = useTextScale();
+  const { width } = useWindowDimensions();
+  const stacked = largeText || !armsFit([left.label, right.label], width, scale);
   return (
     <View style={[stacked ? styles.stacked : styles.arms, style]}>
       <Arm {...left} pointsLeft stacked={stacked} />

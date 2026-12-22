@@ -16,7 +16,10 @@ export function OnlineSignpost(props: ComponentProps<typeof Signpost>) {
   return <Signpost {...props} {...(!online && { disabled: true, reason: t('offline.reason') })} />;
 }
 
-/** A secondary action that needs the server. It goes away without a connection. */
+/**
+ * A secondary action that needs the server. DESIGN.md section 5 has no disabled look for it: it
+ * goes away, and the offline message on the same screen says why.
+ */
 export function OnlineLineAction(props: ComponentProps<typeof LineAction>) {
   return useOnline() ? <LineAction {...props} /> : null;
 }

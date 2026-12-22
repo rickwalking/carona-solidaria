@@ -28,7 +28,10 @@
     "progress": "Andamento",
     "bar": "Formulário longo",
     "tabs": "Barra de navegação",
-    "google": "Botão do Google"
+    "google": "Botão do Google",
+    "offline": "Sem conexão",
+    "rows": "Linhas de texto",
+    "header": "Cabeçalho"
   },
   "names": { "marcos": "Marcos", "helena": "Helena", "paulo": "Paulo" },
   "surface": {
@@ -89,5 +92,8 @@
   "empty": "Os próximos eventos aparecem aqui.",
   "progress": { "asked": "Pedido", "accepted": "Aceito", "done": "Concluído" },
   "continue": "Continue: onde você vai esperar",
+  "offline": { "toggle": "Ligar ou desligar a conexão" },
+  "row": { "open": "Notificações", "plain": "Localização", "detail": "Ativadas" },
+  "carToggle": "Mudar os lugares ocupados",
   "badge": "2 para responder"
 }

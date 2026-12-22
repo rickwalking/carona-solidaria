@@ -12,6 +12,8 @@ import { AppText } from './text';
 export const MIN_REGION_SIZE = 52;
 const RING = 2.5;
 const SELECTED_RING = 6;
+const FOCUS_GAP = 4;
+const CARVED_AT = 6;
 
 interface MapRegionProps {
   /** Null: this is your own region. */
@@ -36,38 +38,67 @@ export function MapRegion({
 }: MapRegionProps) {
   const { t } = useTranslation('ui');
   const { colors } = useTheme();
-  const { focused, handlers } = usePressState();
+  const { pressed, focused, handlers } = usePressState();
   const you = name === null;
   const label = name ?? t('map.yourRegion');
   const diameter = Math.max(size, MIN_REGION_SIZE);
   const ring = selected ? SELECTED_RING : RING;
-  const box = diameter + SELECTED_RING;
-  return (
-    <Pressable
-      {...handlers}
-      accessibilityRole={onPress ? 'button' : 'text'}
-      accessibilityLabel={
-        you
-          ? label
-          : t('map.spokenRegion', { name: label, distance: spokenDistance(t, distanceKm) })
-      }
-      accessibilityState={{ selected }}
-      disabled={!onPress}
-      onPress={onPress}
-      style={styles.region}
-    >
+  const box = diameter + 2 * (FOCUS_GAP + layout.lineFocus);
+  const centre = { cx: box / 2, cy: box / 2 };
+  const spoken = you
+    ? label
+    : t('map.spokenRegion', { name: label, distance: spokenDistance(t, distanceKm) });
+  const content = (
+    <>
       <Drawing width={box} height={box}>
         <Circle
-          cx={box / 2}
-          cy={box / 2}
+          {...centre}
           r={(diameter - ring) / 2}
           fill={you ? colors.you : colors.page}
           fillOpacity={you ? 0.85 : 0.7}
           stroke={colors.text}
-          strokeWidth={focused ? SELECTED_RING : ring}
+          strokeWidth={ring}
         />
+        {pressed && (
+          <Circle
+            {...centre}
+            r={diameter / 2 - ring - CARVED_AT}
+            fill="none"
+            stroke={colors.text}
+            strokeWidth={RING}
+          />
+        )}
+        {focused && (
+          <Circle
+            testID="focus-line"
+            {...centre}
+            r={diameter / 2 + FOCUS_GAP + layout.lineFocus / 2}
+            fill="none"
+            stroke={colors.text}
+            strokeWidth={layout.lineFocus}
+          />
+        )}
       </Drawing>
       <NamePlate selected={selected}>{label}</NamePlate>
+    </>
+  );
+  if (!onPress) {
+    return (
+      <View accessible accessibilityLabel={spoken} style={styles.region}>
+        {content}
+      </View>
+    );
+  }
+  return (
+    <Pressable
+      {...handlers}
+      accessibilityRole="button"
+      accessibilityLabel={spoken}
+      accessibilityState={{ selected }}
+      onPress={onPress}
+      style={styles.region}
+    >
+      {content}
     </Pressable>
   );
 }

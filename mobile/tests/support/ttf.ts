@@ -13,9 +13,17 @@ export function readFont(file: string) {
     if (offset === undefined) throw new Error(`no ${tag} table`);
     return offset;
   };
+  const glyph = glyphs(data, table('cmap'));
+  const unitsPerEm = data.readUInt16BE(table('head') + 18);
+  const widths = data.readUInt16BE(table('hhea') + 34);
+  const advance = (id: number) =>
+    data.readUInt16BE(table('hmtx') + 4 * Math.min(id, widths - 1)) / unitsPerEm;
   return {
     postScriptName: postScriptName(data, table('name')),
-    hasGlyph: glyphs(data, table('cmap')),
+    hasGlyph: (character: string) => glyph(character) !== 0,
+    /** Width of a text on one line at this size, without kerning. */
+    widthOf: (text: string, size: number, tracking = 0) =>
+      [...text].reduce((sum, character) => sum + advance(glyph(character)) * size + tracking, 0),
     features: features(data, table('GSUB')),
   };
 }
@@ -32,8 +40,8 @@ function postScriptName(data: Buffer, name: number): string {
   throw new Error('no PostScript name');
 }
 
-/** Character map, format 4 (all of the Basic Multilingual Plane). */
-function glyphs(data: Buffer, cmap: number): (character: string) => boolean {
+/** Character map, format 4 (all of the Basic Multilingual Plane). 0: the font does not have it. */
+function glyphs(data: Buffer, cmap: number): (character: string) => number {
   let map = 0;
   for (let i = 0; i < data.readUInt16BE(cmap + 2); i += 1) {
     const offset = cmap + data.readUInt32BE(cmap + 4 + i * 8 + 4);
@@ -49,12 +57,12 @@ function glyphs(data: Buffer, cmap: number): (character: string) => boolean {
     for (let i = 0; i < bytes; i += 2) {
       if (code > data.readUInt16BE(ends + i)) continue;
       const start = data.readUInt16BE(starts + i);
-      if (code < start) return false;
+      if (code < start) return 0;
       const range = data.readUInt16BE(ranges + i);
       const glyph = range === 0 ? code : data.readUInt16BE(ranges + i + range + 2 * (code - start));
-      return glyph !== 0 && (glyph + data.readUInt16BE(deltas + i)) % 65_536 !== 0;
+      return glyph === 0 ? 0 : (glyph + data.readUInt16BE(deltas + i)) % 65_536;
     }
-    return false;
+    return 0;
   };
 }
 

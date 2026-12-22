@@ -6,7 +6,7 @@ import { getEnv } from '@/lib/config/env';
 import { queryClient } from '@/lib/query/client';
 import { resolveSession } from '@/lib/session/boot';
 import { signOut } from '@/lib/session/sign-out';
-import { useSessionStore } from '@/lib/session/store';
+import { initialSessionState, useSessionStore } from '@/lib/session/store';
 import { getTokens, resetTokenMemory, saveTokens } from '@/lib/session/tokens';
 
 import { setMockSession } from '../support/env';
@@ -74,6 +74,41 @@ it('starts offline from the last status, and keeps the session', async () => {
     memberId: MEMBER_ID,
     offline: true,
     tokensPresent: true,
+  });
+});
+
+describe('when /me takes long', () => {
+  const answerAfter = (ms: number, status: string) =>
+    server.use(
+      http.get(ME, async () => {
+        await delay(ms);
+        return HttpResponse.json({ id: MEMBER_ID, status });
+      }),
+    );
+
+  it('goes on with the last status after two seconds, and is corrected by the answer', async () => {
+    await signIn();
+    server.use(meHandler('approved'));
+    await resolveSession();
+    useSessionStore.setState(initialSessionState, true);
+    answerAfter(2_600, 'suspended');
+    const running = resolveSession();
+    await delay(1_700);
+    expect(state().status).toBe('booting');
+    await delay(500);
+    expect(state()).toMatchObject({ status: 'approved', memberId: MEMBER_ID, offline: false });
+    await running;
+    expect(state().status).toBe('suspended');
+  });
+
+  it('keeps waiting when no status is known', async () => {
+    await signIn();
+    answerAfter(2_400, 'approved');
+    const running = resolveSession();
+    await delay(2_200);
+    expect(state().status).toBe('booting');
+    await running;
+    expect(state().status).toBe('approved');
   });
 });
 

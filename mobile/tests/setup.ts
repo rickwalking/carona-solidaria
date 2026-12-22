@@ -3,6 +3,7 @@ import '@/i18n';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { onlineManager } from '@tanstack/react-query';
 import * as SecureStore from 'expo-secure-store';
+import type React from 'react';
 
 import { resetConfigMemory } from '@/lib/config/app-config';
 import { queryClient } from '@/lib/query/client';
@@ -48,10 +49,14 @@ jest.mock('@react-native-firebase/analytics', () => ({
   setConsent: jest.fn(async () => undefined),
 }));
 jest.mock('@react-native-google-signin/google-signin', () => ({
-  GoogleSigninButton: Object.assign(() => null, {
-    Size: { Wide: 1 },
-    Color: { Dark: 0, Light: 1 },
-  }),
+  GoogleSigninButton: Object.assign(
+    (props: object) =>
+      jest.requireActual<typeof React>('react').createElement('GoogleSigninButton', props),
+    {
+      Size: { Standard: 0, Wide: 1 },
+      Color: { Dark: 0, Light: 1 },
+    },
+  ),
 }));
 
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));

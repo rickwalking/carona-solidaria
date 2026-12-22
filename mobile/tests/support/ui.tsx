@@ -55,15 +55,19 @@ export function nodesOf(tree: ReturnType<RenderResult['toJSON']>): Node[] {
   return (Array.isArray(tree) ? tree : [tree]).flatMap((node) => visit(node as Node | null));
 }
 
+/** What the labels of the tab bar can always grow to, on every phone. */
+export const TAB_LABEL_SCALE = 1.2;
+
 const inside = (node: Node) => nodesOf(node as unknown as ReturnType<RenderResult['toJSON']>);
 
 /**
  * Text that can be cut: a limit on its lines, a scale limit below the token's, or a parent with
- * a height that does not grow. Only the count inside a tag has a box, which grows with it.
+ * a height that does not grow. On the narrowest phones the labels of the tab bar stop growing
+ * earlier than icons, because a longer word would be broken (`tests/ui/fit.test.tsx`). Only the count inside a tag has a box, which grows with it.
  */
 export function cutTexts(tree: ReturnType<RenderResult['toJSON']>, iconMaxScale: number): string[] {
   const problems: string[] = [];
-  const visit = (node: Node | string, fixed: boolean) => {
+  const visit = (node: Node | string, fixed: boolean, least: number) => {
     if (typeof node === 'string') return;
     const { height, maxHeight, overflow } = styleOf(node);
     if (node.type === 'Text') {
@@ -72,16 +76,17 @@ export function cutTexts(tree: ReturnType<RenderResult['toJSON']>, iconMaxScale:
       const text = JSON.stringify(node.children);
       if (numberOfLines !== undefined || ellipsizeMode !== undefined)
         problems.push(`lines ${text}`);
-      if (allowFontScaling === false || !(limit >= iconMaxScale)) problems.push(`scale ${text}`);
+      if (allowFontScaling === false || !(limit >= least)) problems.push(`scale ${text}`);
       if (fixed && limit > iconMaxScale) problems.push(`height ${text}`);
     }
     const isFixed =
       fixed || typeof height === 'number' || maxHeight !== undefined || overflow === 'hidden';
-    (node.children ?? []).forEach((child) => visit(child, isFixed));
+    const inTab = node.props.accessibilityRole === 'tab' ? TAB_LABEL_SCALE : least;
+    (node.children ?? []).forEach((child) => visit(child, isFixed, inTab));
   };
   nodesOf(tree)
     .slice(0, 1)
-    .forEach((node) => visit(node, false));
+    .forEach((node) => visit(node, false, iconMaxScale));
   return problems;
 }
 

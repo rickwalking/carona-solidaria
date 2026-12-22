@@ -19,6 +19,10 @@ const spokenDeparture = (t: UiT, departure: Departure) =>
     ? t('ride.spokenAfterEvent')
     : t('ride.spokenLeaves', { time: speakTime(departure) });
 
+/** "a ~2 km de você" */
+export const distanceText = (t: UiT, km: number) =>
+  Math.round(km) < 1 ? t('ride.near') : t('ride.distance', { km: Math.round(km) });
+
 /** "a cerca de 2 quilômetros de você": never "~", which nobody can listen to. */
 export const spokenDistance = (t: UiT, km: number) =>
   t('ride.spokenDistance', { count: Math.max(0, Math.round(km)) });

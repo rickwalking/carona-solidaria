@@ -11,10 +11,12 @@ const LICENSE_LANGUAGE = 'en';
 export function LicensesScreen() {
   const { t } = useTranslation('profile');
   const router = useRouter();
+  // Opened by a link there is nothing to go back to.
+  const goBack = () => (router.canGoBack() ? router.back() : router.replace('/profile'));
   return (
     <Screen
       title={t('licenses.title')}
-      onBack={() => router.back()}
+      onBack={goBack}
       content={
         <>
           <AppText>{t('licenses.body')}</AppText>

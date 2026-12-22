@@ -1,3 +1,4 @@
+import { onlineManager } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
@@ -8,6 +9,9 @@ import {
   CutSurface,
   Filter,
   LineAction,
+  OfflineMessage,
+  OnlineLineAction,
+  OnlineSignpost,
   RouteOptions,
   Signpost,
   SignpostLabel,
@@ -15,17 +19,20 @@ import {
   type Direction,
   type FilterOption,
 } from '@/ui';
+import { useOnline } from '@/lib/query/online';
 import { GoogleButton } from '@/ui/components/google-button';
 
 import { Section, Shelf } from './section';
 
 const nothing = () => undefined;
+const LOADED = new Date('2027-01-10T14:32:00-03:00');
 const SURFACES = ['normal', 'pressed', 'focused', 'loose', 'outlined'] as const;
 
 type Which = 'all' | Direction;
 
 export function ActionSections() {
   const { t } = useTranslation(['gallery', 'ui']);
+  const online = useOnline();
   const [which, setWhich] = useState<Which>('all');
   const [route, setRoute] = useState<Direction | null>('round_trip');
   const options: FilterOption<Which>[] = [
@@ -98,6 +105,13 @@ export function ActionSections() {
           unavailable={{ from_event: t('route.only'), round_trip: t('route.only') }}
           error={t('route.error')}
         />
+      </Section>
+      <Section title={t('sections.offline')}>
+        <LineAction label={t('offline.toggle')} onPress={() => onlineManager.setOnline(!online)} />
+        <OfflineMessage updatedAt={LOADED} />
+        <OfflineMessage updatedAt={null} onRetry={nothing} />
+        <OnlineSignpost label={t('actions.send')} onPress={nothing} />
+        <OnlineLineAction label={t('actions.cancel')} onPress={nothing} />
       </Section>
       <Section title={t('sections.google')}>
         <GoogleButton onPress={nothing} />

@@ -80,6 +80,14 @@ describe('signpost', () => {
     expect(onPress).toHaveBeenCalledTimes(1);
   });
 
+  it('reads an error out on both systems', async () => {
+    await renderUi(<Signpost label="Enviar" onPress={nothing} />);
+    expect(announce).not.toHaveBeenCalled();
+    await screen.rerender(wrapUi(<Signpost label="Enviar" error="Não deu." onPress={nothing} />));
+    await screen.rerender(wrapUi(<Signpost label="Enviar" error="Não deu." onPress={nothing} />));
+    expect(announce.mock.calls).toEqual([['Não deu.']]);
+  });
+
   it('draws the carved line while pressed and the focus line while focused', async () => {
     const view = await renderUi(<Signpost label="Ligar" onPress={nothing} />);
     await layOut(view);
@@ -262,6 +270,10 @@ describe('fields', () => {
       wrapUi(<ValueField label="Horário" value="8h15" loading onPress={onPress} />),
     );
     expect(screen.getByLabelText('Horário, Carregando')).toBeDisabled();
+    // Only a value: not a control, so also not one that is unavailable.
+    await screen.rerender(wrapUi(<ValueField label="Horário" value="8h15" />));
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.getByLabelText('Horário, 8h15')).toBeEnabled();
   });
 });
 
@@ -293,7 +305,8 @@ describe('rows', () => {
     expect(block).toHaveBeenCalledTimes(1);
   });
 
-  it('does not open a full car', async () => {
+  it('does not open a full car, and keeps its other actions', async () => {
+    const block = jest.fn();
     const onPress = jest.fn();
     await renderUi(
       <RideRow
@@ -303,10 +316,14 @@ describe('rows', () => {
         freeSeats={0}
         offeredSeats={3}
         onPress={onPress}
+        actions={[{ name: 'block', label: 'Bloquear', onPress: block }]}
       />,
     );
     expect(screen.queryByRole('button')).toBeNull();
-    expect(screen.getByLabelText('Paulo, volta, sai após o encontro, sem lugares.')).toBeTruthy();
+    const row = screen.getByLabelText('Paulo, volta, sai após o encontro, sem lugares.');
+    expect(row).toBeEnabled();
+    await fireEvent(row, 'accessibilityAction', { nativeEvent: { actionName: 'block' } });
+    expect(block).toHaveBeenCalledTimes(1);
     expect(screen.getByText('Após o encontro · Sem lugares')).toBeOnTheScreen();
   });
 
@@ -327,6 +344,22 @@ describe('rows', () => {
       }),
     ).toBeOnTheScreen();
     expect(screen.getByText('qua. · 19h30 · Igreja Exemplo')).toBeOnTheScreen();
+  });
+
+  it.each([
+    [0.3, 'Ida · a menos de 1 km de você'],
+    [0.6, 'Ida · a ~1 km de você'],
+  ])('writes %f km as "%s"', async (distanceKm, text) => {
+    await renderUi(
+      <RideRow
+        name="Marcos"
+        direction="to_event"
+        departure={departure}
+        freeSeats={1}
+        distanceKm={distanceKm}
+      />,
+    );
+    expect(screen.getByText(text)).toBeOnTheScreen();
   });
 
   it('stacks the facts for large text', async () => {
@@ -353,6 +386,19 @@ describe('the car', () => {
     await renderUi(<Car direction="round_trip" length={144} {...car} />);
     expect(screen.getByRole('image', { name: spoken })).toBeOnTheScreen();
   });
+});
+
+it('fades a person into the seat, and only when the seats change', async () => {
+  const timing = jest.spyOn(Animated, 'timing');
+  const car = (taken: number, direction: Direction = 'to_event') =>
+    wrapUi(<Car direction={direction} offered={4} taken={taken} driver="Marcos" length={144} />);
+  await renderUi(car(1));
+  await screen.rerender(car(1));
+  await screen.rerender(car(1, 'from_event'));
+  expect(timing).not.toHaveBeenCalled();
+  await screen.rerender(car(2, 'from_event'));
+  expect(timing).toHaveBeenCalledTimes(1);
+  expect(timing.mock.calls[0]?.[1]).toMatchObject({ duration: 100, toValue: 1 });
 });
 
 describe('the pair', () => {
@@ -419,8 +465,28 @@ describe('messages', () => {
     await act(async () => jest.advanceTimersByTime(5_900));
     expect(screen.getByRole('alert')).toBeOnTheScreen();
     await act(async () => jest.advanceTimersByTime(200));
-    expect(screen.queryByRole('alert')).toBeNull();
     expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it('counts the six seconds once, also when its owner draws it again', async () => {
+    const onDismiss = jest.fn();
+    const message = () => (
+      <Message kind="success" onDismiss={() => onDismiss()}>
+        Pedido enviado.
+      </Message>
+    );
+    await renderUi(message());
+    await act(async () => jest.advanceTimersByTime(4_000));
+    await screen.rerender(wrapUi(message()));
+    await act(async () => jest.advanceTimersByTime(2_100));
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+    expect(announce).toHaveBeenCalledTimes(1);
+  });
+
+  it('goes away by itself when nobody removes it', async () => {
+    await renderUi(<Message kind="success">Pedido enviado.</Message>);
+    await act(async () => jest.advanceTimersByTime(6_100));
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('keeps an error, with a way to try again', async () => {
@@ -496,6 +562,12 @@ it('shows regions on the map, never a point', async () => {
   const circles = nodesOf(view.toJSON()).filter(({ type }) => type === 'RNSVGCircle');
   expect(circles).toHaveLength(2);
   for (const { props } of circles) expect(Number(props.r)).toBeGreaterThanOrEqual(23);
+  // Focus has a line of its own: a thicker ring means selected.
+  await fireEvent(region, 'focus');
+  expect(screen.getByTestId('focus-line', { includeHiddenElements: true })).toBeTruthy();
+  await fireEvent(region, 'blur');
+  await fireEvent(region, 'pressIn');
+  expect(nodesOf(view.toJSON()).filter(({ type }) => type === 'RNSVGCircle')).toHaveLength(3);
 });
 
 it('says what a badge of the tab bar means, and which tab is open', async () => {

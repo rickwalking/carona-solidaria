@@ -1,15 +1,20 @@
 import { act, screen, userEvent } from '@testing-library/react-native';
 import { addBreadcrumb } from '@sentry/react-native';
+import NetInfo, { type NetInfoState } from '@react-native-community/netinfo';
+import * as Firebase from '@react-native-firebase/analytics';
+import { onlineManager } from '@tanstack/react-query';
 import * as SecureStore from 'expo-secure-store';
 import { renderRouter } from 'expo-router/testing-library';
-import { http } from 'msw';
+import { http, HttpResponse } from 'msw';
 import { AppState, Linking, type AppStateStatus } from 'react-native';
 
 import { apiFetch } from '@/api/client';
+import { signOut } from '@/lib/session/sign-out';
+import { useSessionStore } from '@/lib/session/store';
 import { resetTokenMemory, saveTokens } from '@/lib/session/tokens';
 
 import { pretendBuild, setMockSession } from '../support/env';
-import { configHandler, meHandler, problem, server, url } from '../support/server';
+import { configHandler, MEMBER_ID, meHandler, problem, server, url } from '../support/server';
 
 const open = (initialUrl = '/') => renderRouter('./app', { initialUrl });
 const heading = (name: string) => screen.findByRole('header', { name });
@@ -115,6 +120,94 @@ describe('returning to the foreground', () => {
   });
 });
 
+describe('what the shell keeps running', () => {
+  const connection = (isConnected: boolean) =>
+    act(async () => {
+      for (const [listener] of jest.mocked(NetInfo.addEventListener).mock.calls)
+        listener({ isConnected } as NetInfoState);
+    });
+  const TOO_OLD = { min_supported_version: { android: '9.0.0', ios: '9.0.0' } };
+
+  it('reads the configuration again when it returns after an hour', async () => {
+    const listeners: ((state: AppStateStatus) => void)[] = [];
+    jest.spyOn(AppState, 'addEventListener').mockImplementation((_type, listener) => {
+      listeners.push(listener as (state: AppStateStatus) => void);
+      return { remove: () => undefined } as ReturnType<typeof AppState.addEventListener>;
+    });
+    const foreground = () => act(async () => listeners.forEach((listener) => listener('active')));
+    await open();
+    await heading('Entrar');
+    server.use(configHandler(TOO_OLD, '"2"'));
+    await foreground();
+    expect(await heading('Entrar')).toBeOnTheScreen();
+    const later = Date.now() + 61 * 60_000;
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(later);
+    await foreground();
+    clock.mockRestore();
+    expect(await heading('Precisamos de uma atualização')).toBeOnTheScreen();
+  });
+
+  it('follows the connection, and catches up when it returns', async () => {
+    await saveTokens({ access: 'a', refresh: 'r' });
+    server.use(
+      http.get(url('/api/v1/config'), () => HttpResponse.error()),
+      http.get(url('/api/v1/me'), () => HttpResponse.error()),
+    );
+    await open();
+    await heading('Entrar');
+    await connection(false);
+    expect(onlineManager.isOnline()).toBe(false);
+    server.use(meHandler('approved'), configHandler());
+    await connection(true);
+    expect(onlineManager.isOnline()).toBe(true);
+    expect(await heading('Eventos')).toBeOnTheScreen();
+    expect(useSessionStore.getState().offline).toBe(false);
+
+    await connection(false);
+    await connection(true);
+    expect(await heading('Eventos')).toBeOnTheScreen();
+  });
+
+  it('notices after an offline start that it is too old', async () => {
+    server.use(http.get(url('/api/v1/config'), () => HttpResponse.error()));
+    await open();
+    await heading('Entrar');
+    await connection(false);
+    server.use(configHandler(TOO_OLD));
+    await connection(true);
+    expect(await heading('Precisamos de uma atualização')).toBeOnTheScreen();
+  });
+
+  it('measures with the consent of the member only, until they sign out', async () => {
+    const restore = pretendBuild('preview', false);
+    const { setAnalyticsCollectionEnabled, logEvent } = jest.mocked(Firebase);
+    await saveTokens({ access: 'a', refresh: 'r' });
+    server.use(
+      http.get(url('/api/v1/me'), () =>
+        HttpResponse.json({
+          id: MEMBER_ID,
+          status: 'approved',
+          consents: [{ kind: 'analytics', active: true }],
+          is_test: false,
+        }),
+      ),
+    );
+    await open();
+    await heading('Eventos');
+    expect(setAnalyticsCollectionEnabled).toHaveBeenLastCalledWith('analytics', true);
+    await userEvent.press(screen.getByRole('tab', { name: 'Perfil' }));
+    expect(logEvent).toHaveBeenLastCalledWith(
+      'analytics',
+      'screen_view',
+      expect.objectContaining({ screen_name: '/(app)/(tabs)/profile' }),
+    );
+    await act(() => signOut('user'));
+    await heading('Entrar');
+    expect(setAnalyticsCollectionEnabled).toHaveBeenLastCalledWith('analytics', false);
+    restore();
+  });
+});
+
 describe('an app that is too old', () => {
   it.each(['/', '/events', '/sign-in', '/gallery', '/nope'])(
     'shows only the update screen for %s',
@@ -186,6 +279,14 @@ it('moves between the tabs, and opens the licences without the tab bar', async (
   expect(screen.getByRole('tab', { name: 'Perfil' })).toBeSelected();
   await userEvent.press(screen.getByRole('button', { name: 'Licenças' }));
   expect(await heading('Piazzolla')).toBeOnTheScreen();
+  await userEvent.press(screen.getByRole('button', { name: 'Voltar' }));
+  expect(await heading('Perfil')).toBeOnTheScreen();
+});
+
+it('goes back to the profile from licences that a link opened', async () => {
+  setMockSession('approved');
+  await open('/settings/licenses');
+  await heading('Piazzolla');
   await userEvent.press(screen.getByRole('button', { name: 'Voltar' }));
   expect(await heading('Perfil')).toBeOnTheScreen();
 });

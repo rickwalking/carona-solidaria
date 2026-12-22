@@ -10,6 +10,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 
+import { usePressState } from '../hooks/use-press-state';
 import { useTheme } from '../theme/context';
 import { maxScale, TEXT_STYLES } from '../theme/fonts';
 import { layout, space } from '../theme/theme';
@@ -173,24 +174,34 @@ export function ValueField({
   ...frame
 }: ValueFieldProps) {
   const { t } = useTranslation('ui');
-  const [focused, setFocused] = useState(false);
+  const { pressed, focused, handlers } = usePressState();
   const text = loading ? t('loading.generic') : value;
+  const disabled = frame.disabled === true;
+  const spokenProps = {
+    ref,
+    accessibilityLabel: `${frame.label}, ${text}`,
+    accessibilityHint: spokenHint(frame.error, frame.help),
+    accessibilityState: { ...(disabled && { disabled }), busy: loading },
+    style: styles.input,
+  };
+  const words = <AppText variant={prominent && !loading ? 'title' : 'body'}>{text}</AppText>;
   return (
-    <FieldFrame {...frame} focused={focused}>
-      <Pressable
-        ref={ref}
-        accessibilityRole={onPress ? 'button' : 'text'}
-        accessibilityLabel={`${frame.label}, ${text}`}
-        accessibilityHint={spokenHint(frame.error, frame.help)}
-        accessibilityState={{ disabled: frame.disabled === true, busy: loading }}
-        disabled={frame.disabled === true || loading || !onPress}
-        onPress={onPress}
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
-        style={styles.input}
-      >
-        <AppText variant={prominent && !loading ? 'title' : 'body'}>{text}</AppText>
-      </Pressable>
+    <FieldFrame {...frame} focused={focused || pressed}>
+      {onPress ? (
+        <Pressable
+          {...handlers}
+          {...spokenProps}
+          accessibilityRole="button"
+          disabled={disabled || loading}
+          onPress={onPress}
+        >
+          {words}
+        </Pressable>
+      ) : (
+        <View accessible {...spokenProps}>
+          {words}
+        </View>
+      )}
     </FieldFrame>
   );
 }
