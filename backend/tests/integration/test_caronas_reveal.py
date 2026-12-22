@@ -166,11 +166,11 @@ async def test_nothing_is_revealed_about_a_hidden_person(rides: Rides, who: str,
 
 
 @pytest.mark.parametrize("who_blocks", ["driver", "passenger"])
-async def test_a_kept_ride_of_a_blocked_pair_reveals_nothing(
+async def test_a_ride_under_way_of_a_blocked_pair_reveals_nothing(
     rides: Rides, who_blocks: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A block after the departure keeps the accepted ride (CS-010), and hides each one's
-    contact from the other."""
+    """A block after the departure hides each one's contact at once, and the worker then ends
+    the ride (CS-010), so nothing accepted is left that the reveal refuses."""
     monkeypatch.setattr("app.modules.caronas.service._CLOCK", rides.clock)
     driver, passenger = await people(rides)
     offer_id = await rides.offer(driver)
@@ -179,12 +179,14 @@ async def test_a_kept_ride_of_a_blocked_pair_reveals_nothing(
     assert (await reveal(rides, driver, booking)).status_code == 200
     blocker = driver if who_blocks == "driver" else passenger
     assert (await rides.block_from(blocker, booking)).status_code == 204
+    for member in (driver, passenger):
+        assert await refused(reveal(rides, member, booking)) == GONE
     blocked = passenger if blocker is driver else driver
     await rides.work(
         service.on_member_blocked,
         MemberBlockedMember(blocker_id=blocker.id, blocked_id=blocked.id),
     )
-    assert await rides.status(Booking, booking) == "accepted"
+    assert await rides.status(Booking, booking) == f"cancelled_by_{who_blocks}"
     for member in (driver, passenger):
         assert await refused(reveal(rides, member, booking)) == GONE
 

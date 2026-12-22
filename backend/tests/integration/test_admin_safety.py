@@ -129,6 +129,7 @@ async def test_the_member_page_shows_reports_no_shows_and_a_returning_member(
     assert "Conta nova de alguém denunciado" in page
     assert "Assédio" in page
     assert "Faltas marcadas nos últimos 90 dias: 0" in page
+    assert "encerrou com um bloqueio, nos últimos 90 dias: 0" in page
     plain = await console.member()
     page = text_of(await console.get(f"/members/{plain.id}", token))
     assert "Conta nova" not in page

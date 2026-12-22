@@ -89,13 +89,22 @@ class MembersView(BaseView):
         about = [member.id, *([member.recognized_as] if member.recognized_as else [])]
         reports, _ = await ctx.safety.list_reports(ctx.operator, None, None, PAGE_SIZE, about=about)
         # Nobody reads their own: it would tell who marked them.
+        own = member.id == ctx.operator.id
         no_shows = (
+            None if own else await ctx.moderation.no_show_count(member.id, is_test=member.is_test)
+        )
+        ended = (
             None
-            if member.id == ctx.operator.id
-            else await ctx.moderation.no_show_count(member.id, is_test=member.is_test)
+            if own
+            else await ctx.moderation.ended_by_block_count(member.id, is_test=member.is_test)
         )
         return await ctx.render(
-            "member", member=member, roles=list(Role), reports=reports, no_shows=no_shows
+            "member",
+            member=member,
+            roles=list(Role),
+            reports=reports,
+            no_shows=no_shows,
+            ended_by_block=ended,
         )
 
     @page("/members/{member_id:uuid}/deletion", fresh=True)

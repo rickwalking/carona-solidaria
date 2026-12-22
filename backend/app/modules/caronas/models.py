@@ -352,6 +352,9 @@ class Booking(UUIDPrimaryKey, Base):
     # the departure or the event afterwards neither dodges nor causes one (EC-B5, EC-B8).
     agreed_departure_at: Mapped[datetime | None]
     agreed_event_starts_at: Mapped[datetime | None]
+    # A block ended this accepted ride after its departure: for coordinators only, in place of
+    # a no-show or a late cancellation that the block made impossible (CS-010).
+    ended_by_block_at: Mapped[datetime | None]
 
     @property
     def is_active(self) -> bool:
@@ -535,6 +538,7 @@ class RideOffer(HidableNotes, RecordsEvents, UUIDPrimaryKey, Base):
         *,
         counts: bool = True,
         excused: bool = False,
+        by_block: bool = False,
         event_starts_at: datetime | None = None,
     ) -> None:
         """Either party leaves, before or after the acceptance. Unless it does not `count`
@@ -544,6 +548,9 @@ class RideOffer(HidableNotes, RecordsEvents, UUIDPrimaryKey, Base):
         if not booking.is_active:
             raise InvalidBookingTransitionError
         late = self.is_late(booking, by, now, event_starts_at, excused=excused)
+        has_left = booking.status is BookingStatus.ACCEPTED and now >= self.departure_of(booking)
+        if by_block and has_left:
+            booking.ended_by_block_at = now
         booking.cancel(by, now, late=counts and late)
         self._update_status()
         self.record_event(BookingCancelled(booking_id=booking.id))

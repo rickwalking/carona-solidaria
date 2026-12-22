@@ -208,11 +208,11 @@ async def test_a_lifted_block_ends_nothing(rides: Rides) -> None:
     assert await rides.status(Booking, booking_id) == "accepted"
 
 
-async def test_a_block_is_never_a_late_cancellation_and_keeps_departed_rides(
+async def test_a_block_is_never_a_late_cancellation_and_marks_departed_rides(
     rides: Rides,
 ) -> None:
-    """Protecting oneself is not leaving late. A ride under way or over stays, so a driver who
-    did not come cannot block the passenger to escape the no-show."""
+    """Protecting oneself is not leaving late. A ride under way that a block ends is marked for
+    the coordinators, in place of the no-show that it makes impossible."""
     driver, passenger = await rides.member("Rui Dias"), await rides.member("Bia Reis")
     offer_id = await rides.offer(driver)
     soon = await rides.accepted(driver, passenger, offer_id, direction="from_event")
@@ -225,8 +225,12 @@ async def test_a_block_is_never_a_late_cancellation_and_keeps_departed_rides(
     await rides.block_from(passenger, soon)
     event = MemberBlockedMember(blocker_id=passenger.id, blocked_id=driver.id)
     await rides.work(caronas.on_member_blocked, event)
-    assert await rides.status(Booking, soon) == "cancelled_by_passenger"
-    assert (await booking(rides, soon)).late_cancellation is False
+    ended = await booking(rides, soon)
+    assert (ended.status.value, ended.late_cancellation, ended.ended_by_block_at) == (
+        "cancelled_by_passenger",
+        False,
+        None,
+    )
 
     rides.clock.advance(
         await rides.offer_departure(await rides.offer_of(there)) - rides.clock.now()
@@ -234,8 +238,17 @@ async def test_a_block_is_never_a_late_cancellation_and_keeps_departed_rides(
     await rides.block_from(there_driver, there)
     event = MemberBlockedMember(blocker_id=there_driver.id, blocked_id=passenger.id)
     await rides.work(caronas.on_member_blocked, event)
-    assert await rides.status(Booking, there) == "accepted"
-    assert (await rides.no_show(passenger, there)).status_code == 204
+    ended = await booking(rides, there)
+    assert (ended.status.value, ended.late_cancellation, ended.ended_by_block_at) == (
+        "cancelled_by_driver",
+        False,
+        rides.clock.now(),
+    )
+    assert problem(await rides.no_show(passenger, there)) == (409, "invalid-booking-transition")
+    async with rides.sessions() as session:
+        moderation = caronas.CaronasModeration.on(session, rides.clock)
+        assert await moderation.ended_by_block_count(there_driver.id, is_test=False) == 1
+        assert await moderation.ended_by_block_count(passenger.id, is_test=False) == 0
 
 
 # --- reports ----------------------------------------------------------------------------
@@ -428,21 +441,16 @@ async def test_a_moved_event_is_no_late_cancellation(rides: Rides) -> None:
 
 @pytest.mark.parametrize("departed", [False, True])
 async def test_leaving_a_blocked_counterpart(rides: Rides, departed: bool) -> None:
-    """Before the departure it costs nothing. After it, it is late: block, cancel and unblock
-    must not wipe out a no-show."""
+    """Before the worker ends the booking: before the departure it costs nothing; after it,
+    it is late, so that block, cancel and unblock cannot wipe out a no-show."""
     driver, passenger = await rides.member("Rui Dias"), await rides.member("Bia Reis")
     offer_id = await rides.offer(driver)
     booking_id = await rides.accepted(driver, passenger, offer_id, direction="round_trip")
     departure = await rides.offer_departure(offer_id)
     rides.clock.advance(departure + (HOUR if departed else -HOUR) - rides.clock.now())
     await rides.block_from(passenger, booking_id)
-    event = MemberBlockedMember(blocker_id=passenger.id, blocked_id=driver.id)
-    await rides.work(caronas.on_member_blocked, event)
-    if departed:
-        assert await rides.status(Booking, booking_id) == "accepted"
-        assert (await rides.answer(passenger, booking_id, "cancel")).status_code == 200
-    else:
-        assert await rides.status(Booking, booking_id) == "cancelled_by_passenger"
+    assert (await rides.answer(passenger, booking_id, "cancel")).status_code == 200
+    await rides.send("DELETE", f"/members/{driver.id}/block", passenger)
     assert (await booking(rides, booking_id)).late_cancellation is departed
 
 

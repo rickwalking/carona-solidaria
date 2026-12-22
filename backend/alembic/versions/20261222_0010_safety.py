@@ -108,7 +108,7 @@ def upgrade() -> None:
         sa.Column("no_show_by", _enum("booking_party", create_type=False), nullable=True),
     )
     op.add_column("bookings", sa.Column("no_show_at", sa.DateTime(timezone=True), nullable=True))
-    for column in ("agreed_departure_at", "agreed_event_starts_at"):
+    for column in ("agreed_departure_at", "agreed_event_starts_at", "ended_by_block_at"):
         op.add_column("bookings", sa.Column(column, sa.DateTime(timezone=True), nullable=True))
     # What accepted bookings agreed to is what they have now.
     op.execute(
@@ -130,6 +130,7 @@ def downgrade() -> None:
     op.drop_constraint(op.f("fk_users_recognized_as_users"), "users", type_="foreignkey")
     op.drop_column("users", "recognized_as")
     for column in (
+        "ended_by_block_at",
         "agreed_event_starts_at",
         "agreed_departure_at",
         "no_show_at",

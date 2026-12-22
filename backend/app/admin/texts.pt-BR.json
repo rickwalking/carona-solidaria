@@ -207,6 +207,7 @@
   "member.recognized_help": "Esta pessoa já teve uma conta, que foi excluída enquanto havia denúncia contra ela. As denúncias aparecem abaixo. Decida com cuidado antes de aprovar.",
   "member.safety": "Segurança",
   "member.no_shows": "Faltas marcadas nos últimos 90 dias:",
+  "member.ended_by_block": "Caronas já em andamento que a pessoa encerrou com um bloqueio, nos últimos 90 dias:",
   "error.report-not-found": "Denúncia não encontrada.",
   "error.invalid-report-transition": "A situação desta denúncia não permite isto. Ela pode ter mudado agora.",
   "error.offer-not-found": "Oferta não encontrada.",

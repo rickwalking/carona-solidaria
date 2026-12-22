@@ -34,6 +34,7 @@
 </dl>
 <h2 class="mt-4">{{ t("member.safety") }}</h2>
 {% if no_shows is not none %}<p>{{ t("member.no_shows") }} {{ no_shows }}</p>{% endif %}
+{% if ended_by_block is not none %}<p>{{ t("member.ended_by_block") }} {{ ended_by_block }}</p>{% endif %}
 {{ ui.report_table(reports) }}
 <h2 class="mt-4">{{ t("member.actions") }}</h2>
 {% if member.id == operator.id %}

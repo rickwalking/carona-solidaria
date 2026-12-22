@@ -391,6 +391,23 @@ class CaronasRepository:
         )
         return {member for row in rows for member in row if member is not None}
 
+    async def ended_by_block(self, member_id: uuid.UUID, since: datetime, *, is_test: bool) -> int:
+        """Departed rides that the member ended by a block since then."""
+        ended = (Booking.ended_by_block_at > since) & (Booking.is_test == is_test)
+        as_driver = (Booking.status == BookingStatus.CANCELLED_BY_DRIVER) & (
+            RideOffer.driver_id == member_id
+        )
+        as_passenger = (Booking.status == BookingStatus.CANCELLED_BY_PASSENGER) & (
+            Booking.passenger_id == member_id
+        )
+        count = await self._session.scalar(
+            select(func.count())
+            .select_from(Booking)
+            .join(RideOffer, RideOffer.id == Booking.offer_id)
+            .where(ended, as_driver | as_passenger)
+        )
+        return int(count or 0)
+
     async def no_shows(
         self, member_ids: Collection[uuid.UUID], since: datetime, *, is_test: bool
     ) -> dict[uuid.UUID, int]:

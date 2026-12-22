@@ -1203,6 +1203,11 @@ class CaronasModeration:
         them."""
         return await self._repository.rides_of_booking(booking_id, cohorts)
 
+    async def ended_by_block_count(self, member_id: uuid.UUID, *, is_test: bool) -> int:
+        """Departed rides that the member ended by a block in the last `NO_SHOW_PERIOD`."""
+        since = self._clock.now() - NO_SHOW_PERIOD
+        return await self._repository.ended_by_block(member_id, since, is_test=is_test)
+
     async def no_show_count(self, member_id: uuid.UUID, *, is_test: bool) -> int:
         """No-shows of the last `NO_SHOW_PERIOD`. Only the console calls it."""
         since = self._clock.now() - NO_SHOW_PERIOD
@@ -1280,8 +1285,11 @@ async def _end_rides_of(session: AsyncSession, member_id: uuid.UUID, now: dateti
 
 
 async def on_member_blocked(session: AsyncSession, event: MemberBlockedMember) -> None:
-    """End the bookings between the two that have not departed, as if the blocker had left
-    them, and never as a late cancellation. Accepted rides that have departed stay."""
+    """End the bookings between the two that are not over, as if the blocker had left them.
+    Protecting oneself is never a late cancellation; an accepted ride that had departed is
+    marked for the coordinators instead, so a block cannot hide a no-show. Rides to an event
+    that has ended have happened, and stay. Nothing stays accepted that the reveal would then
+    refuse, which would tell of the block."""
     blocker, blocked = event.blocker_id, event.blocked_id
     members = MemberDirectory.on(session)
     await members.lock_for_rides([blocker, blocked])
@@ -1297,16 +1305,12 @@ async def on_member_blocked(session: AsyncSession, event: MemberBlockedMember) -
         returning=await catalog.unfinished(event_ids, grace=TRAVEL_WINDOW),
     )
     for offer in (await repository.lock_offers(offer_ids)).values():
-        # A ride under way or over stays as it was: its no-show can still be marked, and
-        # leaving it is the member's own, flagged choice.
         for booking in offer.bookings:
             pair = {offer.driver_id, booking.passenger_id} == {blocker, blocked}
-            departed = offer.departure_of(booking) <= now
-            kept = departed and booking.status is BookingStatus.ACCEPTED
-            if pair and booking.is_active and not kept:
+            happened = offer.event_id not in unfinished and booking.direction is Direction.TO_EVENT
+            if pair and booking.is_active and not happened:
                 by = Party.DRIVER if offer.driver_id == blocker else Party.PASSENGER
-                # Protecting oneself is not a late cancellation.
-                offer.cancel_booking(booking, by, now, counts=False)
+                offer.cancel_booking(booking, by, now, counts=False, by_block=True)
         await repository.publish(offer.pull_events())
 
 
