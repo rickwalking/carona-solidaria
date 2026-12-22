@@ -131,6 +131,8 @@ logger = logging.getLogger(__name__)
 _CLOCK = SystemClock()
 # How many ids a report of the nightly checks names.
 _SAMPLE = 10
+type Shown = list[Candidate]
+type Cards = Mapping[uuid.UUID, MemberCard]
 # Bookings that the other party has not answered, or that another ride has just withdrawn.
 UNANSWERED = frozenset({BookingStatus.PENDING, BookingStatus.CANCELLED_BY_PASSENGER})
 
@@ -621,14 +623,14 @@ class CaronasService:
                 event_id, query.centre(), query.radius_m, besides=member.id, now=now
             )
 
-        shown, cards = await self._search(member, event_id, query, find)
-        offers = await self._repository.offers_by_id([ride.ride_id for ride in shown])
-        return NearbyOffers(
-            items=[
+        async def read(shown: Shown, cards: Cards) -> list[NearbyOfferPublic]:
+            offers = await self._repository.offers_by_id([ride.ride_id for ride in shown])
+            return [
                 _offer_to_public(offers[ride.ride_id], ride.distance_m, cards[ride.owner_id])
                 for ride in shown
             ]
-        )
+
+        return NearbyOffers(items=await self._search(member, event_id, query, find, read))
 
     async def nearby_requests(
         self, member: CurrentMember, event_id: uuid.UUID, query: NearbyQuery
@@ -642,26 +644,27 @@ class CaronasService:
                 event_id, query.centre(), query.radius_m, besides=member.id
             )
 
-        shown, cards = await self._search(member, event_id, query, find)
-        requests = await self._repository.requests_by_id([ride.ride_id for ride in shown])
-        return NearbyRequests(
-            items=[
+        async def read(shown: Shown, cards: Cards) -> list[NearbyRequestPublic]:
+            requests = await self._repository.requests_by_id([ride.ride_id for ride in shown])
+            return [
                 _request_to_public(requests[ride.ride_id], ride.distance_m, cards[ride.owner_id])
                 for ride in shown
             ]
-        )
 
-    async def _search(
+        return NearbyRequests(items=await self._search(member, event_id, query, find, read))
+
+    async def _search[T](
         self,
         member: CurrentMember,
         event_id: uuid.UUID,
         query: NearbyQuery,
         find: Callable[[datetime], Awaitable[list[Candidate]]],
-    ) -> tuple[list[Candidate], Mapping[uuid.UUID, MemberCard]]:
-        """The rides to show, and their owners. Hidden people are left out before anything is
+        read: Callable[[Shown, Cards], Awaitable[list[T]]],
+    ) -> list[T]:
+        """Hidden people are left out before anything is
         counted or cut off, so that nothing tells that they are there (EC-M1)."""
 
-        async def change() -> tuple[list[Candidate], Mapping[uuid.UUID, MemberCard], bool]:
+        async def change() -> tuple[list[T], bool]:
             await self._events.require_open(event_id, is_test=member.is_test)
             location = await self._repository.hold_location(member.id)
             if location is None or location.area_point is None:
@@ -676,9 +679,10 @@ class CaronasService:
             seen = await self._repository.exposed_to(member.id, event_id)
             shown, new = limit_exposure((ride for ride in found if ride.owner_id in cards), seen)
             self._repository.expose(member.id, event_id, new)
-            return shown, cards, bool(new) and len(seen) + len(new) == MAX_TARGETS
+            is_cap_reached = bool(new) and len(seen) + len(new) == MAX_TARGETS
+            return await read(shown, cards), is_cap_reached
 
-        shown, cards, is_cap_reached = await self._repository.run(change)
+        items, is_cap_reached = await self._repository.run(change)
         if is_cap_reached:
             # Once per member and event: the count never goes down while searches are possible.
             # TODO(CS-009): tell the coordinators in the app too. An ERROR reaches Sentry.
@@ -686,7 +690,7 @@ class CaronasService:
                 "member was shown the most people allowed for an event",
                 extra={"member_id": str(member.id), "event_id": str(event_id)},
             )
-        return shown, cards
+        return items
 
     # --- reveal -------------------------------------------------------------------------
 
@@ -989,11 +993,13 @@ async def check_commitments(session: AsyncSession) -> None:
 
 async def delete_nearby_records(session: AsyncSession) -> None:
     """Periodic task: who was shown to whom is only needed while the event can be searched, and
-    the number of searches only on its day."""
+    the number of searches only on its day. Yesterday's stay, for a search that runs at midnight."""
     repository, catalog = CaronasRepository(session), EventCatalog.on(session, _CLOCK)
     event_ids = await repository.events_with_exposure()
     over = event_ids - await catalog.unfinished(event_ids)
-    await repository.delete_nearby_records(over=over, before=local_date(_CLOCK.now()))
+    await repository.delete_nearby_records(
+        over=over, before=local_date(_CLOCK.now()) - timedelta(days=1)
+    )
 
 
 # --- personal data (ADR 0009) ------------------------------------------------------------

@@ -75,6 +75,11 @@ Chosen option: fixed grid snapping, asymmetric reveal on acceptance, and time-bo
   in-process, which assumes one API process. If the API scales out, moving them to Postgres
   is a recorded follow-up of this ADR.
 
+- **A reveal that stops early tells something:** when the other person is blocked, suspended or
+  leaving, the reveal answers 404 at once, while the booking still says `accepted` until the
+  clean-up cancels it. Hiding the contact at once is worth more. Withdrawing the terms, privacy or
+  location consent cancels no ride, so there the difference stays until the event is over.
+
 ## Consequences
 
 ### Good

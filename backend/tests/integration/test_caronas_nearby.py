@@ -11,17 +11,22 @@ import pytest
 
 from app.modules.caronas import service
 from app.modules.caronas.models import NEARBY_CALLS_PER_DAY
-from app.modules.caronas.privacy import CELL_M, MAX_RESULTS, MAX_TARGETS, area_of
+from app.modules.caronas.privacy import MAX_RESULTS, MAX_TARGETS, area_of
 from app.modules.membership.models import ConsentKind, Member
 from app.modules.membership.service import MemberSuspended
 from app.shared.geo import GeoPoint
 from tests.helpers.membership import make_member
-from tests.helpers.rides import HOUR, ORIGIN, PICKUP, VENUE, Rides, refused
+from tests.helpers.rides import HOUR, ORIGIN, PICKUP, VENUE, Rides, problem, refused
+from tests.integration.test_caronas_races import first_wins
 
 HOME = area_of(VENUE)  # The centre of searches is limited from here.
+CORNER_M = 235  # From the centre of a cell, in both directions.
 METRE = 1 / 111_195  # In degrees of latitude.
 MISSING = "00000000-0000-4000-8000-000000000001"
-RANDOM = random.Random(5)  # noqa: S311 -- reproducible test points (CS-008)
+
+
+def dice() -> random.Random:
+    return random.Random(5)  # noqa: S311 -- reproducible test points (CS-008)
 
 
 def moved(point: GeoPoint, north: float = 0, east: float = 0) -> GeoPoint:
@@ -87,7 +92,10 @@ async def test_nearby_requests_are_for_drivers(rides: Rides, me: Member) -> None
     (found,) = items(await rides.search(me, kind="requests"))
     assert (found["id"], found["passenger"]["first_name"]) == (request, "Bia")
     assert (found["seats_needed"], found["accompanying_minors"]) == (3, 2)
-    assert found["pickup_area_point"] == body(area_of(GeoPoint(**PICKUP)))
+    centre = area_of(GeoPoint(**PICKUP))
+    assert found["pickup_area_point"] == body(centre)
+    assert found["distance_m"] == pytest.approx(VENUE.distance_m(centre), abs=70)
+    assert ids(await rides.search(me, kind="requests", radius_m=1_000)) == []
     assert "vehicle_description" not in found
     await rides.send("DELETE", f"/offers/{offer}", me)
     assert await refused(rides.search(me, kind="requests")) == (409, "offer-required")
@@ -190,8 +198,21 @@ async def test_daily_limit_of_searches(rides: Rides, me: Member) -> None:
     assert sorted(answer.status_code for answer in both) == [200, 429]
     for kind in ("offers", "requests"):
         assert await refused(rides.search(me, kind=kind)) == (429, "nearby-limit")
-    rides.clock.current = rides.event.starts_at - HOUR / 2  # The next day.
+    rides.clock.current = rides.event.starts_at + HOUR  # The next day.
     assert (await rides.search(me)).status_code == 200
+
+
+async def test_searches_at_once_are_all_counted(
+    rides: Rides, me: Member, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The second one reads the count only once the first one has changed it."""
+    await rides.search(me)
+    await rides.execute("UPDATE api_quotas SET nearby_calls = :n", n=NEARBY_CALLS_PER_DAY - 1)
+    last, refusal = await first_wins(
+        rides, monkeypatch, lambda: rides.search(me), lambda: rides.search(me)
+    )
+    assert last.status_code == 200
+    assert problem(refusal) == (429, "nearby-limit")
 
 
 # --- hidden people (EC-M1) ------------------------------------------------------------------
@@ -252,11 +273,15 @@ async def test_leaving_gives_no_place_back(rides: Rides, me: Member) -> None:
 # --- how much one member can learn ----------------------------------------------------------
 
 
+async def add_ride(rides: Rides, kind: str, home: GeoPoint) -> str:
+    member = await rides.member()
+    if kind == "offers":
+        return await rides.offer(member, origin_point=body(home))
+    return await rides.request(member, pickup_point=body(home))
+
+
 async def add_drivers(rides: Rides, places: list[GeoPoint]) -> list[str]:
-    offers = []
-    for place in places:
-        offers.append(await rides.offer(await rides.member(), origin_point=body(place)))
-    return offers
+    return [await add_ride(rides, "offers", place) for place in places]
 
 
 async def test_exposure_cap_alerts_once(
@@ -272,8 +297,11 @@ async def test_exposure_cap_alerts_once(
             target=other.id,
         )
     first, second = await add_drivers(rides, [VENUE, moved(VENUE, north=3_000)])
+    await rides.offer(me)
+    await rides.request(await rides.member())
     with caplog.at_level(logging.ERROR):
         assert ids(await rides.search(me)) == [first]
+        assert ids(await rides.search(me, kind="requests")) == [], "one cap for both kinds"
         assert ids(await rides.search(me)) == [first]
         assert ids(await rides.search(me, moved(HOME, north=1_900))) == [first]
     (alert,) = [r for r in caplog.records if r.levelno == logging.ERROR]
@@ -284,12 +312,13 @@ async def test_exposure_cap_alerts_once(
     # Per member and per event.
     other = await rides.member()
     await rides.live_at(other, VENUE)
-    assert ids(await rides.search(other)) == [first, second]
+    assert {first, second} < set(ids(await rides.search(other)))
 
 
 async def test_searches_at_once_cannot_pass_the_cap(rides: Rides, me: Member) -> None:
+    pick = dice()
     places = [
-        moved(VENUE, north=RANDOM.uniform(-6_000, 6_000), east=RANDOM.uniform(-6_000, 6_000))
+        moved(VENUE, north=pick.uniform(-6_000, 6_000), east=pick.uniform(-6_000, 6_000))
         for _ in range(MAX_TARGETS + 15)
     ]
     await add_drivers(rides, places)
@@ -299,23 +328,28 @@ async def test_searches_at_once_cannot_pass_the_cap(rides: Rides, me: Member) ->
     assert await rides.scalar("SELECT count(*) FROM nearby_exposure") == MAX_TARGETS
 
 
-async def test_adversarial_sweep_finds_cells_and_not_homes(rides: Rides) -> None:
+@pytest.mark.parametrize(("kind", "area"), [("offers", "origin"), ("requests", "pickup")])
+async def test_adversarial_sweep_finds_cells_and_not_homes(
+    rides: Rides, kind: str, area: str
+) -> None:
     """A member spends a day on it: every saved location, centres all around them, and any
-    radius, against 80 people. Pairs of them live in opposite corners of the same cell. If one
-    answer told the two apart, by a distance, an order or a presence, it would locate a home
-    better than its cell does."""
+    radius, against 80 people. Pairs of them live in opposite corners of the same cell, 660 m
+    apart. If one answer told the two apart, by a presence, a distance or an order, it would
+    locate a home better than its cell does."""
+    pick = dice()
     spy = await rides.member("Olho Vivo")
+    await rides.offer(spy)
     pairs: list[tuple[str, str]] = []
     cells: dict[str, GeoPoint] = {}
     exact: list[GeoPoint] = []
     while len(pairs) < 40:
-        north, east = RANDOM.uniform(-9_000, 9_000), RANDOM.uniform(-9_000, 9_000)
-        cell = area_of(moved(VENUE, north, east))
+        cell = area_of(moved(VENUE, pick.uniform(-9_000, 9_000), pick.uniform(-9_000, 9_000)))
         if cell in cells.values():
             continue
-        homes = [moved(cell, 235, 235), moved(cell, -235, -235)]
+        homes = [moved(cell, CORNER_M, CORNER_M), moved(cell, -CORNER_M, -CORNER_M)]
         assert {area_of(home) for home in homes} == {cell}
-        one, other = await add_drivers(rides, homes)
+        assert homes[0].distance_m(homes[1]) > 600
+        one, other = [await add_ride(rides, kind, home) for home in homes]
         pairs.append((one, other))
         cells |= {one: cell, other: cell}
         exact += homes
@@ -325,37 +359,32 @@ async def test_adversarial_sweep_finds_cells_and_not_homes(rides: Rides) -> None
     for base in (VENUE, moved(VENUE, north=3_500), moved(VENUE, east=-3_500)):
         await rides.live_at(spy, base)
         for _ in range(60):
-            centre = moved(
-                area_of(base), RANDOM.uniform(-1_400, 1_400), RANDOM.uniform(-1_400, 1_400)
-            )
-            radius = RANDOM.choice([500, 1_000, 2_000, 4_000, 7_000, 10_000])
-            answer = await rides.search(spy, centre, radius_m=radius)
+            centre = moved(area_of(base), pick.uniform(-1_400, 1_400), pick.uniform(-1_400, 1_400))
+            answer = await rides.search(spy, centre, kind=kind, radius_m=pick.randint(500, 10_000))
             found = {item["id"]: item for item in items(answer)}
             searches += 1
             for home in exact:
                 assert str(home.lat) not in answer.text
                 assert str(home.lng) not in answer.text
             for ride, item in found.items():
-                area = item["origin_area_point"]
-                learned.setdefault(ride, set()).add((area["lat"], area["lng"]))
+                point = item[f"{area}_area_point"]
+                learned.setdefault(ride, set()).add((point["lat"], point["lng"]))
                 # The distance says nothing that the area does not.
                 expected = centre.distance_m(cells[ride])
                 assert item["distance_m"] == pytest.approx(expected, abs=51 + expected * 0.006)
             order = list(found)
             for one, other in pairs:
-                if one in found and other in found:
+                assert (one in found) == (other in found), "the radius tells them apart"
+                if one in found:
                     assert found[one]["distance_m"] == found[other]["distance_m"]
                     # Neighbours in the list, and always in the order of their creation.
                     assert order.index(other) - order.index(one) == 1
 
-    assert searches == 180
     assert 50 < len(learned) <= MAX_TARGETS
     for ride, areas in learned.items():
         assert areas == {(cells[ride].lat, cells[ride].lng)}, "one point, whatever the search"
-    # So the best guess for a home is the centre of its cell, and the corners are far from it.
-    assert min(home.distance_m(area_of(home)) for home in exact) > 0.6 * CELL_M
     calls = await rides.scalar("SELECT nearby_calls FROM api_quotas WHERE member_id=:id", id=spy.id)
-    assert calls == searches
+    assert calls == searches == 180
     # A fourth place to search from has to wait until tomorrow.
     fourth = {"point": body(moved(VENUE, east=3_500))}
     refusal = rides.send("PUT", "/me/location", spy, fourth)
@@ -405,11 +434,11 @@ async def test_nearby_records_are_deleted_when_they_have_no_use(
     counts = (
         "SELECT ARRAY[(SELECT count(*) FROM api_quotas), (SELECT count(*) FROM nearby_exposure)]"
     )
-    await rides.work(service.delete_nearby_records)
-    assert await rides.scalar(counts) == [1, 1]
-    rides.clock.current = rides.event.ends_at - timedelta(seconds=1)
-    await rides.work(service.delete_nearby_records)
-    assert await rides.scalar(counts) == [0, 1]
-    rides.clock.current = rides.event.ends_at
-    await rides.work(service.delete_nearby_records)
-    assert await rides.scalar(counts) == [0, 0]
+    for expected in ([1, 1], [0, 1]):  # Yesterday, and the day before.
+        await rides.execute("UPDATE api_quotas SET day = day - 1")
+        await rides.work(service.delete_nearby_records)
+        assert await rides.scalar(counts) == expected
+    for moment, left in ((rides.event.ends_at - timedelta(seconds=1), 1), (rides.event.ends_at, 0)):
+        rides.clock.current = moment
+        await rides.work(service.delete_nearby_records)
+        assert await rides.scalar("SELECT count(*) FROM nearby_exposure") == left

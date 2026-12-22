@@ -7,7 +7,8 @@ import httpx
 import pytest
 
 from app.modules.membership.models import Member
-from tests.helpers.rides import HOUR, ORIGIN, PICKUP, Rides, refused
+from tests.helpers.rides import HOUR, ORIGIN, PICKUP, Rides, problem, refused
+from tests.integration.test_caronas_races import first_wins
 
 SECOND = timedelta(seconds=1)
 GONE = (404, "booking-not-found")
@@ -135,6 +136,16 @@ async def test_nothing_is_revealed_once_the_event_is_cancelled(rides: Rides) -> 
     booking = await rides.accepted(driver, passenger, await rides.offer(driver))
     await rides.cancel_event()
     await both_refused(rides, booking, driver, passenger)
+
+
+async def test_event_cancelled_then_reveal(rides: Rides, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A reveal that comes during the cancellation waits for it, and then shows nothing."""
+    driver, passenger = await people(rides)
+    booking = await rides.accepted(driver, passenger, await rides.offer(driver))
+    _, answer = await first_wins(
+        rides, monkeypatch, rides.cancel_event, lambda: reveal(rides, driver, booking)
+    )
+    assert problem(answer) == GONE
 
 
 @pytest.mark.parametrize("how", ["blocks", "blocked", "suspend", "delete_account"])

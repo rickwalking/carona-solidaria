@@ -50,9 +50,10 @@ async def test_the_application_registry_builds() -> None:
         "check-commitments": timedelta(days=1),
         "delete-nearby-records": timedelta(days=1),
     }
-    # After an outage the check must see the points before the expiry removes them.
+    # After an outage the checks must see what the expiry cleans up.
     names = [task.name for task in registry.tasks]
-    assert names.index("check-exact-points") < names.index("expire-exact-points")
+    for check in ("check-exact-points", "check-commitments"):
+        assert names.index(check) < names.index("expire-exact-points")
     job = ContinueDeletion(member_id=uuid.uuid7())
     message, subscriptions = registry.resolve(job.to_queue())
     assert message == job

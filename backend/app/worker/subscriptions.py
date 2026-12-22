@@ -69,10 +69,10 @@ def build_registry(settings: WorkerSettings, http: httpx.AsyncClient) -> Registr
     registry.subscribe(EventCancelled, caronas.on_event_cancelled)
     registry.subscribe(membership.MemberSuspended, caronas.on_member_suspended)
     registry.every(timedelta(minutes=1), "expire-pending-bookings", caronas.expire_pending_bookings)
-    # Before the expiry: after a long outage, it must report the points that lived too long.
+    # The checks run before the expiry: after a long outage, they must see what it cleans up.
     registry.every(timedelta(days=1), "check-exact-points", caronas.check_exact_points)
-    registry.every(timedelta(minutes=15), "expire-exact-points", caronas.expire_exact_points)
     registry.every(timedelta(days=1), "check-commitments", caronas.check_commitments)
+    registry.every(timedelta(minutes=15), "expire-exact-points", caronas.expire_exact_points)
     registry.every(timedelta(days=1), "delete-nearby-records", caronas.delete_nearby_records)
     for event in AWAITING_NOTIFICATIONS:
         registry.subscribe(event, discard_until_cs_009)

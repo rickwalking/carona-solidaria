@@ -364,3 +364,20 @@ async def test_commitment_drift_is_reported_and_not_repaired(
         assert error["count"] == 3
         assert set(error["offers"]) == {offer, cancelled}
         assert error["bookings"] == [booking]
+
+
+async def test_expiry_leaves_a_drift_to_the_check(
+    rides: Rides, caplog: pytest.LogCaptureFixture
+) -> None:
+    """It must neither repair a missing commitment, nor fail if the leg is taken meanwhile: one
+    broken ride would then keep the exact points of everybody."""
+    driver, passenger = await rides.member(), await rides.member()
+    offer = await rides.offer(driver)
+    booking = await rides.accepted(driver, passenger, offer, direction="round_trip")
+    await rides.execute_as_owner("DELETE FROM event_commitments")
+    second = await rides.offer(driver)
+    rides.clock.current = rides.event.ends_at + 2 * HOUR
+    assert await expire(rides) == set()
+    (error,) = await errors(rides, caplog, caronas.check_commitments)
+    assert (error["offers"], error["bookings"]) == ([offer], [booking])
+    assert await rides.status(RideOffer, second) == "open"

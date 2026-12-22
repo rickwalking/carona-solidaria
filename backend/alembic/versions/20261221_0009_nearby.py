@@ -1,4 +1,4 @@
-"""Nearby search: daily quota and who was shown to whom
+"""Nearby search: daily quota and who was shown to whom; narrower commitment triggers
 
 Revision ID: 0009
 Revises: 0006
@@ -10,8 +10,6 @@ import sqlalchemy as sa
 
 from alembic import op
 
-# 0007 and 0008 belong to stories that are not merged yet: whoever lands second re-points
-# `down_revision`, so that there is one head.
 revision: str = "0009"
 down_revision: str | None = "0006"
 branch_labels: str | Sequence[str] | None = None
@@ -22,8 +20,25 @@ GRANTS = {
     "nearby_exposure": "SELECT, INSERT, DELETE",
 }
 
+# Which columns a commitment depends on. An update of any other one, such as the expiry of an
+# exact point, must not touch the commitments: it would repair a drift that has to be reported.
+COMMITMENT_TRIGGERS = {
+    "ride_offers": ("sync_offer_commitment", "status, direction, event_id, driver_id"),
+    "bookings": ("sync_booking_commitment", "status, legs, event_id, passenger_id"),
+}
+
+
+def _sync_on(updates: dict[str, str]) -> None:
+    for table, (function, _) in COMMITMENT_TRIGGERS.items():
+        op.execute(f"DROP TRIGGER sync_commitment ON public.{table}")
+        op.execute(
+            f"CREATE TRIGGER sync_commitment AFTER INSERT OR {updates[table]} OR DELETE"
+            f" ON public.{table} FOR EACH ROW EXECUTE FUNCTION public.{function}()"
+        )
+
 
 def upgrade() -> None:
+    _sync_on({table: f"UPDATE OF {columns}" for table, (_, columns) in COMMITMENT_TRIGGERS.items()})
     op.create_table(
         "api_quotas",
         sa.Column("member_id", sa.Uuid(), nullable=False),
@@ -64,5 +79,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    _sync_on(dict.fromkeys(COMMITMENT_TRIGGERS, "UPDATE"))
     for table in reversed(GRANTS):
         op.drop_table(table)
