@@ -1,0 +1,13 @@
+%%{init: {"themeCSS": ".cluster-label { translate: -340px 0; }"}}%%
+flowchart TB
+    routes["app/<br/>routes only (Expo Router)"] --> features
+    subgraph src["src/"]
+        features["features/<br/>auth, boot, events, home-area,<br/>inbox, notifications, profile, rides"]
+        ui["ui/<br/>design system, drawn with SVG"]
+        lib["lib/<br/>session, storage, location,<br/>notifications, linking, analytics"]
+        apic["api/<br/>one client: token, refresh, retries"]
+        gen["api/generated/<br/>from the OpenAPI contract"]
+        i18n["i18n/<br/>pt-BR texts"]
+    end
+    features --> ui & lib & gen & i18n
+    gen --> apic --> lib

@@ -1,0 +1,6 @@
+flowchart LR
+    r["router.py<br/>HTTP only"] --> s["service.py<br/>use cases, transactions"]
+    s --> m["models.py<br/>aggregates and their rules"]
+    s --> p["repository.py<br/>the only SQL and PostGIS"]
+    p --> d[("PostgreSQL")]
+    s -->|"same transaction"| q[["pgmq"]]
