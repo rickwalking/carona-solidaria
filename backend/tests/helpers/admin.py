@@ -115,6 +115,16 @@ class Console:
         member = await self.member(role, is_test=is_test)
         return member, await self.session(member)
 
+    async def drive(self, event_id: uuid.UUID, driver: Member) -> None:
+        """A ride offer, whatever the ride rules say."""
+        await self.server.execute(
+            "INSERT INTO ride_offers (id, event_id, driver_id, is_test, direction, seats_total,"
+            " departure_at, vehicle_description, status, created_at) VALUES (uuidv7(), :event,"
+            " :driver, false, 'to_event', 3, now(), 'Gol', 'open', now())",
+            event=event_id,
+            driver=driver.id,
+        )
+
     # --- requests -----------------------------------------------------------------------
 
     async def get(self, path: str, token: str | None = None) -> httpx.Response:

@@ -13,14 +13,18 @@ import type {
   ConsentUpdate,
   MemberRead,
   MemberUpdate,
+  NotificationPreferencesRead,
+  NotificationPreferencesUpdate,
 } from '../../model';
 
 import {
   getExportMeResponseMock,
   getGetMeResponseMock,
+  getGetMyNotificationPreferencesResponseMock,
   getGrantConsentResponseMock,
   getRestoreMeResponseMock,
   getUpdateMeResponseMock,
+  getUpdateMyNotificationPreferencesResponseMock,
 } from './me.faker';
 
 export {
@@ -28,6 +32,8 @@ export {
   getUpdateMeResponseMock,
   getGrantConsentResponseMock,
   getExportMeResponseMock,
+  getGetMyNotificationPreferencesResponseMock,
+  getUpdateMyNotificationPreferencesResponseMock,
   getRestoreMeResponseMock,
 } from './me.faker';
 
@@ -157,6 +163,56 @@ export const getExportMeMockHandler = (
   );
 };
 
+export const getGetMyNotificationPreferencesMockHandler = (
+  overrideResponse?:
+    | NotificationPreferencesRead
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<NotificationPreferencesRead> | NotificationPreferencesRead),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/v1/me/notification-preferences',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getGetMyNotificationPreferencesResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getUpdateMyNotificationPreferencesMockHandler = (
+  overrideResponse?:
+    | NotificationPreferencesRead
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, NotificationPreferencesUpdate>>[0],
+      ) => Promise<NotificationPreferencesRead> | NotificationPreferencesRead),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<PathParams, NotificationPreferencesUpdate>(
+    '*/api/v1/me/notification-preferences',
+    async (
+      info: Parameters<HttpResponseResolver<PathParams, NotificationPreferencesUpdate>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getUpdateMyNotificationPreferencesResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
 export const getRestoreMeMockHandler = (
   overrideResponse?:
     MemberRead | ((info: Parameters<HttpResponseResolver>[0]) => Promise<MemberRead> | MemberRead),
@@ -184,5 +240,7 @@ export const getMeMock = () => [
   getWithdrawConsentMockHandler(),
   getGrantConsentMockHandler(),
   getExportMeMockHandler(),
+  getGetMyNotificationPreferencesMockHandler(),
+  getUpdateMyNotificationPreferencesMockHandler(),
   getRestoreMeMockHandler(),
 ];

@@ -270,6 +270,7 @@ async def test_every_own_account_mutation_is_limited_per_member(world: World, st
     assert len(mutations) >= 5
     if status == "pending":  # Only for approved members, so the gate answers first.
         mutations.remove(("PUT", "/me/location"))
+        mutations.remove(("POST", "/me/inbox/read"))
     for method, path in mutations:
         response = await world.api.call(method, path, session["access_token"], {})
         assert problem(response) == (429, "rate-limited"), (method, path)

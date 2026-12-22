@@ -17,13 +17,20 @@ from sqlalchemy import (
     false,
     func,
     text,
+    true,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, CITEXT
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, composite, mapped_column, relationship
 
 from app.core.errors import AppError
 from app.core.identity import Provider, VerifiedIdentity
-from app.modules.membership.events import MemberSuspended
+from app.modules.membership.events import (
+    MemberApproved,
+    MemberOnboarded,
+    MemberRejected,
+    MemberSuspended,
+    RoleGranted,
+)
 from app.shared.clock import local_date
 from app.shared.events import RecordsEvents
 from app.shared.ids import new_id
@@ -37,6 +44,8 @@ RESTORE_WINDOW = timedelta(days=30)
 PENDING_LIFETIME = timedelta(days=30)
 # A rejected one is kept so that the same sign-in cannot register again, but not for ever.
 REJECTED_LIFETIME = timedelta(days=365)
+# The member is warned this long before that.
+EXPIRY_NOTICE = timedelta(days=7)
 SUBJECT_HASH_RETENTION = timedelta(days=365)
 # The admin console: how long a session lasts, how fresh a provider sign-in must be for the
 # high-impact actions, and how many admins there may be (plan, OPEN-6).
@@ -208,6 +217,15 @@ class BirthDate:
         return "BirthDate(<redacted>)"
 
 
+@dataclass(frozen=True, slots=True)
+class NotificationPreferences:
+    """The two kinds of notice that a member can turn off (EC-N1). Notices about their own
+    rides and account are always on."""
+
+    discovery: bool = True
+    announcements: bool = True
+
+
 def _enum(enum: type[StrEnum], name: str) -> Enum:
     return Enum(enum, name=name, values_callable=lambda e: [member.value for member in e])
 
@@ -323,6 +341,10 @@ class Member(RecordsEvents, UUIDPrimaryKey, Base):
     purged_at: Mapped[datetime | None]
     # Only on a tombstone that a safety report points at (ADR 0009).
     sso_subject_hashes: Mapped[list[str] | None] = mapped_column(ARRAY(String))
+    notification_preferences: Mapped[NotificationPreferences] = composite(
+        mapped_column("notify_discovery", default=True, server_default=true()),
+        mapped_column("notify_announcements", default=True, server_default=true()),
+    )
     created_at: Mapped[datetime] = mapped_column(default=_utc_now)
     updated_at: Mapped[datetime] = mapped_column(default=_utc_now, onupdate=_utc_now)
 
@@ -368,6 +390,7 @@ class Member(RecordsEvents, UUIDPrimaryKey, Base):
         if self.missing_consents:
             raise ConsentsMissingError
         self.name, self.phone, self.birth_date = name, phone.value, birth_date.value
+        self.record_event(MemberOnboarded(member_id=self.id))
 
     def check_can_onboard(self, birth_date: BirthDate, now: datetime) -> None:
         self._refuse_during_deletion()
@@ -406,6 +429,7 @@ class Member(RecordsEvents, UUIDPrimaryKey, Base):
     def approve(self, by: Member, current_versions: dict[ConsentKind, str], now: datetime) -> None:
         self._admit(MemberStatus.PENDING, by, current_versions)
         self.approved_by, self.approved_at = by.id, now
+        self.record_event(MemberApproved(member_id=self.id))
 
     def reactivate(self, by: Member, current_versions: dict[ConsentKind, str]) -> None:
         """Lift a suspension, whatever its reason."""
@@ -458,6 +482,7 @@ class Member(RecordsEvents, UUIDPrimaryKey, Base):
         if self.status is not MemberStatus.PENDING:
             raise InvalidMemberTransitionError
         self.status, self.rejected_at = MemberStatus.REJECTED, now
+        self.record_event(MemberRejected(member_id=self.id))
 
     def reset_to_pending(self, by: Member, now: datetime) -> None:
         """A rejected member gets another review, and the whole time to wait for it."""
@@ -481,6 +506,8 @@ class Member(RecordsEvents, UUIDPrimaryKey, Base):
         ):
             raise RoleNotAllowedError
         self.role = role
+        if is_grant:
+            self.record_event(RoleGranted(member_id=self.id, granted_by=by.id))
         return not is_grant
 
     def check_cohort_change(self, by: Member) -> None:
@@ -572,6 +599,7 @@ class Member(RecordsEvents, UUIDPrimaryKey, Base):
         self.status_before_deletion = self.purge_due_at = self.suspension_reason = None
         self.rejected_at = None
         self.role = Role.MEMBER
+        self.notification_preferences = NotificationPreferences()
         self.sso_subject_hashes = subject_hashes
 
 

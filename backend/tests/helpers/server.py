@@ -2,14 +2,19 @@
 
 import asyncio
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from typing import Any
 
 import httpx
 from fastapi import FastAPI
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
 
 from app.core.access_tokens import AccessClaims
 from app.modules.membership.models import Member
@@ -61,6 +66,14 @@ class Server:
         async with owner.begin() as connection:
             await connection.execute(text(statement), values)
         await owner.dispose()
+
+    async def work[*Args](
+        self, task: Callable[[AsyncSession, *Args], Awaitable[None]], *args: *Args
+    ) -> None:
+        """Run a handler or a task as the worker does: its own session, then a commit."""
+        async with self.sessions() as session:
+            await task(session, *args)
+            await session.commit()
 
     async def until_blocked(self, count: int = 1) -> None:
         """Wait until `count` connections wait for a lock."""
