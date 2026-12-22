@@ -58,6 +58,7 @@
     "whatsapp": "WhatsApp",
     "cancel": "Cancelar reserva",
     "change": "Mudar",
+    "preparing": "Preparando o arquivo",
     "respond": "Responder"
   },
   "error": "Algo deu errado do nosso lado. Tente de novo em alguns minutos.",
@@ -93,7 +94,13 @@
   "progress": { "asked": "Pedido", "accepted": "Aceito", "done": "Concluído" },
   "continue": "Continue: onde você vai esperar",
   "offline": { "toggle": "Ligar ou desligar a conexão" },
-  "row": { "open": "Notificações", "plain": "Localização", "detail": "Ativadas" },
+  "row": {
+    "open": "Notificações",
+    "plain": "Localização",
+    "detail": "Ativadas",
+    "region": "Sua região",
+    "missing": "Ainda não definida"
+  },
   "carToggle": "Mudar os lugares ocupados",
   "badge": "2 para responder"
 }

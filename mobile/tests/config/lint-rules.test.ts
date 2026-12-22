@@ -85,6 +85,9 @@ const RESTRICTED = [
   '@react-native-async-storage/async-storage',
   '@react-native-google-signin/google-signin',
   'expo-apple-authentication',
+  'expo-file-system',
+  'expo-file-system/legacy',
+  'expo-sharing',
 ];
 
 VIOLATIONS.push(
@@ -153,6 +156,7 @@ const ALLOWED: [file: string, code: string][] = [
   ['src/lib/analytics/x.ts', imports('@react-native-firebase/analytics')],
   ['src/lib/session/x.ts', imports('./tokens')],
   ['src/api/client.ts', imports('@/lib/session/tokens')],
+  ['src/lib/export/x.ts', imports('expo-sharing')],
 ];
 
 const toCase = ([file, code]: readonly [string, string, ...string[]]) => ({ file, code });

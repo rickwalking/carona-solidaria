@@ -17,6 +17,8 @@ interface LineActionProps {
   /** For minor and destructive actions: thin line, medium weight. */
   quiet?: boolean;
   busy?: boolean;
+  /** Instead of "Enviando", when nothing is being sent. */
+  busyLabel?: string;
   error?: string | null | undefined;
   /** Opens a page or a place outside the app. */
   role?: 'button' | 'link';
@@ -31,6 +33,7 @@ export function LineAction({
   onPress,
   quiet = false,
   busy = false,
+  busyLabel,
   error,
   role = 'button',
   accessibilityLabel,
@@ -41,7 +44,7 @@ export function LineAction({
   const { pressed, focused, handlers } = usePressState();
   const resting = quiet ? layout.lineThin : layout.lineAction;
   const thickness = pressed && !busy ? (quiet ? PRESSED_QUIET : PRESSED) : resting;
-  const text = busy ? t('sending') : label;
+  const text = busy ? (busyLabel ?? t('sending')) : label;
   return (
     <View style={[styles.hug, style]}>
       <Pressable

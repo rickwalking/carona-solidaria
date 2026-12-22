@@ -13,6 +13,9 @@ const HOME = {
   approved: '/(app)/(tabs)/events',
 } as const satisfies Record<Exclude<SessionStatus, 'booting'>, Href>;
 
+/** S-65 for a member without the tabs. An approved member has it in the settings. */
+const DELETE_ACCOUNT = '/(pending)/delete-account';
+
 /** Where a session status starts. Null while the status is not known yet. */
 export function homeFor(status: SessionStatus) {
   return status === 'booting' ? null : HOME[status];
@@ -20,6 +23,7 @@ export function homeFor(status: SessionStatus) {
 
 function isAllowed(status: Exclude<SessionStatus, 'booting'>, segments: readonly string[]) {
   const [group, screen] = segments;
+  const path = `/${segments.join('/')}`;
   switch (status) {
     case 'approved':
       return group === '(app)';
@@ -27,9 +31,12 @@ function isAllowed(status: Exclude<SessionStatus, 'booting'>, segments: readonly
       return group === '(auth)' && screen !== 'onboarding';
     case 'needs_onboarding':
       return group === '(auth)' && screen === 'onboarding';
+    case 'pending':
+    case 'rejected':
+      return path === HOME[status] || path === DELETE_ACCOUNT;
     default:
-      // Each account status has exactly one screen.
-      return `/${segments.join('/')}` === HOME[status];
+      // Each other account status has exactly one screen.
+      return path === HOME[status];
   }
 }
 

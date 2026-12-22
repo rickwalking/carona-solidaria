@@ -14,6 +14,8 @@ export const IDEMPOTENCY_HEADER = 'Idempotency-Key';
 export const ME_PATH = '/api/v1/me';
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+/** They say that `/me` has changed. */
+const STATUS_PROBLEMS = new Set<string>(['member-not-approved', 'consent-required']);
 /** A 401 here is the answer itself, not an expired access token. */
 const NO_REFRESH_PATHS = new Set(['/api/v1/auth/sso', REFRESH_PATH]);
 
@@ -49,8 +51,9 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
   if (response.ok) return parseBody<T>(response);
 
   const problem = readProblem(response);
-  // The member lost (or never had) approval: re-read `/me` and let the gate move the user.
-  if (problem.status === 403 && problem.type === 'member-not-approved' && pathname !== ME_PATH) {
+  // The member lost (or never had) approval, or withdrew a consent on another phone: re-read
+  // `/me`, so the gate can move the user and the profile shows what is missing.
+  if (problem.status === 403 && STATUS_PROBLEMS.has(problem.type) && pathname !== ME_PATH) {
     requestSessionRevalidation();
   }
   throw problem;

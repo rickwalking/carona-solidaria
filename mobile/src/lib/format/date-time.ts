@@ -50,6 +50,10 @@ export const formatWeekday = (date: Date): string => withDot(weekdayShort.format
 export const formatDayAndMonth = (date: Date): string =>
   `${formatDay(date)} de ${withDot(monthShort.format(date))}`;
 
+/** "10 de jan. de 2027", for dates that can be years ago. */
+export const formatFullDate = (date: Date): string =>
+  `${formatDayAndMonth(date)} de ${isoDate(date).slice(0, 4)}`;
+
 /** For a screen reader: "domingo, 10 de janeiro". */
 export const speakDate = (date: Date): string =>
   `${weekdayLong.format(date)}, ${dayAndMonthLong.format(date)}`;

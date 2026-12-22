@@ -51,6 +51,7 @@ function seed(client: QueryClient) {
       { items: [{ first_name: 'Paulo', phone: PHONE, pickup_point: point }] },
     ],
     [['/api/v1/me/inbox'], { items: [{ kind: 'booking', body: PHONE }] }],
+    [['/api/v1/me/export'], { profile: { name: 'Maria', phone: PHONE } }],
     [['/api/v1/me/location'], { area_point: point }],
     [['/api/v1/me/notification-preferences'], { push: true }],
     [[`/api/v1/events/${EVENT_ID}/offers/nearby`, point], { items: [{ distance_km: 2, point }] }],

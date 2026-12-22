@@ -2,6 +2,7 @@ export {
   formatDate,
   formatDay,
   formatDayAndMonth,
+  formatFullDate,
   formatTime,
   formatWeekday,
   isSameDay,

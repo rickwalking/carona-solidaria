@@ -30,3 +30,14 @@ it('lets approved members anywhere in the app group, and nobody else', () => {
   expect(gateRedirect('approved', ['(app)', 'event', '[id]'])).toBeNull();
   expect(gateRedirect('pending', ['(app)', 'event', '[id]'])).toBe('/(pending)/awaiting-approval');
 });
+
+it('has the deletion for who waits or was refused, and for nobody else without the tabs', () => {
+  const [route, own] = [
+    ['(pending)', 'delete-account'],
+    ['(app)', 'settings', 'delete-account'],
+  ];
+  const allowed = (path: string[]) =>
+    HOMES.map(([status]) => status).filter((status) => gateRedirect(status, path) === null);
+  expect(allowed(route)).toEqual(['pending', 'rejected']);
+  expect(allowed(own)).toEqual(['approved']);
+});

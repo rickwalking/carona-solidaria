@@ -19,6 +19,7 @@ import {
   url,
 } from '../support/server';
 import { signedInAs } from '../support/session';
+import { readStep } from '../support/time';
 import { loadUiFirst } from '../support/ui';
 
 // Whole flows, measured for coverage on a busy machine.
@@ -91,17 +92,34 @@ describe('S-20, waiting for approval', () => {
     await open();
     await heading('Cadastro enviado');
     await press('Excluir meu cadastro');
+    await heading('Excluir minha conta');
     expect(screen.getByText(/^Sua conta é excluída agora/)).toBeOnTheScreen();
+    // Only an approved member has rides.
+    expect(screen.queryByText(/caronas/)).toBeNull();
+    await press('Continuar');
     await press('Cancelar');
-    expect(screen.queryByText(/^Sua conta é excluída agora/)).toBeNull();
+    await heading('Cadastro enviado');
     expect(deleted).not.toHaveBeenCalled();
 
     await press('Excluir meu cadastro');
+    await heading('Excluir minha conta');
+    await press('Continuar');
+    await readStep();
     await press('Excluir minha conta');
     await heading('Carona Solidária');
     expect(deleted).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('alert')).toHaveTextContent('Sua conta foi excluída.');
   });
+});
+
+it('S-21 leads to the deletion too', async () => {
+  await signedInAs('rejected');
+  await open();
+  await heading('Cadastro não aprovado');
+  await press('Excluir meus dados');
+  expect(await heading('Excluir minha conta')).toBeOnTheScreen();
+  await press('Voltar');
+  expect(await heading('Cadastro não aprovado')).toBeOnTheScreen();
 });
 
 it('S-21 says what to do, and nothing about how long data is kept', async () => {

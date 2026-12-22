@@ -79,6 +79,11 @@ Look and rules: `_bmad-output/design/DESIGN.md`; reference pictures next to it.
   `EventsScreen` takes the next ride (CS-019) and `EventScreen` the offers and choices (CS-017) as a
   prop; `onClosed` of the latter handles `event-closed`.
 
+- `src/features/profile`: S-60 and S-63 to S-65. A row of S-60 for a screen of another story appears
+  when `app/(app)/(tabs)/profile/index.tsx` gives its address (`ProfileLinks`). `DeleteAccountScreen`
+  is the only way to delete, also from S-20 and S-21.
+- Files leave the app only through `src/lib/export`, which deletes them afterwards and at each start.
+
 ## Rules
 
 - Tokens live only in `expo-secure-store`. Never in AsyncStorage, logs, Sentry or state
