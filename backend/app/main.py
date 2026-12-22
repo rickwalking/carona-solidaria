@@ -18,6 +18,7 @@ from app.core.system.router import router as system_router
 from app.modules.caronas.router import router as caronas_router
 from app.modules.events.router import router as events_router
 from app.modules.membership.router import auth, me
+from app.modules.notifications.router import devices, inbox
 from app.personal_data import build_holders
 from app.web.router import pages
 
@@ -57,5 +58,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(me, prefix=API_PREFIX)
     app.include_router(events_router, prefix=API_PREFIX)
     app.include_router(caronas_router, prefix=API_PREFIX)
+    app.include_router(devices, prefix=API_PREFIX)
+    app.include_router(inbox, prefix=API_PREFIX)
     mount_console(app)
     return app

@@ -627,7 +627,8 @@ async def test_entry_point_exit_codes(database: Database, sessions: Sessions) ->
     }
     async with python("-m", "app.worker", env=env) as first:
         assert first.stdout is not None
-        assert b"worker ready" in await asyncio.wait_for(first.stdout.readline(), PATIENCE)
+        for line in (b"pushes are off", b"worker ready"):
+            assert line in await asyncio.wait_for(first.stdout.readline(), PATIENCE)
         async with python("-m", "app.worker", env=env) as second:
             output, _ = await asyncio.wait_for(second.communicate(), PATIENCE)
         assert second.returncode == 1

@@ -8,6 +8,7 @@ import type { AccountExportOther } from './accountExportOther';
 import type { ConsentExport } from './consentExport';
 import type { IdentityExport } from './identityExport';
 import type { MemberRead } from './memberRead';
+import type { NotificationPreferencesRead } from './notificationPreferencesRead';
 import type { SessionExport } from './sessionExport';
 
 /**
@@ -19,6 +20,7 @@ export interface AccountExport {
   created_at: string;
   generated_at: string;
   identities: IdentityExport[];
+  notification_preferences: NotificationPreferencesRead;
   /** Data of the other parts of the app. */
   other: AccountExportOther;
   profile: MemberRead;

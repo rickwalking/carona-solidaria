@@ -112,6 +112,9 @@ class WorkerSettings(AppleSettings):
     # from CS-010 on). Changing it voids them.
     subject_hash_pepper: SigningKey | None = None
 
+    # Expo push service. Without it nothing is pushed: notices are in the inbox only.
+    expo_access_token: Annotated[SecretStr, Field(min_length=1)] | None = None
+
     @model_validator(mode="after")
     def _check_purge(self) -> Self:
         bucket = (

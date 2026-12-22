@@ -85,6 +85,22 @@ class MemberUpdate(BaseModel):
     phone: BrazilianPhone | None = None
 
 
+class NotificationPreferencesUpdate(BaseModel):
+    """A field left out, or null, keeps its value."""
+
+    discovery: bool | None = None
+    announcements: bool | None = None
+
+
+class NotificationPreferencesRead(BaseModel):
+    """What the member can turn off. Notices about their rides and account are always on."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    discovery: bool = Field(description="Rides and requests near the member, for their events.")
+    announcements: bool = Field(description="New events, and events that moved.")
+
+
 class ConsentRead(BaseModel):
     """The latest state of one kind. `current_version` is the one to accept."""
 
@@ -153,6 +169,7 @@ class AccountExport(BaseModel):
     created_at: datetime
     approved_at: datetime | None
     rejected_at: datetime | None
+    notification_preferences: NotificationPreferencesRead
     identities: list[IdentityExport]
     consents: list[ConsentExport]
     sessions: list[SessionExport]

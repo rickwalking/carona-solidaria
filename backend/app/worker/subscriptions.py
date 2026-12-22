@@ -7,36 +7,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import build_apple
 from app.core.purge_ledger import build_purge_ledger
+from app.core.push import build_push_client
 from app.core.settings import WorkerSettings
 from app.core.system.audit import purge_old_entries
 from app.core.system.idempotency import purge_idempotency_keys
 from app.modules.caronas import service as caronas
-from app.modules.events.service import EventCancelled
+from app.modules.events.service import EventCancelled, EventPublished, EventRescheduled
 from app.modules.membership import service as membership
+from app.modules.notifications.service import NotificationTasks
 from app.personal_data import build_holders
 from app.shared.clock import SystemClock
-from app.shared.events import DomainEvent
+from app.worker.alerts import Alerts
 from app.worker.dead_letters import purge_discarded
 from app.worker.registry import Registry
-
-# TODO(CS-009): Notifications reacts to these. Replace `discard_until_cs_009` with its handlers,
-# event by event, and delete it together with this list.
-AWAITING_NOTIFICATIONS: tuple[type[DomainEvent], ...] = (
-    caronas.RideOfferCreated,
-    caronas.RideOfferChanged,
-    caronas.RideOfferCancelled,
-    caronas.RideRequestCreated,
-    caronas.SeatRequested,
-    caronas.RideInvited,
-    caronas.BookingAccepted,
-    caronas.BookingDeclined,
-    caronas.BookingCancelled,
-)
-
-
-async def discard_until_cs_009(session: AsyncSession, event: DomainEvent) -> None:
-    """TEMPORARY: does nothing, on purpose, and logs nothing. Without a handler these events
-    would be retried, dead-lettered and alerted on."""
 
 
 def build_deletion_tasks(
@@ -50,6 +33,39 @@ def build_deletion_tasks(
         settings.subject_hash_pepper,
         clock,
     )
+
+
+def subscribe_notifications(registry: Registry, tasks: NotificationTasks) -> None:
+    async def on_event_cancelled(session: AsyncSession, event: EventCancelled) -> None:
+        """One transaction: once the rides have ended, nothing tells whose they were."""
+        rides = caronas.RideDirectory.on(session, SystemClock())
+        participants = await rides.participants(event.church_event_id)
+        await caronas.on_event_cancelled(session, event)
+        await tasks.tell_event_cancelled(session, event, participants)
+
+    registry.subscribe(EventCancelled, on_event_cancelled)
+    registry.subscribe(EventPublished, tasks.on_event_published)
+    registry.subscribe(EventRescheduled, tasks.on_event_rescheduled)
+    registry.subscribe(membership.MemberOnboarded, tasks.on_member_onboarded)
+    registry.subscribe(membership.MemberApproved, tasks.on_member_approved)
+    registry.subscribe(membership.MemberRejected, tasks.on_member_rejected)
+    registry.subscribe(membership.RoleGranted, tasks.on_role_granted)
+    registry.subscribe(membership.DeletionStepFailed, tasks.on_deletion_step_failed)
+    registry.subscribe(caronas.SeatRequested, tasks.on_seat_requested)
+    registry.subscribe(caronas.RideInvited, tasks.on_ride_invited)
+    registry.subscribe(caronas.BookingAccepted, tasks.on_booking_accepted)
+    registry.subscribe(caronas.BookingDeclined, tasks.on_booking_declined)
+    registry.subscribe(caronas.BookingCancelled, tasks.on_booking_cancelled)
+    registry.subscribe(caronas.RideOfferCreated, tasks.on_offer_created)
+    registry.subscribe(caronas.RideOfferChanged, tasks.on_offer_changed)
+    registry.subscribe(caronas.RideOfferCancelled, tasks.on_offer_cancelled)
+    registry.subscribe(caronas.RideRequestCreated, tasks.on_request_created)
+    registry.every(timedelta(minutes=1), "release-waiting-notices", tasks.release_waiting)
+    registry.every(timedelta(minutes=1), "resolve-stale-pushes", tasks.resolve_stale)
+    registry.every(timedelta(minutes=15), "check-push-receipts", tasks.check_receipts)
+    registry.every(timedelta(hours=1), "warn-expiring-accounts", tasks.warn_expiring_accounts)
+    registry.every(timedelta(days=1), "report-push-outcomes", tasks.report_outcomes)
+    registry.every(timedelta(days=1), "delete-old-notices", tasks.delete_old)
 
 
 def build_registry(settings: WorkerSettings, http: httpx.AsyncClient) -> Registry:
@@ -68,9 +84,9 @@ def build_registry(settings: WorkerSettings, http: httpx.AsyncClient) -> Registr
     registry.every(timedelta(hours=1), "purge-idempotency-keys", purge_idempotency_keys)
     registry.every(timedelta(days=1), "purge-audit-log", purge_old_entries)
     registry.every(timedelta(days=1), "purge-discarded-messages", purge_discarded)
-    registry.subscribe(EventCancelled, caronas.on_event_cancelled)
     registry.subscribe(membership.MemberSuspended, caronas.on_member_suspended)
     registry.every(timedelta(minutes=1), "expire-pending-bookings", caronas.expire_pending_bookings)
-    for event in AWAITING_NOTIFICATIONS:
-        registry.subscribe(event, discard_until_cs_009)
+    subscribe_notifications(
+        registry, NotificationTasks(build_push_client(settings, http), Alerts(), SystemClock())
+    )
     return registry

@@ -53,7 +53,7 @@ The app cannot check two-step verification: neither provider reports it. A perso
       year.
 - [ ] An admin gave the role in the console: member page → **Mudar papel**. There can be 3
       admins at most.
-- [ ] Until the console sends a notice by itself (CS-009), the admin tells the other admins.
+- [ ] The other admins get a notice of every role that is given to a real member, also when a test account with a role becomes a real one. If one of them did not expect it, they ask the admin who gave it. Nobody is told when a role is taken away.
 
 ## The first admin
 

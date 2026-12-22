@@ -1,0 +1,76 @@
+{
+  "member_onboarded": {
+    "title": "Novo cadastro",
+    "body": "Há um novo cadastro aguardando aprovação."
+  },
+  "member_approved": {
+    "title": "Cadastro aprovado",
+    "body": "Seu cadastro foi aprovado. Boas-vindas!"
+  },
+  "member_rejected": {
+    "title": "Cadastro analisado",
+    "body": "Seu cadastro foi analisado. Toque para ver."
+  },
+  "account_expiring": {
+    "title": "Cadastro pendente",
+    "body": "Seu cadastro ainda não foi aprovado e será apagado em até 7 dias."
+  },
+  "deletion_failed": {
+    "title": "Exclusão de conta com problema",
+    "body": "Uma etapa da exclusão de uma conta falhou. Veja no painel."
+  },
+  "role_granted": {
+    "title": "Nova permissão concedida",
+    "body": "Uma pessoa recebeu uma nova função na coordenação. Confira no painel."
+  },
+  "seat_requested": {
+    "title": "Novo pedido de lugar",
+    "body": "Você recebeu um novo pedido de lugar."
+  },
+  "ride_invited": {
+    "title": "Convite de carona",
+    "body": "Ofereceram um lugar para você. Toque para responder."
+  },
+  "booking_accepted": {
+    "title": "Carona confirmada",
+    "body": "Sua carona foi confirmada. Toque para ver."
+  },
+  "booking_declined": {
+    "title": "Pedido respondido",
+    "body": "Não foi possível desta vez. Toque para ver."
+  },
+  "booking_cancelled": {
+    "title": "Carona cancelada",
+    "body": "Uma reserva de carona foi cancelada. Toque para ver."
+  },
+  "offer_changed": {
+    "title": "Mudança na sua carona",
+    "body": "Sua carona mudou. Toque para conferir."
+  },
+  "offer_cancelled": {
+    "title": "Carona cancelada",
+    "body": "Uma carona sua foi cancelada. Toque para ver."
+  },
+  "event_cancelled": {
+    "title": "Evento cancelado",
+    "body": "Um evento com carona sua foi cancelado."
+  },
+  "event_published": {
+    "title": "Novo evento",
+    "body": "Há um novo evento. Toque para ver."
+  },
+  "event_rescheduled": {
+    "title": "Evento remarcado",
+    "body": "Um evento com carona sua mudou de horário. Toque para ver."
+  },
+  "offers_nearby": {
+    "title": "Caronas perto de você",
+    "body": "Há uma nova carona perto de você para um evento.",
+    "body_many": "Há $count novas caronas perto de você para um evento."
+  },
+  "requests_nearby": {
+    "title": "Pedidos de carona perto de você",
+    "body": "Há um novo pedido de carona perto de você para um evento.",
+    "body_many": "Há $count novos pedidos de carona perto de você para um evento."
+  }
+}

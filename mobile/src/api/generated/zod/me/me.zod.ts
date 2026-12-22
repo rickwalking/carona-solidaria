@@ -201,6 +201,14 @@ export const ExportMeResponse = zod
         subject: zod.string(),
       }),
     ),
+    notification_preferences: zod
+      .object({
+        announcements: zod.boolean().describe('New events, and events that moved.'),
+        discovery: zod.boolean().describe('Rides and requests near the member, for their events.'),
+      })
+      .describe(
+        'What the member can turn off. Notices about their rides and account are always on.',
+      ),
     other: zod
       .record(zod.string(), zod.record(zod.string(), zod.unknown()))
       .describe('Data of the other parts of the app.'),
@@ -258,6 +266,35 @@ export const ExportMeResponse = zod
     ),
   })
   .describe('Everything the app keeps about the caller (LGPD Art. 18).');
+
+/**
+ * Which optional notices the caller gets.
+ * @summary Get Notification Preferences
+ */
+export const GetMyNotificationPreferencesResponse = zod
+  .object({
+    announcements: zod.boolean().describe('New events, and events that moved.'),
+    discovery: zod.boolean().describe('Rides and requests near the member, for their events.'),
+  })
+  .describe('What the member can turn off. Notices about their rides and account are always on.');
+
+/**
+ * Turn the optional notices on or off.
+ * @summary Update Notification Preferences
+ */
+export const UpdateMyNotificationPreferencesBody = zod
+  .object({
+    announcements: zod.union([zod.boolean(), zod.null()]).optional(),
+    discovery: zod.union([zod.boolean(), zod.null()]).optional(),
+  })
+  .describe('A field left out, or null, keeps its value.');
+
+export const UpdateMyNotificationPreferencesResponse = zod
+  .object({
+    announcements: zod.boolean().describe('New events, and events that moved.'),
+    discovery: zod.boolean().describe('Rides and requests near the member, for their events.'),
+  })
+  .describe('What the member can turn off. Notices about their rides and account are always on.');
 
 /**
  * Cancel the deletion. The account gets its earlier status back; cancelled rides do not

@@ -115,7 +115,7 @@ async def test_create_stores_utc_and_the_creator() -> None:
     event = repository.events[created.id]
     assert (event.created_by, event.is_test, event.is_active) == (creator, True, True)
     assert (event.starts_at, event.starts_at.tzinfo) == (NOW + timedelta(days=1), UTC)
-    assert repository.calls == ["lock member", "commit"]
+    assert repository.calls == ["lock member", "publish", "commit"]
 
 
 @pytest.mark.parametrize(

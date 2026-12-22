@@ -320,6 +320,7 @@ async def test_withdrawing_church_membership_suspends_and_ends_every_session() -
     member = await world.member_of(first)
     await world.service.onboard(member.id, onboarding())
     member.status = APPROVED
+    world.repository.messages.clear()
 
     await world.service.withdraw_consent(member.id, ConsentKind.CHURCH_MEMBERSHIP)
     assert (member.status, member.suspension_reason) == (
