@@ -54,8 +54,8 @@ The project is in development and has not been released yet.
 | Notifications and inbox                                    | Built       |
 | Coordinator console                                        | Built       |
 | Blocks, reports and no-shows: API and console              | Built       |
-| Blocks, reports and no-shows: screens in the app           | In progress |
-| Repeating an offer, ride reminders                         | In progress |
+| Blocks, reports and no-shows: screens in the app           | Built       |
+| Repeating an offer, ride reminders                         | Built       |
 | Store release: accounts, keys, checks on real phones       | To do       |
 | Production server, backups and restore test                | To do       |
 
