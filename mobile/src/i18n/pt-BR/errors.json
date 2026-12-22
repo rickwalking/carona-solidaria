@@ -1,5 +1,7 @@
 {
   "network": "Sem conexão com a internet. Verifique e tente de novo.",
+  "load": "Não conseguimos carregar agora. Verifique sua conexão e tente de novo.",
+  "unavailable": "O serviço está com instabilidade. Tente de novo em alguns minutos.",
   "server": "Algo deu errado do nosso lado. Tente de novo em alguns minutos.",
   "too-many-requests": "Muitas tentativas seguidas. Espere um minuto e tente de novo.",
   "member-not-approved": "Seu cadastro ainda não foi aprovado.",

@@ -9,6 +9,9 @@ const MAX_READ_RETRIES = 2;
 /** Events change rarely; they stay readable for a day without a connection. */
 export const EVENTS_POLICY = { staleTime: 5 * 60_000, gcTime: CACHE_MAX_AGE };
 
+/** Rides change with every answer of somebody. Not stored on the device until CS-019. */
+export const RIDES_POLICY = { staleTime: 30_000, gcTime: CACHE_MAX_AGE };
+
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {

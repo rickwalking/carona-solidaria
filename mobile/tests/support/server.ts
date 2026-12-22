@@ -29,7 +29,13 @@ export const configHandler = (changes: object = {}, etag = '"1"') =>
       : HttpResponse.json({ ...CONFIG, ...changes }, { headers: { ETag: etag } }),
   );
 
-export const server = setupServer(configHandler());
+const noItems = () => HttpResponse.json({ items: [], next_cursor: null });
+
+export const server = setupServer(
+  configHandler(),
+  http.get(url('/api/v1/events'), noItems),
+  http.get(url('/api/v1/me/rides'), noItems),
+);
 
 export function problem(status: number, type?: string) {
   return HttpResponse.json(

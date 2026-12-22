@@ -1,8 +1,65 @@
+import { useRouter } from 'expo-router';
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { View } from 'react-native';
 
-import { PlaceholderScreen } from '@/ui/placeholder-screen';
+import { devotionalFor, useConfigStore } from '@/lib/config/app-config';
+import { EmptyState, EventRow, Heading, Screen } from '@/ui';
 
-export function EventsScreen() {
+import { figureOf, groupByWeek, involvementIn } from './event';
+import { DataMessage, NothingYet, usePullToRefresh } from './load-state';
+import { useEvents, useMyRides } from './queries';
+import { useNow } from './use-now';
+
+interface EventsScreenProps {
+  /** In the header: "Sua próxima carona" (CS-019). */
+  nextRide?: ReactNode;
+}
+
+/** S-30 */
+export function EventsScreen({ nextRide }: EventsScreenProps) {
   const { t } = useTranslation('events');
-  return <PlaceholderScreen title={t('title')} />;
+  const events = useEvents();
+  const rides = useMyRides();
+  const refreshControl = usePullToRefresh([events, rides]);
+  return (
+    <Screen
+      title={t('title')}
+      refreshControl={refreshControl}
+      message={events.data && <DataMessage events={events} rides={rides} />}
+      content={events.data ? <EventList /> : <NothingYet query={events} />}
+    >
+      {nextRide}
+    </Screen>
+  );
+}
+
+function EventList() {
+  const { t } = useTranslation('events');
+  const router = useRouter();
+  const config = useConfigStore((state) => state.config);
+  const events = useEvents().data?.items ?? [];
+  const rides = useMyRides().data?.items ?? [];
+  const weeks = groupByWeek(events, useNow());
+  const devotional = devotionalFor(config, 'empty_state');
+  const open = (id: string) => router.push({ pathname: '/event/[id]', params: { id } });
+  if (weeks.length === 0) {
+    return <EmptyState devotional={devotional}>{t('empty')}</EmptyState>;
+  }
+  return weeks.map((group) => (
+    <View key={group.week}>
+      <Heading>{t(`weeks.${group.week}`)}</Heading>
+      {group.events.map(({ id, title, starts_at, venue_name }) => (
+        <EventRow
+          key={id}
+          title={title}
+          startsAt={new Date(starts_at)}
+          venue={venue_name}
+          figure={figureOf(title)}
+          involvement={involvementIn(rides.find(({ event }) => event.id === id))}
+          onPress={() => open(id)}
+        />
+      ))}
+    </View>
+  ));
 }

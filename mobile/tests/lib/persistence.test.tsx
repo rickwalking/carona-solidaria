@@ -7,7 +7,11 @@ import {
 import { render, screen, waitFor } from '@testing-library/react-native';
 import { Text } from 'react-native';
 
-import { getGetEventQueryKey, getListEventsQueryKey } from '@/api/generated/endpoints';
+import {
+  getGetEventQueryKey,
+  getListEventsQueryKey,
+  getListMyRidesQueryKey,
+} from '@/api/generated/endpoints';
 import { MemberCache } from '@/lib/query/member-cache';
 import { queryClient } from '@/lib/query/client';
 import { clearStoredCache, persistOptionsFor } from '@/lib/query/persistence';
@@ -42,7 +46,10 @@ function seed(client: QueryClient) {
     [DETAIL, { ...event, organizer_phone: PHONE }],
     [['/api/v1/config'], { support_contact: PHONE }],
     [['/api/v1/me'], { name: 'Maria', phone: PHONE, email: 'maria@example.org' }],
-    [['/api/v1/me/rides'], { items: [{ first_name: 'Paulo', phone: PHONE, pickup_point: point }] }],
+    [
+      getListMyRidesQueryKey(),
+      { items: [{ first_name: 'Paulo', phone: PHONE, pickup_point: point }] },
+    ],
     [['/api/v1/me/inbox'], { items: [{ kind: 'booking', body: PHONE }] }],
     [['/api/v1/me/location'], { area_point: point }],
     [['/api/v1/me/notification-preferences'], { push: true }],
