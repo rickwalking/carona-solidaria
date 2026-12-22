@@ -267,10 +267,10 @@ describe('S-22, the download of the own data', () => {
     await press('Sair');
     await waitFor(() => expect(ending).toHaveBeenCalled());
     await answer();
+    expectNothingShared();
     // Still on the screen, where it cannot be started again.
     expect(screen.getByRole('header', { name: 'Conta suspensa' })).toBeOnTheScreen();
     expect(screen.queryByRole('button', { name: DOWNLOAD })).toBeNull();
-    expectNothingShared();
     await act(async () => end());
     await heading('Carona Solidária');
     expectNothingShared();
