@@ -11,6 +11,8 @@ import { AppText, ErrorText, OfflineMessage, Screen } from '@/ui';
 interface AboutPersonProps {
   title: string;
   offlineText: string;
+  /** Something is being sent, and its answer belongs on this page: "Voltar" waits for it. */
+  busy?: boolean;
   children: (booking: BookingRead, name: string) => ReactNode;
 }
 
@@ -18,7 +20,7 @@ interface AboutPersonProps {
  * A page about the other person of a booking of mine, which is the only way to name them to the
  * API. It says the same for every booking, also when one of the two blocked the other.
  */
-export function AboutPerson({ title, offlineText, children }: AboutPersonProps) {
+export function AboutPerson({ title, offlineText, busy = false, children }: AboutPersonProps) {
   const { t } = useTranslation('errors');
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -27,7 +29,11 @@ export function AboutPerson({ title, offlineText, children }: AboutPersonProps) 
   const { data: booking, error } = query;
   const isGone = !isId(id) || (error instanceof ApiProblem && error.status === 404);
   const name = booking && nameOf(booking);
-  const onBack = () => (router.canGoBack() ? router.back() : router.replace('/events'));
+  const onBack = () => {
+    if (busy) return;
+    if (router.canGoBack()) router.back();
+    else router.replace('/events');
+  };
   return (
     <Screen
       title={title}

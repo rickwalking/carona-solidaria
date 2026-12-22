@@ -6,6 +6,7 @@ import * as Sentry from '@sentry/react-native';
 import { act, screen, userEvent, waitFor } from '@testing-library/react-native';
 import * as SecureStore from 'expo-secure-store';
 import { http, HttpResponse } from 'msw';
+import { router } from 'expo-router';
 import { Linking } from 'react-native';
 
 import type { BlockRead, BookingRead, OfferRead } from '@/api/generated/model';
@@ -303,7 +304,7 @@ describe('S-71, blocking', () => {
     expect(screen.queryByText('Lúcia')).toBeNull();
   });
 
-  it('empties the offer of that person, where the booking was opened from', async () => {
+  it('goes past the offer of that person to the list', async () => {
     phone.api.offers = [nearby(51)];
     answers('block');
     await open(EVENT);
@@ -311,9 +312,59 @@ describe('S-71, blocking', () => {
     await press('Ver minha reserva');
     await press('Bloquear: Marcos');
     await press('Bloquear Marcos');
-    expect(await screen.findByText(GONE)).toBeOnTheScreen();
+    expect(await heading('Caronas oferecidas')).toBeOnTheScreen();
     await settle();
     expect(screen.queryByText(/Marcos/)).toBeNull();
+    expect(screen.queryByText(GONE)).toBeNull();
+  });
+
+  it('stays on the page until the answer is there', async () => {
+    const answer = held();
+    phone.api.on('post', '/api/v1/bookings/:id/block', async () => {
+      await answer.wait;
+      return problem(500);
+    });
+    await open(PAGE);
+    await press('Bloquear: Marcos');
+    await press('Bloquear Marcos');
+    await press('Voltar');
+    await answer.release();
+    // Otherwise the member would believe that it was done.
+    expect(await screen.findByText(/^Algo deu errado do nosso lado/)).toBeOnTheScreen();
+    await press('Voltar');
+    expect(await screen.findByText('Seu motorista')).toBeOnTheScreen();
+  });
+
+  it('closes no other page when the member left by the way back of the phone', async () => {
+    const answer = held();
+    phone.api.on('post', '/api/v1/bookings/:id/block', async () => {
+      await answer.wait;
+      return noContent();
+    });
+    await open(EVENT);
+    await press(/^Reserva com Marcos/);
+    await press('Bloquear: Marcos');
+    await press('Bloquear Marcos');
+    await act(async () => router.back());
+    await screen.findByText('Seu motorista');
+    await answer.release();
+    expect(await screen.findByText(GONE)).toBeOnTheScreen();
+    await press('Voltar');
+    expect(await heading('Caronas oferecidas')).toBeOnTheScreen();
+  });
+
+  it('forgets the contact when the answer was lost', async () => {
+    answers('block', () => HttpResponse.error());
+    await open(PAGE);
+    await screen.findByText(NUMBER);
+    server.use(http.get(url('/api/v1/bookings/:id/reveal'), () => problem(404)));
+    await press('Bloquear: Marcos');
+    await press('Bloquear Marcos');
+    await screen.findByText(/^Sem conexão com a internet\./);
+    await settle();
+    expect(memory()).not.toContain(REVEAL.phone);
+    await press('Voltar');
+    expect(await screen.findByText('O contato não está disponível agora.')).toBeOnTheScreen();
   });
 
   it('comes back to my offer after a report as well', async () => {
@@ -355,10 +406,9 @@ describe('S-71, blocking', () => {
     await press('Mais opções: José');
     await press('Bloquear: José');
     await press('Bloquear José');
-    await button('Voltar');
+    await screen.findByText(/^Nenhum pedido por enquanto\./);
     await press('Voltar');
-    await heading('Pedidos de carona').catch(() => undefined);
-    await settle();
+    expect(await screen.findByText('Nenhum pedido perto de você por enquanto.')).toBeOnTheScreen();
     expect(screen.queryByRole('button', { name: /^José/ })).toBeNull();
     await answer.release();
   });
@@ -391,34 +441,6 @@ describe('S-71, blocking', () => {
 });
 
 describe('nobody learns of a block', () => {
-  /** Everything that is read on the way, with these answers of the API. */
-  const readAll = async () => {
-    jest.setSystemTime(new Date('2027-01-10T08:20:00-03:00'));
-    const read: string[][] = [];
-    await open(PAGE);
-    await screen.findByText('Seu motorista');
-    await settle();
-    read.push(texts());
-    await press('Não compareceu: Marcos');
-    await press('Marcar que Marcos não apareceu');
-    await waitFor(() => expect(phone.api.calls).toHaveLength(1));
-    await settle();
-    read.push(texts());
-    await press('Denunciar: Marcos');
-    await choose('Outro');
-    await press('Enviar denúncia');
-    await waitFor(() => expect(phone.api.calls).toHaveLength(2));
-    await settle();
-    read.push(texts());
-    await press('Bloquear também');
-    await button('Bloquear Marcos');
-    read.push(texts());
-    await screen.unmount();
-    queryClient.clear();
-    phone.api.calls = [];
-    return read;
-  };
-
   it('reads the same when the API refuses a hidden pair and an unknown booking', async () => {
     const refused = [];
     for (const type of ['booking-not-found', 'offer-not-found', undefined]) {
@@ -445,12 +467,43 @@ describe('nobody learns of a block', () => {
     }
   });
 
-  it('says the same for the first time and for a repeated report, block or mark', async () => {
-    for (const what of ['no-show', 'reports'] as const) answers(what);
-    const first = await readAll();
-    const again = await readAll();
-    expect(again).toEqual(first);
-    expect(first.flat().join()).not.toMatch(/bloqueou|já (foi|tem)|outra vez/i);
+  it('says the same for a first and for a repeated mark, report and block', async () => {
+    jest.setSystemTime(new Date('2027-01-10T08:20:00-03:00'));
+    for (const what of ['no-show', 'reports', 'block'] as const) answers(what);
+    const read = { mark: [] as string[][], report: [] as string[][], block: [] as string[][] };
+    await open(PAGE);
+    await screen.findByText(NUMBER);
+    for (let times = 0; times < 2; times += 1) {
+      await press('Não compareceu: Marcos');
+      await press('Marcar que Marcos não apareceu');
+      await screen.findByText(/^Registro enviado/);
+      read.mark.push(texts());
+      await later(6_500);
+      await press('Denunciar: Marcos');
+      await choose('Outro');
+      await press('Enviar denúncia');
+      await screen.findByText(/^Denúncia enviada/);
+      read.report.push(texts());
+      await press('Voltar');
+      await button('Denunciar: Marcos');
+    }
+    await screen.unmount();
+    for (let times = 0; times < 2; times += 1) {
+      await open(`${PAGE}/block`);
+      await button('Bloquear Marcos');
+      read.block.push(texts());
+      await press('Bloquear Marcos');
+      await heading('Eventos');
+      await settle();
+      read.block.push(texts());
+      await screen.unmount();
+    }
+    expect(read.mark[1]).toEqual(read.mark[0]);
+    expect(read.report[1]).toEqual(read.report[0]);
+    expect(read.block.slice(2)).toEqual(read.block.slice(0, 2));
+    expect(phone.api.calls.map(({ path }) => path.split('/').at(-1))).toEqual([
+      ...['no-show', 'reports', 'no-show', 'reports', 'block', 'block'],
+    ]);
   });
 });
 
@@ -660,6 +713,7 @@ it('lets nothing out of a report, a block or a mark', async () => {
     ]);
     expect(left).not.toMatch(/Dirigiu|celular|Marcos|blocked-now|98765/);
     expect(left).not.toMatch(/"(safety|harassment)"/);
+    expect(JSON.stringify(events)).not.toContain(RIDE.id);
   } finally {
     await stop();
     logs.forEach((spy) => spy.mockRestore());
@@ -670,7 +724,6 @@ describe.each([390, 320])('has room for large text on a %i dp screen', (width) =
   it('S-70 and S-71', async () => {
     await open(`${PAGE}/report`);
     await choose('Segurança');
-    await press('Enviar denúncia').catch(() => undefined);
     await expectRoomForLargeText(width);
     await screen.unmount();
     await open(`${PAGE}/block`);

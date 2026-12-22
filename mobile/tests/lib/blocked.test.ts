@@ -1,4 +1,6 @@
-import { QueryClient } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { renderHook } from '@testing-library/react-native';
+import { createElement, type ReactNode } from 'react';
 
 import {
   getFindNearbyOffersQueryKey,
@@ -6,6 +8,7 @@ import {
   getRevealBookingQueryKey,
 } from '@/api/generated/endpoints';
 import type { BookingRead, EventRides, NearbyOffers } from '@/api/generated/model';
+import { useKeepBooking, useKeepOffer } from '@/features/rides/queries';
 import {
   forgetBlocked,
   hideBlocked,
@@ -88,11 +91,40 @@ it('changes every list that is loaded: rides, those that just ended, and nearby'
 
 it('remembers nobody after an unblock or a sign-out', () => {
   const nearby = { items: [{ driver: MARCOS.counterpart }] } as NearbyOffers;
-  for (const forget of [() => forgetBlocked(client), () => client.clear()]) {
+  for (const forget of [() => forgetBlocked(client, 'Marcos'), () => client.clear()]) {
     hideBlocked(client, MARCOS);
     expect(nearbyWithoutBlocked(client, nearby).items).toEqual([]);
     forget();
     expect(nearbyWithoutBlocked(client, nearby).items).toHaveLength(1);
     expect(ids(ridesWithoutBlocked(client, rides(MARCOS)))).toEqual([MARCOS.id]);
   }
+});
+
+it('still hides the others after one unblock', () => {
+  const lucia = { ...AGAIN, counterpart: { first_name: 'Lúcia', tile: 9 } };
+  hideBlocked(client, MARCOS);
+  hideBlocked(client, lucia);
+  forgetBlocked(client, 'Marcos');
+  expect(ids(ridesWithoutBlocked(client, rides(MARCOS, lucia)))).toEqual([MARCOS.id]);
+});
+
+it('is not undone by the late answer to another change', async () => {
+  const mine = offer({ seats_total: 4, bookings: [] });
+  client.setQueryData(RIDES, {
+    items: [ridesFor(event(1, '2027-01-10'), { offers: [mine] })],
+    next_cursor: null,
+  });
+  hideBlocked(client, MARCOS);
+  const wrapper = ({ children }: { children: ReactNode }) =>
+    createElement(QueryClientProvider, { client }, children);
+  const { result } = await renderHook(
+    () => ({ booking: useKeepBooking(), offer: useKeepOffer() }),
+    { wrapper },
+  );
+  const shown = () => client.getQueryData<{ items: EventRides[] }>(RIDES)?.items[0]?.offers[0];
+  result.current.booking(MARCOS);
+  expect(shown()).toMatchObject({ bookings: [], seats_taken: 0 });
+  const answer = { ...mine, notes: 'x', seats_taken: 2, bookings: [MARCOS] };
+  result.current.offer(answer, ridesFor(event(1, '2027-01-10'), {}).event);
+  expect(shown()).toMatchObject({ notes: 'x', bookings: [], seats_taken: 0 });
 });

@@ -114,6 +114,13 @@ export function routeName(route: string): string {
     .join('/');
 }
 
+const UUID = /[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}/gi;
+/** The address of a request, without the ids of members and bookings. */
+const scrubUrl = (url: string) => scrubText(url).replace(UUID, '[id]');
+
+/** That there was a report, a block or a no-show is nobody's business, whatever the ids say. */
+const SAFETY_PATH = /\/(?:reports|block|blocks|no-show)\/?(?:[?#]|$)/i;
+
 const HTTP_CATEGORIES = new Set(['fetch', 'xhr', 'http']);
 
 /** `beforeBreadcrumb`: null drops the breadcrumb. */
@@ -136,10 +143,11 @@ export function scrubBreadcrumb(breadcrumb: Breadcrumb): Breadcrumb | null {
     );
   } else if (category !== undefined && HTTP_CATEGORIES.has(category)) {
     const { method, status_code: status, url } = data as Record<string, unknown>;
+    if (typeof url === 'string' && SAFETY_PATH.test(url)) return null;
     base.data = {
       method,
       status_code: status,
-      ...(typeof url === 'string' && { url: scrubText(url) }),
+      ...(typeof url === 'string' && { url: scrubUrl(url) }),
     };
   } else {
     base.data = scrubData(data);
@@ -156,7 +164,7 @@ function scrubEvent<T extends Event>(event: T): T {
     if (key === 'exception') result[key] = scrubException(event.exception);
     else result[key] = STRUCTURAL_KEYS.has(key) ? value : scrubData(value);
   }
-  if (request?.url !== undefined) result.request = { url: scrubText(request.url) };
+  if (request?.url !== undefined) result.request = { url: scrubUrl(request.url) };
   if (breadcrumbs) {
     // Breadcrumbs of the native SDKs never went through `beforeBreadcrumb`.
     result.breadcrumbs = breadcrumbs.map(scrubBreadcrumb).filter((crumb) => crumb !== null);

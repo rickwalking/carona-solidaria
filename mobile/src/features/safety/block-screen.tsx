@@ -1,13 +1,16 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
+import { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AccessibilityInfo } from 'react-native';
 
 import { blockCounterpart, getListMyBlocksQueryKey } from '@/api/generated/endpoints';
 import type { BookingRead } from '@/api/generated/model';
 import { problemMessageKey } from '@/api/problem';
+import { isOutcomeUnknown } from '@/api/use-idempotent-mutation';
 import { useRideAction, type SafetyOrigin } from '@/features/rides';
 import { hideBlocked } from '@/lib/query/blocked';
+import { forgetReveals } from '@/lib/query/rides';
 import { AppText, OnlineSignpost } from '@/ui';
 
 import { AboutPerson } from './about-person';
@@ -15,22 +18,48 @@ import { AboutPerson } from './about-person';
 /** S-71 */
 export function BlockScreen() {
   const { t } = useTranslation('safety');
+  const [busy, setBusy] = useState(false);
   return (
-    <AboutPerson title={t('block.action')} offlineText={t('block.offline')}>
-      {(booking, name) => <Block booking={booking} name={name} />}
+    <AboutPerson title={t('block.action')} offlineText={t('block.offline')} busy={busy}>
+      {(booking, name) => <Block booking={booking} name={name} onBusy={setBusy} />}
     </AboutPerson>
   );
 }
 
-function Block({ booking, name }: { booking: BookingRead; name: string }) {
+/** S-33 of the same person, when the page of the booking was opened from there. */
+const THEIR_OFFER = 'offer/[id]/index';
+
+interface BlockProps {
+  booking: BookingRead;
+  name: string;
+  onBusy: (busy: boolean) => void;
+}
+
+function Block({ booking, name, onBusy }: BlockProps) {
   const { t } = useTranslation(['safety', 'errors']);
   const router = useRouter();
   const client = useQueryClient();
   const { from } = useLocalSearchParams<{ from?: SafetyOrigin }>();
-  /** To the list before: my offer, or whatever led to the page of this booking. */
+  const navigation = useNavigation();
+  // The system's own way back does not wait for the answer.
+  const isHere = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      isHere.current = true;
+      return () => {
+        isHere.current = false;
+      };
+    }, []),
+  );
+  /** To the list before: my offer, or what led to the pages of this person. */
   const leave = () => {
-    if (router.canGoBack()) router.dismiss(from === 'offer' ? 1 : 2);
-    else router.replace('/events');
+    if (!isHere.current) return;
+    if (!router.canGoBack()) {
+      router.replace('/events');
+      return;
+    }
+    const below = navigation.getState()?.routes.at(-3)?.name;
+    router.dismiss(from === 'offer' ? 1 : below === THEIR_OFFER ? 3 : 2);
   };
   const { run, busy, error } = useRideAction(
     (_: void, request) => blockCounterpart(booking.id, request),
@@ -41,6 +70,16 @@ function Block({ booking, name }: { booking: BookingRead; name: string }) {
       leave();
     },
   );
+  const send = async () => {
+    onBusy(true);
+    const failure = await run();
+    onBusy(false);
+    if (failure && isOutcomeUnknown(failure)) {
+      // It may have been done, and then the contact must not stay. If not, it is loaded again.
+      forgetReveals(client, booking.id);
+      void client.invalidateQueries({ queryKey: getListMyBlocksQueryKey() });
+    }
+  };
   return (
     <>
       <AppText>{t('safety:block.effects.hidden')}</AppText>
@@ -54,7 +93,7 @@ function Block({ booking, name }: { booking: BookingRead; name: string }) {
         }
         busy={busy}
         error={error && t(problemMessageKey(error, 'ride'))}
-        onPress={() => void run()}
+        onPress={() => void send()}
       />
     </>
   );

@@ -73,7 +73,7 @@ function Person({ person, onUnblocked }: { person: BlockRead; onUnblocked: () =>
   const { run, busy, error } = useRideAction(
     (_: void, request) => unblockMember(id, request),
     () => {
-      forgetBlocked(client);
+      forgetBlocked(client, first_name);
       client.setQueryData<BlockPage>(
         KEY,
         (old) => old && { ...old, items: old.items.filter((one) => one.member_id !== id) },

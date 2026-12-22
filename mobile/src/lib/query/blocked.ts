@@ -125,5 +125,12 @@ export function hideBlocked(client: QueryClient, { id, counterpart }: BookingRea
   );
 }
 
-/** After an unblock, which can come before the bookings were ended: the API knows best again. */
-export const forgetBlocked = (client: QueryClient): void => client.removeQueries({ queryKey: KEY });
+/**
+ * After an unblock, which can come before the bookings were ended: the API knows best again. It
+ * says only the first name, so everybody of that name is forgotten, and nobody else.
+ */
+export function forgetBlocked(client: QueryClient, firstName: string | null): void {
+  const others = blocksIn(client).filter(({ first_name }) => first_name !== firstName);
+  if (others.length === 0) client.removeQueries({ queryKey: KEY });
+  else client.setQueryData<readonly Block[]>(KEY, others);
+}

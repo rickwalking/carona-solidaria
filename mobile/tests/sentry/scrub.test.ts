@@ -277,3 +277,30 @@ describe('initSentry', () => {
     expect(options?.beforeBreadcrumb?.({ category: 'console' })).toBeNull();
   });
 });
+
+describe('a request in the breadcrumbs', () => {
+  const ID = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
+  const crumb = (path: string, category = 'fetch') =>
+    scrubBreadcrumb({
+      category,
+      data: { method: 'POST', status_code: 204, url: `https://api.example.org/api/v1${path}` },
+    });
+
+  it('has no id of a member or a booking', () => {
+    expect(crumb(`/bookings/${ID}/cancel`)?.data).toEqual({
+      method: 'POST',
+      status_code: 204,
+      url: 'https://api.example.org/api/v1/bookings/[id]/cancel',
+    });
+  });
+
+  it.each([
+    `/bookings/${ID}/reports`,
+    `/bookings/${ID}/block`,
+    `/bookings/${ID}/no-show`,
+    `/members/${ID}/block`,
+    '/me/blocks?limit=100',
+  ])('does not say that there was %s', (path) => {
+    for (const category of ['fetch', 'xhr', 'http']) expect(crumb(path, category)).toBeNull();
+  });
+});
