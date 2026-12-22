@@ -7,7 +7,7 @@ in this order: event, members by id, requests by id, offers by id (plan section 
 
 import logging
 import uuid
-from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping
+from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from http import HTTPStatus
@@ -25,6 +25,7 @@ from app.modules.caronas.events import (
     RideOfferChanged,
     RideOfferCreated,
     RideRequestCreated,
+    SearchLimitReached,
     SeatRequested,
 )
 from app.modules.caronas.models import (
@@ -38,6 +39,7 @@ from app.modules.caronas.models import (
     DirectionMismatchError,
     LocationRequiredError,
     MemberLocation,
+    OfferStatus,
     Party,
     RequestStatus,
     RideOffer,
@@ -111,12 +113,18 @@ __all__ = [
     "BookingAccepted",
     "BookingCancelled",
     "BookingDeclined",
+    "BookingParties",
+    "BookingStatus",
     "CaronasService",
+    "Matches",
+    "Party",
+    "RideDirectory",
     "RideInvited",
     "RideOfferCancelled",
     "RideOfferChanged",
     "RideOfferCreated",
     "RideRequestCreated",
+    "SearchLimitReached",
     "SeatRequested",
     "check_commitments",
     "check_exact_points",
@@ -627,7 +635,7 @@ class CaronasService:
             )
 
         async def read(shown: Shown, cards: Cards) -> list[NearbyOfferPublic]:
-            offers = await self._repository.offers_by_id([ride.ride_id for ride in shown])
+            offers = await self._repository.find_offers([ride.ride_id for ride in shown])
             return [
                 _offer_to_public(offers[ride.ride_id], ride.distance_m, cards[ride.owner_id])
                 for ride in shown
@@ -664,8 +672,8 @@ class CaronasService:
         find: Callable[[datetime], Awaitable[list[Candidate]]],
         read: Callable[[Shown, Cards], Awaitable[list[T]]],
     ) -> list[T]:
-        """Hidden people are left out before anything is
-        counted or cut off, so that nothing tells that they are there (EC-M1)."""
+        """Hidden people are left out before anything is counted or cut off, so that nothing
+        tells that they are there (EC-M1)."""
 
         async def change() -> tuple[list[T], bool]:
             await self._events.require_open(event_id, is_test=member.is_test)
@@ -682,13 +690,16 @@ class CaronasService:
             seen = await self._repository.exposed_to(member.id, event_id)
             shown, new = limit_exposure((ride for ride in found if ride.owner_id in cards), seen)
             self._repository.expose(member.id, event_id, new)
+            # Once per member and event: the count never goes down while searches are possible.
             is_cap_reached = bool(new) and len(seen) + len(new) == MAX_TARGETS
+            if is_cap_reached:
+                reached = SearchLimitReached(member_id=member.id, church_event_id=event_id)
+                await self._repository.publish([reached])
             return await read(shown, cards), is_cap_reached
 
         items, is_cap_reached = await self._repository.run(change)
         if is_cap_reached:
-            # Once per member and event: the count never goes down while searches are possible.
-            # TODO(CS-009): tell the coordinators in the app too. An ERROR reaches Sentry.
+            # The coordinators are told in the app. This reaches Sentry.
             logger.error(
                 "member was shown the most people allowed for an event",
                 extra={"member_id": str(member.id), "event_id": str(event_id)},
@@ -891,6 +902,131 @@ def _offer_to_read(
         bookings=[
             _booking_to_read(offer, b, Party.DRIVER, cards, is_over=is_over) for b in offer.bookings
         ],
+    )
+
+
+# --- for Notifications --------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class BookingParties:
+    booking_id: uuid.UUID
+    is_test: bool
+    driver_id: uuid.UUID
+    passenger_id: uuid.UUID
+    initiated_by: Party
+    # Who left, once the booking is cancelled.
+    ended_by: Party | None
+
+    def member(self, party: Party) -> uuid.UUID:
+        return self.driver_id if party is Party.DRIVER else self.passenger_id
+
+
+@dataclass(frozen=True, slots=True)
+class Matches:
+    """Members who may want to know about a new ride."""
+
+    event_id: uuid.UUID
+    is_test: bool
+    # Who offers, or asks for, the ride.
+    owner_id: uuid.UUID
+    member_ids: Sequence[uuid.UUID]
+
+
+@dataclass(frozen=True, slots=True)
+class Looking:
+    """Pairs of event and member."""
+
+    passengers: Collection[tuple[uuid.UUID, uuid.UUID]]
+    drivers: Collection[tuple[uuid.UUID, uuid.UUID]]
+
+
+class RideDirectory:
+    """Who takes part in which ride: ids and flags, never a place, a text or a name."""
+
+    def __init__(self, repository: CaronasRepository, clock: Clock) -> None:
+        self._repository, self._clock = repository, clock
+
+    @classmethod
+    def on(cls, session: AsyncSession, clock: Clock) -> RideDirectory:
+        return cls(CaronasRepository(session), clock)
+
+    async def booking(self, booking_id: uuid.UUID) -> BookingParties | None:
+        found = await self._repository.find_booking_offer(booking_id)
+        return None if found is None else _parties(found, find_booking(found.bookings, booking_id))
+
+    async def passengers(self, offer_id: uuid.UUID) -> list[BookingParties]:
+        """The accepted passengers of a running offer, or everybody whose booking ended when
+        the offer was cancelled."""
+        offer = (await self._repository.find_offers([offer_id])).get(offer_id)
+        if offer is None:
+            return []
+        if offer.status in RUNNING:
+            concerned = [b for b in offer.bookings if b.status is BookingStatus.ACCEPTED]
+        else:
+            concerned = [
+                b
+                for b in offer.bookings
+                if b.status is BookingStatus.CANCELLED_BY_DRIVER
+                and b.cancelled_at == offer.cancelled_at
+            ]
+        return [_parties(offer, booking) for booking in concerned]
+
+    async def participants(self, church_event_id: uuid.UUID) -> frozenset[uuid.UUID]:
+        """Who drives, rides, waits for an answer or asks for a ride. A clean-up of the event
+        ends all of that, so read it before."""
+        return frozenset(await self._repository.participants(church_event_id))
+
+    async def near_offer(self, offer_id: uuid.UUID) -> Matches | None:
+        """Passengers with an open request that the offer could serve. None once it is not
+        open any more."""
+        offer = (await self._repository.find_offers([offer_id])).get(offer_id)
+        if offer is None or not _takes_passengers(offer, self._clock.now()):
+            return None
+        members = await self._repository.passengers_near(offer)
+        return Matches(offer.event_id, offer.is_test, offer.driver_id, members)
+
+    async def near_request(self, request_id: uuid.UUID) -> Matches | None:
+        """Drivers of open offers with enough seats that could serve the request."""
+        request = await self._repository.find_request(request_id)
+        if request is None or request.status is not RequestStatus.OPEN:
+            return None
+        members = await self._repository.drivers_near(request, self._clock.now())
+        return Matches(request.event_id, request.is_test, request.passenger_id, members)
+
+    async def still_open(self, ride_ids: Collection[uuid.UUID]) -> frozenset[uuid.UUID]:
+        """The offers and requests among them that are still open."""
+        offers = await self._repository.find_offers(ride_ids)
+        now = self._clock.now()
+        taking = {offer.id for offer in offers.values() if _takes_passengers(offer, now)}
+        return frozenset(taking.union(await self._repository.open_requests_among(ride_ids)))
+
+    async def booking_statuses(
+        self, booking_ids: Collection[uuid.UUID]
+    ) -> dict[uuid.UUID, BookingStatus]:
+        return await self._repository.booking_statuses(booking_ids)
+
+    async def looking(self, event_ids: Collection[uuid.UUID]) -> Looking:
+        """Who still asks for a ride to these events, and who still has room."""
+        return Looking(*await self._repository.members_looking(event_ids, self._clock.now()))
+
+
+def _takes_passengers(offer: RideOffer, now: datetime) -> bool:
+    return offer.status is OfferStatus.OPEN and offer.departure_at > now
+
+
+def _parties(offer: RideOffer, booking: Booking) -> BookingParties:
+    ended_by = {
+        BookingStatus.CANCELLED_BY_DRIVER: Party.DRIVER,
+        BookingStatus.CANCELLED_BY_PASSENGER: Party.PASSENGER,
+    }
+    return BookingParties(
+        booking_id=booking.id,
+        is_test=booking.is_test,
+        driver_id=offer.driver_id,
+        passenger_id=booking.passenger_id,
+        initiated_by=booking.initiated_by,
+        ended_by=ended_by.get(booking.status),
     )
 
 

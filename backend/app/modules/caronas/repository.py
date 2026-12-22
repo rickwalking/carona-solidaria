@@ -51,6 +51,9 @@ from app.shared.geo import GeoPoint, GeoPointType
 
 # Deadlock, unique violation and exclusion violation.
 _LOST_RACE = frozenset({"40P01", "23505", "23P01"})
+# How far apart an offer and a request may start and still be told about each other. It is the
+# widest radius of the nearby search (plan section 6).
+MATCH_RADIUS_M = 10_000
 
 
 class RidesBusyError(AppError):
@@ -112,6 +115,10 @@ def _overlaps(
     column: InstrumentedAttribute[Direction], direction: Direction
 ) -> ColumnElement[bool]:
     return column.bool_op("&&")(literal(direction, LegsType))
+
+
+def _near(column: InstrumentedAttribute[GeoPoint | None], area: GeoPoint) -> ColumnElement[bool]:
+    return func.ST_DWithin(column, literal(area, GeoPointType()), MATCH_RADIUS_M)
 
 
 class CaronasRepository:
@@ -425,10 +432,6 @@ class CaronasRepository:
         )
         return bool(await self._session.scalar(select(own)))
 
-    async def offers_by_id(self, ids: Collection[uuid.UUID]) -> dict[uuid.UUID, RideOffer]:
-        rows = await self._session.scalars(select(RideOffer).where(RideOffer.id.in_(ids)))
-        return {offer.id: offer for offer in rows}
-
     async def requests_by_id(self, ids: Collection[uuid.UUID]) -> dict[uuid.UUID, RideRequest]:
         rows = await self._session.scalars(select(RideRequest).where(RideRequest.id.in_(ids)))
         return {request.id: request for request in rows}
@@ -551,6 +554,119 @@ class CaronasRepository:
     async def delete_nearby_records(self, *, over: Collection[uuid.UUID], before: date) -> None:
         await self._session.execute(delete(NearbyExposure).where(NearbyExposure.event_id.in_(over)))
         await self._session.execute(delete(ApiQuota).where(ApiQuota.day < before))
+
+    # --- for Notifications ----------------------------------------------------------------
+    # Distances are between the 500 m areas, never between exact points.
+
+    async def find_offers(self, ids: Collection[uuid.UUID]) -> dict[uuid.UUID, RideOffer]:
+        rows = await self._session.scalars(
+            select(RideOffer).where(RideOffer.id.in_(ids)).execution_options(populate_existing=True)
+        )
+        return {offer.id: offer for offer in rows}
+
+    async def find_booking_offer(self, booking_id: uuid.UUID) -> RideOffer | None:
+        """The offer of a booking, with all its bookings."""
+        return await self._session.scalar(
+            select(RideOffer)
+            .join(Booking, Booking.offer_id == RideOffer.id)
+            .where(Booking.id == booking_id)
+            .execution_options(populate_existing=True)
+        )
+
+    async def find_request(self, request_id: uuid.UUID) -> RideRequest | None:
+        return await self._session.get(RideRequest, request_id, populate_existing=True)
+
+    async def open_requests_among(self, ids: Collection[uuid.UUID]) -> Sequence[uuid.UUID]:
+        rows = await self._session.scalars(
+            select(RideRequest.id).where(
+                RideRequest.id.in_(ids), RideRequest.status == RequestStatus.OPEN
+            )
+        )
+        return rows.all()
+
+    async def booking_statuses(self, ids: Collection[uuid.UUID]) -> dict[uuid.UUID, BookingStatus]:
+        rows = await self._session.execute(
+            select(Booking.id, Booking.status).where(Booking.id.in_(ids))
+        )
+        return {row.id: row.status for row in rows}
+
+    async def members_looking(
+        self, event_ids: Collection[uuid.UUID], now: datetime
+    ) -> tuple[set[tuple[uuid.UUID, uuid.UUID]], set[tuple[uuid.UUID, uuid.UUID]]]:
+        """(event, member) of the open requests, and of the offers with room."""
+        requests = await self._session.execute(
+            select(RideRequest.event_id, RideRequest.passenger_id).where(
+                RideRequest.event_id.in_(event_ids), RideRequest.status == RequestStatus.OPEN
+            )
+        )
+        offers = await self._session.execute(
+            select(RideOffer.event_id, RideOffer.driver_id).where(
+                RideOffer.event_id.in_(event_ids),
+                RideOffer.status == OfferStatus.OPEN,
+                RideOffer.departure_at > now,
+            )
+        )
+        return {(e, m) for e, m in requests}, {(e, m) for e, m in offers}
+
+    async def participants(self, event_id: uuid.UUID) -> Sequence[uuid.UUID]:
+        """Members with a running offer, an active booking or an open request."""
+        rows = await self._session.execute(
+            union(
+                select(RideOffer.driver_id).where(
+                    RideOffer.event_id == event_id, RideOffer.status.in_(RUNNING)
+                ),
+                select(Booking.passenger_id).where(
+                    Booking.event_id == event_id, Booking.status.in_(ACTIVE)
+                ),
+                select(RideRequest.passenger_id).where(
+                    RideRequest.event_id == event_id, RideRequest.status == RequestStatus.OPEN
+                ),
+            )
+        )
+        return rows.scalars().all()
+
+    async def passengers_near(self, offer: RideOffer) -> Sequence[uuid.UUID]:
+        """With an open request for some of the offer's legs that fits in its free seats."""
+        if offer.origin_area_point is None:
+            return []
+        rows = await self._session.scalars(
+            select(RideRequest.passenger_id)
+            .where(
+                RideRequest.event_id == offer.event_id,
+                RideRequest.status == RequestStatus.OPEN,
+                RideRequest.passenger_id != offer.driver_id,
+                _overlaps(RideRequest.legs, offer.direction),
+                RideRequest.seats_needed <= offer.seats_total - offer.seats_taken,
+                _near(RideRequest.pickup_area_point, offer.origin_area_point),
+            )
+            .distinct()
+        )
+        return rows.all()
+
+    async def drivers_near(self, request: RideRequest, now: datetime) -> Sequence[uuid.UUID]:
+        """With an open offer for some of the request's legs that has seats enough."""
+        if request.pickup_area_point is None:
+            return []
+        taken = (
+            select(func.coalesce(func.sum(Booking.seats), 0))
+            .where(Booking.offer_id == RideOffer.id, Booking.status == BookingStatus.ACCEPTED)
+            .scalar_subquery()
+        )
+        directions = [d for d in Direction if d.common(request.direction)]
+        rows = await self._session.scalars(
+            select(RideOffer.driver_id)
+            .where(
+                RideOffer.event_id == request.event_id,
+                RideOffer.status == OfferStatus.OPEN,
+                RideOffer.departure_at > now,
+                RideOffer.driver_id != request.passenger_id,
+                RideOffer.direction.in_(directions),
+                RideOffer.seats_total - taken >= request.seats_needed,
+                _near(RideOffer.origin_area_point, request.pickup_area_point),
+            )
+            .distinct()
+        )
+        return rows.all()
 
     # --- export and purge ----------------------------------------------------------------
 

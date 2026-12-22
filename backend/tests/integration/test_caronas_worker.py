@@ -11,7 +11,6 @@ from app.modules.caronas.models import Booking, RideOffer, RideRequest
 from app.modules.events.service import EventCancelled
 from app.modules.membership.models import Member
 from app.modules.membership.service import MemberSuspended
-from app.worker.subscriptions import discard_until_cs_009
 from tests.helpers.clock import FakeClock
 from tests.helpers.rides import HOUR, ORIGIN, PICKUP, Rides
 
@@ -159,13 +158,6 @@ async def test_bookings_expire_at_the_departure(rides: Rides) -> None:
         await rides.work(caronas.expire_pending_bookings)
         assert await scene.statuses(rides) == ["open", "accepted", "expired", "open", "accepted"]
     assert await rides.published() == before
-
-
-async def test_events_for_notifications_are_dropped_in_silence(
-    rides: Rides, caplog: pytest.LogCaptureFixture
-) -> None:
-    await rides.work(discard_until_cs_009, caronas.RideOfferCreated(offer_id=uuid.uuid7()))
-    assert not caplog.records
 
 
 # --- personal data (ADR 0009) ------------------------------------------------------------

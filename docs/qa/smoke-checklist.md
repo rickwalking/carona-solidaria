@@ -3,6 +3,19 @@
 What has to be tried by hand on a real build, because no automated test can prove it. Stories add
 their checks; CS-023 completes the list and records the run on a preview build.
 
+## Sign-in (CS-015)
+
+| # | Check | Platform | Passed on (build, date) |
+| --- | --- | --- | --- |
+| 1 | **Google sign-in on an iPhone reaches onboarding.** This proves that the patched module compiles and that Google signs our nonce into the token (ADR 0004). The API refuses the token otherwise (401). | iOS | |
+| 2 | Google: choose an account, cancel (no error), sign in a second time with another account | Android, iOS | |
+| 3 | Google without Play Services, or with an old version: a clear message, no crash | Android | |
+| 4 | Apple: the first sign-in brings the name, a later one works without it; cancel; private email | iOS | |
+| 5 | Both buttons in light and dark: same size, label in Portuguese, read by the screen reader | Android, iOS | |
+| 6 | "Sobre você": the keyboard never hides the field in use; name and phone can be autofilled | Android, iOS | |
+| 7 | Terms and privacy pages open; the contact link works with and without the app it needs | Android, iOS | |
+| 8 | An approval while the app is in the background shows the events when it returns | Android, iOS | |
+
 ## Events (CS-016)
 
 **Not done.** No phone or emulator was available. Fill in the last column when a check has passed.

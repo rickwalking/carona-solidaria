@@ -12,6 +12,7 @@ from app.core.identity import Provider
 from app.core.pagination import Cursor
 from app.modules.membership.events import ContinueDeletion
 from app.modules.membership.models import (
+    EXPIRY_NOTICE,
     PENDING_LIFETIME,
     REJECTED_LIFETIME,
     AdminSession,
@@ -75,6 +76,38 @@ class MembershipRepository:
             )
         )
         return {one if other == member_id else other for one, other in rows}
+
+    async def list_blocks(self, member_ids: Collection[uuid.UUID]) -> Sequence[MemberBlock]:
+        """Those where both are among `member_ids`."""
+        blocks = await self._session.scalars(
+            select(MemberBlock).where(
+                MemberBlock.blocker_id.in_(member_ids), MemberBlock.blocked_id.in_(member_ids)
+            )
+        )
+        return blocks.all()
+
+    async def approved_ids(
+        self, *, is_test: bool, roles: Collection[Role] = tuple(Role)
+    ) -> Sequence[uuid.UUID]:
+        query = select(Member.id).where(
+            Member.status == MemberStatus.APPROVED,
+            Member.is_test == is_test,
+            Member.role.in_(roles),
+        )
+        return (await self._session.scalars(query.order_by(Member.id))).all()
+
+    async def expiring_pending(self, now: datetime) -> Sequence[tuple[uuid.UUID, datetime]]:
+        """Pending accounts in their last days, and since when they wait."""
+        rows = await self._session.execute(
+            select(Member.id, Member.pending_since)
+            .where(
+                Member.status == MemberStatus.PENDING,
+                Member.pending_since <= now - (PENDING_LIFETIME - EXPIRY_NOTICE),
+                Member.pending_since > now - PENDING_LIFETIME,
+            )
+            .order_by(Member.pending_since)
+        )
+        return [(row.id, row.pending_since) for row in rows]
 
     async def get_member(self, member_id: uuid.UUID) -> Member | None:
         return await self._session.get(Member, member_id, populate_existing=True)

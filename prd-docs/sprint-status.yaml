@@ -54,7 +54,7 @@ stories:
     depends-on: [CS-007, CS-005]
   CS-009:
     title: "Notifications: devices, push state machine, inbox"
-    status: backlog
+    status: review
     tier: T2
     epic: CS-000
     depends-on: [CS-005, CS-008]
@@ -90,7 +90,7 @@ stories:
     depends-on: [CS-003, CS-002]
   CS-015:
     title: "Mobile sign-in, onboarding and account status"
-    status: backlog
+    status: review
     tier: T3
     epic: CS-000
     depends-on: [CS-014, CS-004, CS-011]

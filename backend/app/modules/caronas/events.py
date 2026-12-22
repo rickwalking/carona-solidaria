@@ -53,3 +53,10 @@ class BookingCancelled(DomainEvent):
     """The booking's status tells which party left."""
 
     booking_id: uuid.UUID
+
+
+class SearchLimitReached(DomainEvent):
+    """A member was shown the most people allowed for a church event (ADR 0005)."""
+
+    member_id: uuid.UUID
+    church_event_id: uuid.UUID

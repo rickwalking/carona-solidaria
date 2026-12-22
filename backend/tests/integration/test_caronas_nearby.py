@@ -12,10 +12,12 @@ import pytest
 from app.modules.caronas import service
 from app.modules.caronas.models import NEARBY_CALLS_PER_DAY
 from app.modules.caronas.privacy import MAX_RESULTS, MAX_TARGETS, area_of
+from app.modules.caronas.repository import CaronasRepository
 from app.modules.membership.models import ConsentKind, Member
 from app.modules.membership.service import MemberSuspended
 from app.shared.geo import GeoPoint
 from tests.helpers.membership import make_member
+from tests.helpers.notices import Notices
 from tests.helpers.rides import HOUR, ORIGIN, PICKUP, VENUE, Rides, problem, refused
 from tests.integration.test_caronas_races import first_wins
 
@@ -284,18 +286,72 @@ async def add_drivers(rides: Rides, places: list[GeoPoint]) -> list[str]:
     return [await add_ride(rides, "offers", place) for place in places]
 
 
-async def test_exposure_cap_alerts_once(
-    rides: Rides, me: Member, caplog: pytest.LogCaptureFixture
-) -> None:
+LIMIT_REACHED = (
+    "SELECT count(*) FROM pgmq.q_domain_events WHERE message->>'type' = 'SearchLimitReached'"
+)
+
+
+async def show_all_but_one(rides: Rides, viewer: Member) -> None:
     others = [make_member(rides.clock.now()) for _ in range(MAX_TARGETS - 1)]
     await rides.add(*others)
     for other in others:
         await rides.execute(
             "INSERT INTO nearby_exposure VALUES (:me, :event, :target)",
-            me=me.id,
+            me=viewer.id,
             event=rides.event.id,
             target=other.id,
         )
+
+
+async def test_coordinators_are_told_of_the_cap_once(
+    rides: Rides, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("app.modules.caronas.service._CLOCK", rides.clock)
+    notices = await Notices.at_noon(rides)
+    # Also when the member is a coordinator: the others are told.
+    viewer, admin = await notices.member(), await notices.member()
+    await notices.change(viewer, role="coordinator")
+    await notices.change(admin, role="admin")
+    await notices.phone(rides.coordinator)
+    await notices.change(await notices.member(is_test=True), role="coordinator")
+    await rides.live_at(viewer, VENUE)
+    await show_all_but_one(rides, viewer)
+    first, _ = await add_drivers(rides, [VENUE, moved(VENUE, north=3_000)])
+    await notices.deliver()
+    notices.push.messages.clear()
+    for again in (False, True):
+        assert ids(await rides.search(viewer)) == [first]
+        await notices.deliver(again=again)
+        assert await notices.inbox() == {
+            (person.id, "search_limit_reached", viewer.id) for person in (admin, rides.coordinator)
+        }
+        assert notices.pushed() == sorted(
+            (str(person.id), "Limite de buscas atingido") for person in (admin, rides.coordinator)
+        )
+    data = [message.data for message in notices.push.messages]
+    assert {(item["ref_type"], item["ref_id"]) for item in data} == {("admin", str(viewer.id))}
+
+
+async def test_nobody_is_shown_without_the_alert(
+    rides: Rides, me: Member, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The message and the record of who was shown are one transaction."""
+    await show_all_but_one(rides, me)
+    await add_drivers(rides, [VENUE])
+    before = await rides.scalar("SELECT count(*) FROM nearby_exposure")
+
+    async def fail(*_: object) -> None:
+        raise ConnectionError
+
+    monkeypatch.setattr(CaronasRepository, "publish", fail)
+    assert (await rides.search(me)).status_code == 500
+    assert await rides.scalar("SELECT count(*) FROM nearby_exposure") == before
+
+
+async def test_exposure_cap_alerts_once(
+    rides: Rides, me: Member, caplog: pytest.LogCaptureFixture
+) -> None:
+    await show_all_but_one(rides, me)
     first, second = await add_drivers(rides, [VENUE, moved(VENUE, north=3_000)])
     await rides.offer(me)
     await rides.request(await rides.member())
@@ -326,6 +382,7 @@ async def test_searches_at_once_cannot_pass_the_cap(rides: Rides, me: Member) ->
     answers = await asyncio.gather(*(rides.search(me, centre) for centre in centres))
     assert len({ride for answer in answers for ride in ids(answer)}) == MAX_TARGETS
     assert await rides.scalar("SELECT count(*) FROM nearby_exposure") == MAX_TARGETS
+    assert await rides.scalar(LIMIT_REACHED) == 1
 
 
 @pytest.mark.parametrize(("kind", "area"), [("offers", "origin"), ("requests", "pickup")])

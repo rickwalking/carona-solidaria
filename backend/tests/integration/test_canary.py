@@ -2,6 +2,7 @@
 search of every store must find nothing (plan decision log, skeptical r4)."""
 
 import logging
+import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime, timedelta
@@ -22,8 +23,10 @@ from app.core.system.audit import Actor, AuditAction, AuditTarget, Change, recor
 from app.core.system.models import IdempotencyKey
 from app.main import create_app
 from app.modules.caronas.privacy import area_of
+from app.modules.events.service import EventPublished
 from app.modules.membership.models import AdminSession, MemberStatus, Role
-from app.modules.membership.service import DeletionTasks
+from app.modules.membership.service import DeletionTasks, MemberApproved
+from app.modules.notifications.service import NotificationTasks
 from app.personal_data import build_holders
 from app.shared.geo import GeoPoint
 from app.worker import subscriptions
@@ -34,6 +37,7 @@ from tests.helpers.http import client_for
 from tests.helpers.membership import make_member
 from tests.helpers.personal_data import RIDES, add_ride, create_rides
 from tests.helpers.providers import make_auth_settings, unreachable
+from tests.helpers.push import FakePush, RecordingAlerts
 from tests.helpers.sentry import CapturingTransport
 from tests.helpers.server import access_token
 from tests.helpers.settings import make_worker_settings
@@ -41,6 +45,7 @@ from tests.helpers.settings import make_worker_settings
 ADDRESS, BROWSER = "203.0.113.77", "CanaryBrowser/9"
 NAME, PHONE, EMAIL = "Canária da Silva", "+5511987650123", "maria@example.com"
 LAT, LNG = -23.561234, -46.655678
+PUSH_TOKEN = "ExponentPushToken[canary-token]"  # noqa: S105 -- not a credential (CS-009)
 BACKUP = "carona_backup"
 HOUR = timedelta(hours=1)
 HOLDERS = (*build_holders(), RIDES)
@@ -58,7 +63,7 @@ async def search(database: Database, name: str = DATABASE) -> dict[str, set[str]
             for lat, lng in ((LAT, LNG), (area.lat, area.lng))
         ]
         canaries = [NAME, PHONE, PHONE[3:], EMAIL, str(LAT), str(LNG), *points, "subject-1"]
-        canaries += [ADDRESS, BROWSER]
+        canaries += [ADDRESS, BROWSER, PUSH_TOKEN]
         tables = await connection.fetch(
             "SELECT oid::regclass::text AS name FROM pg_class WHERE relkind IN ('r', 'p')"
             " AND relnamespace IN ('public'::regnamespace, 'pgmq'::regnamespace)"
@@ -78,6 +83,21 @@ async def count_sessions(database: Database) -> int:
     connection = await asyncpg.connect(database.dsn("postgres"))
     try:
         return int(await connection.fetchval("SELECT count(*) FROM admin_sessions"))
+    finally:
+        await connection.close()
+
+
+async def notices_left(database: Database, name: str = DATABASE) -> list[int]:
+    """These rows hold ids alone, which no search finds. They tell what happened to whom."""
+    connection = await asyncpg.connect(database.dsn("postgres").replace(DATABASE, name))
+    tables = ("device_tokens", "notifications_inbox", "waiting_notices", "notification_deliveries")
+    counts = "SELECT count(*) FROM {} WHERE {} = (SELECT id FROM users WHERE status = 'purged')"
+    try:
+        owner = ("user_id", "user_id", "recipient_id", "recipient_id")
+        return [
+            await connection.fetchval(counts.format(table, column))
+            for table, column in zip(tables, owner, strict=True)
+        ]
     finally:
         await connection.close()
 
@@ -121,6 +141,17 @@ async def ride(api: Api, token: str) -> None:
     for kind in ("offers", "requests"):
         path = f"{events}/{kind}/nearby?lat={LAT}&lng={LNG}&radius_m=10000"
         assert (await api.call("GET", path, token)).status_code == 200
+
+
+async def told(api: Api, token: str, member_id: uuid.UUID) -> None:
+    """A phone, and a notice in every state that is stored."""
+    phone = {"expo_push_token": PUSH_TOKEN, "platform": "ios"}
+    assert (await api.call("POST", "/me/devices", token, phone)).status_code == NO_CONTENT
+    tasks = NotificationTasks(FakePush(), RecordingAlerts(), api.clock)
+    await tasks.on_member_approved(api.session, MemberApproved(member_id=member_id))
+    event_id = await api.session.scalar(text("SELECT id FROM church_events"))
+    await tasks.on_event_published(api.session, EventPublished(church_event_id=event_id))
+    await api.session.commit()
 
 
 async def _create(api: Api, path: str, token: str, body: dict[str, Any]) -> str:
@@ -198,6 +229,7 @@ async def test_nothing_personal_survives_the_purge_or_a_restored_backup(
         )
         await api.session.commit()
         await ride(api, token)
+        await told(api, token, member.id)
         return session
 
     async def leave(api: Api, db: AsyncSession, session: dict[str, str]) -> None:
@@ -210,6 +242,11 @@ async def test_nothing_personal_survives_the_purge_or_a_restored_backup(
         assert len(exported.json()["other"]["admin_sessions"]["sessions"]) == 1
         caronas = exported.json()["other"]["caronas"]
         assert [len(caronas[kind]) for kind in ("offers", "requests", "bookings")] == [1, 1, 1]
+        notices = exported.json()["other"]["notifications"]
+        assert {kind: len(rows) for kind, rows in notices.items()} == dict.fromkeys(
+            ("devices", "inbox", "waiting", "pushes"), 1
+        )
+        assert PUSH_TOKEN not in exported.text
         assert (await api.call("DELETE", "/me", token)).status_code == NO_CONTENT
         # Apple stays down, so that the dead letters and Sentry get something too.
         api.providers.outage = unreachable
@@ -230,7 +267,7 @@ async def test_nothing_personal_survives_the_purge_or_a_restored_backup(
         await engine.dispose()
         seeded = await search(migrated)
         holding = {"users", "identities", "planted_rides", "idempotency_keys", "admin_audit_log"}
-        holding |= {"member_locations", "ride_offers", "ride_requests", "bookings"}
+        holding |= {"member_locations", "ride_offers", "ride_requests", "bookings", "device_tokens"}
         assert holding <= set(seeded), "the search works"
         # Exact point and area, in every table that has both.
         for table in ("member_locations", "ride_offers", "ride_requests", "bookings"):
@@ -249,6 +286,7 @@ async def test_nothing_personal_survives_the_purge_or_a_restored_backup(
         assert dead_letters == 1
         assert await search(migrated) == {}
         assert await count_sessions(migrated) == 0
+        assert await notices_left(migrated) == [0, 0, 0, 0]
 
         # The backup is from before the request, so it still has everything.
         assert await search(migrated, BACKUP) == seeded
@@ -256,11 +294,12 @@ async def test_nothing_personal_survives_the_purge_or_a_restored_backup(
         url = migrated.url("carona_app").replace(DATABASE, BACKUP)
         await cli.replay_purges(make_worker_settings(database_url=url, purge_ledger_dir=tmp_path))
         assert await search(migrated, BACKUP) == {}
+        assert await notices_left(migrated, BACKUP) == [0, 0, 0, 0]
 
     assert any("purges replayed" in line for line in logs)
     assert transport.events, "the dead letter reached Sentry"
     outside = "\n".join([*logs, *map(str, transport.events)])
     outside += "".join(entry.name + entry.body().decode() for entry in await ledger.entries())
-    personal = (NAME, PHONE, PHONE[3:], EMAIL, "subject-1", ADDRESS, BROWSER)
+    personal = (NAME, PHONE, PHONE[3:], EMAIL, "subject-1", ADDRESS, BROWSER, PUSH_TOKEN)
     for canary in (*personal, str(LAT), str(LNG)):
         assert canary not in outside

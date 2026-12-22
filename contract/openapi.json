@@ -40,6 +40,9 @@
             "title": "Identities",
             "type": "array"
           },
+          "notification_preferences": {
+            "$ref": "#/components/schemas/NotificationPreferencesRead"
+          },
           "other": {
             "additionalProperties": {
               "additionalProperties": true,
@@ -78,6 +81,7 @@
           "created_at",
           "approved_at",
           "rejected_at",
+          "notification_preferences",
           "identities",
           "consents",
           "sessions",
@@ -573,6 +577,41 @@
         "title": "Counterpart",
         "type": "object"
       },
+      "DeviceCreate": {
+        "properties": {
+          "expo_push_token": {
+            "maxLength": 200,
+            "pattern": "^Expo(nent)?PushToken\\[[A-Za-z0-9_-]+\\]$",
+            "title": "Expo Push Token",
+            "type": "string"
+          },
+          "platform": {
+            "$ref": "#/components/schemas/Platform"
+          }
+        },
+        "required": [
+          "expo_push_token",
+          "platform"
+        ],
+        "title": "DeviceCreate",
+        "type": "object"
+      },
+      "DeviceRemoval": {
+        "description": "In the body and not in the URL: access logs keep URLs.",
+        "properties": {
+          "expo_push_token": {
+            "maxLength": 200,
+            "pattern": "^Expo(nent)?PushToken\\[[A-Za-z0-9_-]+\\]$",
+            "title": "Expo Push Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expo_push_token"
+        ],
+        "title": "DeviceRemoval",
+        "type": "object"
+      },
       "DevotionalPlacement": {
         "enum": [
           "empty_state",
@@ -896,6 +935,132 @@
           "has_apple_authorization"
         ],
         "title": "IdentityExport",
+        "type": "object"
+      },
+      "InboxItemRead": {
+        "description": "The app writes the text from `kind`, and opens the screen of `ref_type` and `ref_id`.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/NoticeKind"
+          },
+          "read_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Read At"
+          },
+          "ref_id": {
+            "format": "uuid",
+            "title": "Ref Id",
+            "type": "string"
+          },
+          "ref_type": {
+            "$ref": "#/components/schemas/RefType"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "ref_type",
+          "ref_id",
+          "created_at",
+          "read_at"
+        ],
+        "title": "InboxItemRead",
+        "type": "object"
+      },
+      "InboxPage": {
+        "description": "The newest first, for 90 days.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/InboxItemRead"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null on the last page.",
+            "title": "Next Cursor"
+          },
+          "unread_count": {
+            "description": "In the whole inbox, not only on this page.",
+            "title": "Unread Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "unread_count"
+        ],
+        "title": "InboxPage",
+        "type": "object"
+      },
+      "InboxRead": {
+        "description": "Either some items or all of them.",
+        "properties": {
+          "all": {
+            "default": false,
+            "title": "All",
+            "type": "boolean"
+          },
+          "ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "maxItems": 100,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ids"
+          }
+        },
+        "title": "InboxRead",
+        "type": "object"
+      },
+      "InboxUnread": {
+        "properties": {
+          "unread_count": {
+            "title": "Unread Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "unread_count"
+        ],
+        "title": "InboxUnread",
         "type": "object"
       },
       "InvalidParam": {
@@ -1310,6 +1475,82 @@
         "title": "NearbyRequests",
         "type": "object"
       },
+      "NoticeKind": {
+        "description": "The app and `core/texts/push.pt-BR.json` have a text for each.",
+        "enum": [
+          "member_onboarded",
+          "member_approved",
+          "member_rejected",
+          "account_expiring",
+          "deletion_failed",
+          "role_granted",
+          "search_limit_reached",
+          "seat_requested",
+          "ride_invited",
+          "booking_accepted",
+          "booking_declined",
+          "booking_cancelled",
+          "offer_changed",
+          "offer_cancelled",
+          "event_cancelled",
+          "event_published",
+          "event_rescheduled",
+          "offers_nearby",
+          "requests_nearby"
+        ],
+        "title": "NoticeKind",
+        "type": "string"
+      },
+      "NotificationPreferencesRead": {
+        "description": "What the member can turn off. Notices about their rides and account are always on.",
+        "properties": {
+          "announcements": {
+            "description": "New events, and events that moved.",
+            "title": "Announcements",
+            "type": "boolean"
+          },
+          "discovery": {
+            "description": "Rides and requests near the member, for their events.",
+            "title": "Discovery",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "discovery",
+          "announcements"
+        ],
+        "title": "NotificationPreferencesRead",
+        "type": "object"
+      },
+      "NotificationPreferencesUpdate": {
+        "description": "A field left out, or null, keeps its value.",
+        "properties": {
+          "announcements": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Announcements"
+          },
+          "discovery": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Discovery"
+          }
+        },
+        "title": "NotificationPreferencesUpdate",
+        "type": "object"
+      },
       "OfferCreate": {
         "properties": {
           "departure_at": {
@@ -1604,6 +1845,14 @@
         "title": "Party",
         "type": "string"
       },
+      "Platform": {
+        "enum": [
+          "ios",
+          "android"
+        ],
+        "title": "Platform",
+        "type": "string"
+      },
       "PlatformVersions": {
         "properties": {
           "android": {
@@ -1692,6 +1941,17 @@
         ],
         "title": "ReadyRead",
         "type": "object"
+      },
+      "RefType": {
+        "description": "What the app opens (ux-spec 2.4).",
+        "enum": [
+          "booking",
+          "event",
+          "member_status",
+          "admin"
+        ],
+        "title": "RefType",
+        "type": "string"
       },
       "RequestCreate": {
         "properties": {
@@ -3916,6 +4176,124 @@
         ]
       }
     },
+    "/api/v1/me/devices": {
+      "delete": {
+        "description": "Stop the pushes to this device. Call it before signing out.",
+        "operationId": "unregisterDevice",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceRemoval"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`not-authenticated`"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`rate-limited`: 60 mutations per minute per member"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Unregister Device",
+        "tags": [
+          "notifications"
+        ]
+      },
+      "post": {
+        "description": "Send pushes for the caller to this device. A token that somebody else used before on\nthe same phone moves to the caller. Repeating it is harmless.",
+        "operationId": "registerDevice",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`not-authenticated`"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`rate-limited`: 60 mutations per minute per member"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Register Device",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
     "/api/v1/me/export": {
       "get": {
         "description": "Everything the app keeps about the caller, in any account status.",
@@ -3950,6 +4328,183 @@
         "summary": "Export Me",
         "tags": [
           "me"
+        ]
+      }
+    },
+    "/api/v1/me/inbox": {
+      "get": {
+        "description": "The caller's notices of the last 90 days, the newest first.",
+        "operationId": "getInbox",
+        "parameters": [
+          {
+            "description": "`next_cursor` of the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`next_cursor` of the previous page.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InboxPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`not-authenticated`"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`member-not-approved` or `consent-required`"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`validation-error` or `invalid-cursor`"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Inbox",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
+    "/api/v1/me/inbox/read": {
+      "post": {
+        "description": "Mark some items, or all of them, as read. Unknown ids are ignored.",
+        "operationId": "markInboxRead",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InboxRead"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InboxUnread"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`not-authenticated`"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`member-not-approved` or `consent-required`"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`validation-error`, `invalid-idempotency-key` or `idempotency-key-reused`"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`rate-limited`: 60 mutations per minute per member"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`request-in-progress`: repeat it, with the same key"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Mark Inbox Read",
+        "tags": [
+          "notifications"
         ]
       }
     },
@@ -4082,6 +4637,108 @@
         "summary": "Save Location",
         "tags": [
           "caronas"
+        ]
+      }
+    },
+    "/api/v1/me/notification-preferences": {
+      "get": {
+        "description": "Which optional notices the caller gets.",
+        "operationId": "getMyNotificationPreferences",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationPreferencesRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`not-authenticated`"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Notification Preferences",
+        "tags": [
+          "me"
+        ]
+      },
+      "patch": {
+        "description": "Turn the optional notices on or off.",
+        "operationId": "updateMyNotificationPreferences",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotificationPreferencesUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationPreferencesRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`not-authenticated`"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`rate-limited`: 60 mutations per minute per member"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Notification Preferences",
+        "tags": [
+          "me"
         ]
       }
     },

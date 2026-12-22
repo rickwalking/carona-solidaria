@@ -47,6 +47,11 @@ PUBLIC_ROUTES = frozenset(
         # CS-006, ADR 0013: the admin console has its own sessions and its own default-deny
         # test (`tests/integration/test_admin_gate.py`).
         ("*", "/admin"),
+        # CS-009
+        ("POST", "/api/v1/me/devices"),
+        ("DELETE", "/api/v1/me/devices"),
+        ("GET", "/api/v1/me/notification-preferences"),
+        ("PATCH", "/api/v1/me/notification-preferences"),
     }
 )
 

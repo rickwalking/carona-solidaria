@@ -5,7 +5,7 @@ import { useTheme } from '../theme/context';
 import { layout } from '../theme/theme';
 
 /** Fixed by Google's SDK, in dp. The standard size has the same height and is narrower. */
-const WIDE = 312;
+export const WIDE = 312;
 
 interface GoogleButtonProps {
   onPress: () => void;

@@ -7,7 +7,12 @@
 import { faker } from '@faker-js/faker';
 
 import { ConsentKind, MemberStatus, Provider, Role, SuspensionReason } from '../../model';
-import type { AccountExport, ConsentRead, MemberRead } from '../../model';
+import type {
+  AccountExport,
+  ConsentRead,
+  MemberRead,
+  NotificationPreferencesRead,
+} from '../../model';
 
 export const getGetMeResponseMock = (
   overrideResponse: Partial<Extract<MemberRead, object>> = {},
@@ -156,6 +161,10 @@ export const getExportMeResponseMock = (
       subject: faker.string.alpha({ length: { min: 10, max: 20 } }),
     }),
   ),
+  notification_preferences: {
+    announcements: faker.datatype.boolean(),
+    discovery: faker.datatype.boolean(),
+  },
   other: {
     [faker.string.alphanumeric(5)]: {},
   },
@@ -215,6 +224,22 @@ export const getExportMeResponseMock = (
       ]),
     }),
   ),
+  ...overrideResponse,
+});
+
+export const getGetMyNotificationPreferencesResponseMock = (
+  overrideResponse: Partial<Extract<NotificationPreferencesRead, object>> = {},
+): NotificationPreferencesRead => ({
+  announcements: faker.datatype.boolean(),
+  discovery: faker.datatype.boolean(),
+  ...overrideResponse,
+});
+
+export const getUpdateMyNotificationPreferencesResponseMock = (
+  overrideResponse: Partial<Extract<NotificationPreferencesRead, object>> = {},
+): NotificationPreferencesRead => ({
+  announcements: faker.datatype.boolean(),
+  discovery: faker.datatype.boolean(),
   ...overrideResponse,
 });
 

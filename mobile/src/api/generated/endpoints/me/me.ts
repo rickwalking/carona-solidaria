@@ -27,6 +27,8 @@ import type {
   ConsentUpdate,
   MemberRead,
   MemberUpdate,
+  NotificationPreferencesRead,
+  NotificationPreferencesUpdate,
   Problem,
 } from '../../model';
 
@@ -677,6 +679,251 @@ export function useExportMe<
   return withQueryKey(query, queryOptions.queryKey);
 }
 
+export const getGetMyNotificationPreferencesUrl = () => {
+  return `/api/v1/me/notification-preferences`;
+};
+
+/**
+ * Which optional notices the caller gets.
+ * @summary Get Notification Preferences
+ */
+export const getMyNotificationPreferences = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<NotificationPreferencesRead> => {
+  return apiFetch<NotificationPreferencesRead>(getGetMyNotificationPreferencesUrl(), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getGetMyNotificationPreferencesQueryKey = () => {
+  const queryKey = [`/api/v1/me/notification-preferences`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getMyNotificationPreferences>>,
+    ErrorType<Problem>
+  >;
+};
+
+export const getGetMyNotificationPreferencesQueryOptions = <
+  TData = Awaited<ReturnType<typeof getMyNotificationPreferences>>,
+  TError = ErrorType<Problem>,
+>(options?: {
+  query?: Partial<
+    UseQueryOptions<Awaited<ReturnType<typeof getMyNotificationPreferences>>, TError, TData>
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetMyNotificationPreferencesQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getMyNotificationPreferences>>> = ({
+    signal,
+  }) => getMyNotificationPreferences({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getMyNotificationPreferences>>,
+    TError,
+    TData
+  > & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMyNotificationPreferences>>, TError>;
+  };
+};
+
+export type GetMyNotificationPreferencesQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getMyNotificationPreferences>>
+>;
+export type GetMyNotificationPreferencesQueryError = ErrorType<Problem>;
+
+/**
+ * Which optional notices the caller gets.
+ * @summary Get Notification Preferences
+ */
+export function useGetMyNotificationPreferences<
+  TData = Awaited<ReturnType<typeof getMyNotificationPreferences>>,
+  TError = ErrorType<Problem>,
+>(
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getMyNotificationPreferences>>, TError, TData>
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getMyNotificationPreferences>>,
+          TError,
+          Awaited<ReturnType<typeof getMyNotificationPreferences>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMyNotificationPreferences>>, TError>;
+};
+/**
+ * Which optional notices the caller gets.
+ * @summary Get Notification Preferences
+ */
+export function useGetMyNotificationPreferences<
+  TData = Awaited<ReturnType<typeof getMyNotificationPreferences>>,
+  TError = ErrorType<Problem>,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getMyNotificationPreferences>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getMyNotificationPreferences>>,
+          TError,
+          Awaited<ReturnType<typeof getMyNotificationPreferences>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMyNotificationPreferences>>, TError>;
+};
+/**
+ * Which optional notices the caller gets.
+ * @summary Get Notification Preferences
+ */
+export function useGetMyNotificationPreferences<
+  TData = Awaited<ReturnType<typeof getMyNotificationPreferences>>,
+  TError = ErrorType<Problem>,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getMyNotificationPreferences>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMyNotificationPreferences>>, TError>;
+};
+/**
+ * Which optional notices the caller gets.
+ * @summary Get Notification Preferences
+ */
+export function useGetMyNotificationPreferences<
+  TData = Awaited<ReturnType<typeof getMyNotificationPreferences>>,
+  TError = ErrorType<Problem>,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getMyNotificationPreferences>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMyNotificationPreferences>>, TError>;
+} {
+  const queryOptions = getGetMyNotificationPreferencesQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMyNotificationPreferences>>, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getUpdateMyNotificationPreferencesUrl = () => {
+  return `/api/v1/me/notification-preferences`;
+};
+
+/**
+ * Turn the optional notices on or off.
+ * @summary Update Notification Preferences
+ */
+export const updateMyNotificationPreferences = async (
+  notificationPreferencesUpdate: NotificationPreferencesUpdate,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<NotificationPreferencesRead> => {
+  return apiFetch<NotificationPreferencesRead>(getUpdateMyNotificationPreferencesUrl(), {
+    ...options,
+    method: 'PATCH',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(notificationPreferencesUpdate),
+  });
+};
+
+export const getUpdateMyNotificationPreferencesMutationKey = () =>
+  ['updateMyNotificationPreferences'] as const;
+
+export const getUpdateMyNotificationPreferencesMutationOptions = <
+  TError = ErrorType<Problem>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateMyNotificationPreferences>>,
+    TError,
+    UpdateMyNotificationPreferencesMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateMyNotificationPreferences>>,
+  TError,
+  UpdateMyNotificationPreferencesMutationVariables,
+  TContext
+> => {
+  const mutationKey = getUpdateMyNotificationPreferencesMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateMyNotificationPreferences>>,
+    UpdateMyNotificationPreferencesMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return updateMyNotificationPreferences(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateMyNotificationPreferencesMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateMyNotificationPreferences>>
+>;
+export type UpdateMyNotificationPreferencesMutationBody = NotificationPreferencesUpdate;
+export type UpdateMyNotificationPreferencesMutationError = ErrorType<Problem>;
+export type UpdateMyNotificationPreferencesMutationVariables = {
+  data: NotificationPreferencesUpdate;
+};
+
+/**
+ * Turn the optional notices on or off.
+ * @summary Update Notification Preferences
+ */
+export const useUpdateMyNotificationPreferences = <TError = ErrorType<Problem>, TContext = unknown>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof updateMyNotificationPreferences>>,
+      TError,
+      UpdateMyNotificationPreferencesMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof updateMyNotificationPreferences>>,
+  TError,
+  UpdateMyNotificationPreferencesMutationVariables,
+  TContext
+> => {
+  return useMutation(getUpdateMyNotificationPreferencesMutationOptions(options), queryClient);
+};
 export const getRestoreMeUrl = () => {
   return `/api/v1/me/restore`;
 };

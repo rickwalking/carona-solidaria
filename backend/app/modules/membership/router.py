@@ -25,6 +25,8 @@ from app.modules.membership.schemas import (
     ConsentUpdate,
     MemberRead,
     MemberUpdate,
+    NotificationPreferencesRead,
+    NotificationPreferencesUpdate,
     OnboardingCreate,
     SessionRead,
     SessionRefresh,
@@ -154,6 +156,27 @@ async def get_me(current: CurrentUser, membership: Membership) -> MemberRead:
 async def update_me(body: MemberUpdate, current: CurrentUser, membership: Membership) -> MemberRead:
     """Change the caller's name or phone."""
     return await membership.update_profile(current.id, body)
+
+
+@me.get("/notification-preferences", operation_id="getMyNotificationPreferences")
+async def get_notification_preferences(
+    current: CurrentUser, membership: Membership
+) -> NotificationPreferencesRead:
+    """Which optional notices the caller gets."""
+    return await membership.get_notification_preferences(current.id)
+
+
+@me.patch(
+    "/notification-preferences",
+    operation_id="updateMyNotificationPreferences",
+    dependencies=MUTATION,
+    responses=MUTATION_LIMITED,
+)
+async def update_notification_preferences(
+    body: NotificationPreferencesUpdate, current: CurrentUser, membership: Membership
+) -> NotificationPreferencesRead:
+    """Turn the optional notices on or off."""
+    return await membership.update_notification_preferences(current.id, body)
 
 
 @me.delete(

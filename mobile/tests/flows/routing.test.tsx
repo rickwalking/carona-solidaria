@@ -22,13 +22,16 @@ import { resetTokenMemory, saveTokens } from '@/lib/session/tokens';
 
 import tokens from '@/ui/tokens.json';
 
-import { pretendBuild, setMockSession } from '../support/env';
-import { configHandler, MEMBER_ID, meHandler, problem, server, url } from '../support/server';
+import { pretendBuild } from '../support/env';
+import { configHandler, consents, meHandler, problem, server, url } from '../support/server';
+import { signedInAs } from '../support/session';
 import { loadUiFirst, nodesOf } from '../support/ui';
+
+// Whole flows, measured for coverage on a busy machine.
+jest.setTimeout(30_000);
 
 const open = (initialUrl = '/') => renderRouter('./app', { initialUrl });
 loadUiFirst(async () => {
-  setMockSession('approved');
   const view = await open('/gallery');
   await heading('Galeria');
   return view;
@@ -37,15 +40,14 @@ loadUiFirst(async () => {
 const heading = (name: string) => screen.findByRole('header', { name });
 
 it.each([
-  ['anonymous', 'Entrar'],
   ['needs_onboarding', 'Sobre você'],
   ['pending', 'Cadastro enviado'],
   ['rejected', 'Cadastro não aprovado'],
   ['suspended', 'Conta suspensa'],
   ['deletion_requested', 'Restaurar conta'],
   ['approved', 'Eventos'],
-])('opens a mocked %s session on "%s"', async (status, title) => {
-  setMockSession(status);
+])('opens a %s session on "%s"', async (status, title) => {
+  await signedInAs(status);
   await open();
   expect(await heading(title)).toBeOnTheScreen();
 });
@@ -54,12 +56,12 @@ it.each(['/events', '/my-rides', '/inbox', '/profile', '/awaiting-approval', '/o
   'does not let an anonymous user open %s',
   async (path) => {
     await open(path);
-    expect(await heading('Entrar')).toBeOnTheScreen();
+    expect(await heading('Carona Solidária')).toBeOnTheScreen();
   },
 );
 
 it('shows the four tabs to an approved member', async () => {
-  setMockSession('approved');
+  await signedInAs('approved');
   await open();
   await heading('Eventos');
   for (const tab of ['Eventos', 'Minhas caronas', 'Avisos', 'Perfil']) {
@@ -68,8 +70,7 @@ it('shows the four tabs to an approved member', async () => {
 });
 
 it('moves the user when any call answers 403 member-not-approved', async () => {
-  await saveTokens({ access: 'a', refresh: 'r' });
-  server.use(meHandler('approved'));
+  await signedInAs('approved');
   await open();
   await heading('Eventos');
 
@@ -85,8 +86,7 @@ it('moves the user when any call answers 403 member-not-approved', async () => {
 });
 
 it('returns to sign-in with the reason when the session expires', async () => {
-  await saveTokens({ access: 'a', refresh: 'r' });
-  server.use(meHandler('approved'));
+  await signedInAs('approved');
   await open();
   await heading('Eventos');
 
@@ -97,7 +97,7 @@ it('returns to sign-in with the reason when the session expires', async () => {
   await act(async () => {
     await apiFetch('/api/v1/events').catch(() => undefined);
   });
-  expect(await heading('Entrar')).toBeOnTheScreen();
+  expect(await heading('Carona Solidária')).toBeOnTheScreen();
   expect(screen.getByRole('alert')).toHaveTextContent(/Sua sessão terminou/);
 });
 
@@ -131,7 +131,7 @@ describe('returning to the foreground', () => {
       .mockRejectedValueOnce(new Error('locked'));
     server.use(meHandler('approved'));
     await open();
-    await heading('Entrar');
+    await heading('Carona Solidária');
     await foreground();
     expect(await heading('Eventos')).toBeOnTheScreen();
   });
@@ -153,10 +153,10 @@ describe('what the shell keeps running', () => {
     });
     const foreground = () => act(async () => listeners.forEach((listener) => listener('active')));
     await open();
-    await heading('Entrar');
+    await heading('Carona Solidária');
     server.use(configHandler(TOO_OLD, '"2"'));
     await foreground();
-    expect(await heading('Entrar')).toBeOnTheScreen();
+    expect(await heading('Carona Solidária')).toBeOnTheScreen();
     const later = Date.now() + 61 * 60_000;
     const clock = jest.spyOn(Date, 'now').mockReturnValue(later);
     await foreground();
@@ -171,7 +171,7 @@ describe('what the shell keeps running', () => {
       http.get(url('/api/v1/me'), () => HttpResponse.error()),
     );
     await open();
-    await heading('Entrar');
+    await heading('Carona Solidária');
     await connection(false);
     expect(onlineManager.isOnline()).toBe(false);
     server.use(meHandler('approved'), configHandler());
@@ -188,7 +188,7 @@ describe('what the shell keeps running', () => {
   it('notices after an offline start that it is too old', async () => {
     server.use(http.get(url('/api/v1/config'), () => HttpResponse.error()));
     await open();
-    await heading('Entrar');
+    await heading('Carona Solidária');
     await connection(false);
     server.use(configHandler(TOO_OLD));
     await connection(true);
@@ -208,14 +208,7 @@ describe('what the shell keeps running', () => {
     const { setAnalyticsCollectionEnabled, logEvent } = jest.mocked(Firebase);
     await saveTokens({ access: 'a', refresh: 'r' });
     server.use(
-      http.get(url('/api/v1/me'), () =>
-        HttpResponse.json({
-          id: MEMBER_ID,
-          status: 'approved',
-          consents: [{ kind: 'analytics', active: true }],
-          is_test: false,
-        }),
-      ),
+      meHandler('approved', undefined, { consents: consents(['analytics']), is_test: false }),
     );
     await open();
     await heading('Eventos');
@@ -230,7 +223,7 @@ describe('what the shell keeps running', () => {
     setAnalyticsCollectionEnabled.mockClear();
     setAnalyticsCollectionEnabled.mockRejectedValueOnce(new Error('native'));
     await act(() => signOut('user'));
-    await heading('Entrar');
+    await heading('Carona Solidária');
     expect(setAnalyticsCollectionEnabled).toHaveBeenCalledTimes(1);
     await act(async () => listeners.forEach((listener) => listener('active')));
     expect(setAnalyticsCollectionEnabled).toHaveBeenCalledTimes(2);
@@ -251,18 +244,18 @@ describe('the look', () => {
   it('takes the colour of the church', async () => {
     server.use(configHandler({ accent_color: '#FFD9A0' }));
     await open();
-    await heading('Entrar');
+    await heading('Carona Solidária');
     await waitFor(() => expect(headerColor()).toContain('#FFD9A0'));
   });
 
   it('follows the colour scheme of the phone', async () => {
     await open();
-    await heading('Entrar');
+    await heading('Carona Solidária');
     expect(headerColor()).toContain(tokens.color.light.page.value);
     await screen.unmount();
     jest.mocked(useColorScheme).mockReturnValue('dark');
     await open();
-    await heading('Entrar');
+    await heading('Carona Solidária');
     expect(headerColor()).toContain(tokens.color.dark.page.value);
     expect(headerColor()).not.toContain(tokens.color.light.page.value);
     jest.mocked(useColorScheme).mockReturnValue('light');
@@ -273,7 +266,7 @@ describe('an app that is too old', () => {
   it.each(['/', '/events', '/sign-in', '/gallery', '/nope'])(
     'shows only the update screen for %s',
     async (path) => {
-      setMockSession('approved');
+      await signedInAs('approved');
       server.use(configHandler({ min_supported_version: { android: '1.4.0', ios: '1.4.0' } }));
       await open(path);
       expect(await heading('Precisamos de uma atualização')).toBeOnTheScreen();
@@ -302,7 +295,7 @@ describe('an app that is too old', () => {
 it('goes on with the default colour when the one of the church cannot be used', async () => {
   server.use(configHandler({ accent_color: 'blue' }));
   await open();
-  await heading('Entrar');
+  await heading('Carona Solidária');
   expect(addBreadcrumb).toHaveBeenCalledWith(
     expect.objectContaining({ message: 'config-accent-rejected' }),
   );
@@ -326,13 +319,13 @@ describe('the development gallery', () => {
   ] as const)('is not reachable in a %s build (dev bundle: %s)', async (variant, dev) => {
     restore = pretendBuild(variant, dev);
     await open('/gallery');
-    expect(await heading('Entrar')).toBeOnTheScreen();
+    expect(await heading('Carona Solidária')).toBeOnTheScreen();
     expect(screen.queryByText('Galeria')).toBeNull();
   });
 });
 
 it('moves between the tabs, and opens the licences without the tab bar', async () => {
-  setMockSession('approved');
+  await signedInAs('approved');
   await open();
   await heading('Eventos');
   await userEvent.press(screen.getByRole('tab', { name: 'Perfil' }));
@@ -345,7 +338,7 @@ it('moves between the tabs, and opens the licences without the tab bar', async (
 });
 
 it('goes back to the profile from licences that a link opened', async () => {
-  setMockSession('approved');
+  await signedInAs('approved');
   await open('/settings/licenses');
   await heading('Piazzolla');
   await userEvent.press(screen.getByRole('button', { name: 'Voltar' }));

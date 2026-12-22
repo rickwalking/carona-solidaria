@@ -12,8 +12,3 @@ export function pretendBuild(variant: 'development' | 'preview' | 'production', 
     Object.assign(getEnv(), { variant: 'development' });
   };
 }
-
-/** `getEnv()` caches one object, so tests change that object. */
-export function setMockSession(status: string | undefined): void {
-  Object.assign(getEnv(), { mockSession: status });
-}

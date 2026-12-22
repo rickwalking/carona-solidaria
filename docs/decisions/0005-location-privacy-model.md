@@ -64,8 +64,8 @@ Chosen option: fixed grid snapping, asymmetric reveal on acceptance, and time-bo
     (409 `offer-required`).
   - Durable quota `api_quotas`: 200 nearby calls per member per day, then 429.
   - Exposure cap `nearby_exposure`: above 60 distinct targets per event, only already-seen
-    targets are returned and coordinators get one alert (an `ERROR` in Sentry when the 60th
-    person is shown, until CS-009 can tell them in the app).
+    targets are returned and coordinators get one alert when the 60th
+    person is shown (a notice in the app, and an `ERROR` in Sentry).
   - Result: at most 60 members per event, each as a 500 m cell, within about 12 km of the
     member's own location.
 - **No logging:** client-sent `lat`/`lng` are neither stored nor logged; a log filter drops them.

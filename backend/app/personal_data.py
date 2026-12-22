@@ -9,6 +9,7 @@ from app.core.system.idempotency import export_member_answers, purge_member_answ
 from app.modules.caronas import service as caronas
 from app.modules.events import service as events
 from app.modules.membership.service import ADMIN_SESSIONS, PersonalData
+from app.modules.notifications import service as notifications
 
 # The stored answers of `Idempotency-Key` requests. They live for 24 hours.
 RECENT_REQUESTS = PersonalData(
@@ -19,11 +20,12 @@ AUDIT_LOG = PersonalData(name="admin_actions", export=export_actor_entries, purg
 
 
 def build_holders() -> tuple[PersonalData, ...]:
-    """Membership's own data is built in. The next one is notifications (CS-009)."""
+    """Membership's own data is built in."""
     return (
         RECENT_REQUESTS,
         ADMIN_SESSIONS,
         AUDIT_LOG,
         events.PERSONAL_DATA,
         caronas.PERSONAL_DATA,
+        notifications.PERSONAL_DATA,
     )
