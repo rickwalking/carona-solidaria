@@ -1,7 +1,31 @@
 {
   "tab": "Minhas caronas",
   "title": "Minhas caronas",
+  "toAnswer_one": "{{count}} para responder",
+  "toAnswer_other": "{{count}} para responder",
   "driver": "Motorista",
+  "list": {
+    "period": "Período",
+    "coming": "Próximas",
+    "past": "Anteriores",
+    "offer": "Você oferece",
+    "booking": "Você vai com {{name}}",
+    "request": "Seu pedido",
+    "unmatched": "Ficou sem motorista",
+    "empty": "Você ainda não tem caronas marcadas. Escolha um evento para oferecer ou pedir carona.",
+    "seeEvents": "Ver eventos",
+    "pastEmpty": "Nenhuma carona anterior. As caronas dos últimos 90 dias ficam aqui.",
+    "offline": "Sem conexão. Assim que a internet voltar, suas caronas aparecem aqui."
+  },
+  "next": {
+    "title": "Sua próxima carona",
+    "with": "Você vai com",
+    "offer_one": "Você oferece {{count}} lugar",
+    "offer_other": "Você oferece {{count}} lugares",
+    "request": "Você pediu carona",
+    "details": "Ver detalhes",
+    "openFailed": "Não conseguimos abrir. Veja o número em “Ver detalhes”."
+  },
   "people": {
     "adults_one": "{{count}} adulto",
     "adults_other": "{{count}} adultos",

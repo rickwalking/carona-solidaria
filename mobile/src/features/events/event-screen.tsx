@@ -4,15 +4,14 @@ import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 
 import { ApiProblem } from '@/api/problem';
-import type { EventRides } from '@/api/generated/model';
 import { formatDate, formatTime, isSameDay, speakDate, speakTime } from '@/lib/format';
-import type { CachedEvent } from '@/lib/query/persistence';
+import type { CachedEvent, CachedRides } from '@/lib/query/persistence';
 import { AppText, ErrorText, EventFigure, layout, Message, Screen } from '@/ui';
 
 import { Venue } from './directions';
 import { closedState, figureOf, LEGS, legStatus, type Leg } from './event';
 import { DataMessage, isUnreachable, NothingYet, usePullToRefresh } from './load-state';
-import { isEventId, useEvent, useMyRides } from './queries';
+import { isEventId, useEvent, useRideSummaries } from './queries';
 import { useNow } from './use-now';
 
 export interface EventRidesSlot {
@@ -35,7 +34,7 @@ export function EventScreen({ rides: ridesSlot }: EventScreenProps) {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
   const query = useEvent(id);
-  const rides = useMyRides();
+  const rides = useRideSummaries();
   const now = useNow();
   const refreshControl = usePullToRefresh([query, rides]);
   const [refused, setRefused] = useState(false);
@@ -143,7 +142,7 @@ function When({ event }: { event: CachedEvent }) {
 const BETWEEN_LEGS = ' · ';
 
 /** "Ida: você vai com Marcos (confirmada) · Volta: ainda sem carona" */
-function MyLegs({ rides }: { rides: EventRides }) {
+function MyLegs({ rides }: { rides: CachedRides }) {
   const { t } = useTranslation(['events', 'ui']);
   const statusText = (leg: Leg) => {
     const status = legStatus(rides, leg);

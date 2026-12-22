@@ -82,8 +82,14 @@ Look and rules: `_bmad-output/design/DESIGN.md`; reference pictures next to it.
 
 - `src/features/events`: `useEvents`, `useEvent` and `useMyRides` read every page and set the query
   policy. An event restored from the device has no position, so `useEvent` treats it as old.
-  `EventsScreen` takes the next ride (CS-019) and `EventScreen` the offers and choices (CS-017) as a
+  `EventsScreen` takes the next ride and `EventScreen` the offers and choices (CS-017) as a
   prop; `onClosed` of the latter handles `event-closed`.
+- My rides from the device are a summary. `useMyRides` gives whole rides only, for forms and pages;
+  `useRideSummaries` also gives the summary, for lists. Never fill a form from the second.
+- `src/features/rides/my-rides.ts` decides what is coming, past, next, and what waits for my answer.
+  The list (S-40), the header of S-30 and the badge of the tab all ask it.
+- The root screens stay open behind the others: load again with `useFocusEffect`, and show a contact
+  only while `useIsFocused`, or it would never be forgotten.
 - `src/features/home-area`: `HomeAreaScreen` (S-32), `PointPicker` for an exact place, `useMyLocation` for
   my region. Searches start from that region, never from the phone's position.
 - `src/features/rides`: pages of a ride are opened with `routes.ts`, which takes ids only. An exact

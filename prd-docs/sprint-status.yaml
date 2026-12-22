@@ -114,7 +114,7 @@ stories:
     depends-on: [CS-017]
   CS-019:
     title: "Mobile Minhas caronas tab and next ride"
-    status: backlog
+    status: review
     tier: T2
     epic: CS-000
     depends-on: [CS-018]

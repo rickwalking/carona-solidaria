@@ -19,6 +19,7 @@ import { clearStoredCache, persistOptionsFor } from '@/lib/query/persistence';
 import { useSessionStore } from '@/lib/session/store';
 import { signOut } from '@/lib/session/sign-out';
 
+import { booking, event as rideEvent, id, offer, request, ridesFor } from '../support/rides';
 import { MEMBER_ID } from '../support/server';
 
 const STORE = 'query-cache.v1';
@@ -27,6 +28,7 @@ const EVENT_ID = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
 const LIST = getListEventsQueryKey();
 const DETAIL = getGetEventQueryKey(EVENT_ID);
 const INBOX = getGetInboxQueryKey();
+const RIDES = getListMyRidesQueryKey();
 
 const notice = {
   id: EVENT_ID,
@@ -49,6 +51,72 @@ const event = {
 };
 const point = { lat: -23.5505, lng: -46.6333 };
 
+/** As much as the API could ever send about a ride, and more. */
+const LEAKY = {
+  notes: `Ligue para ${PHONE}`,
+  phone: PHONE,
+  name: 'Paulo Pereira',
+  pickup_point: point,
+  pickup_area_point: point,
+  origin_area_point: point,
+  vehicle_description: 'Gol prata',
+};
+const RIDE_EVENT = rideEvent(1, '2027-01-10');
+const PASSENGER = {
+  ...booking({ id: id(70), offer_id: id(71), role: 'driver', status: 'pending' }),
+  ...LEAKY,
+  counterpart: { first_name: 'Helena', tile: 9 },
+};
+const DRIVER = {
+  ...booking({ id: id(72), offer_id: id(73), request_id: id(74) }),
+  ...LEAKY,
+  counterpart: { first_name: 'Paulo Pereira', tile: 66, phone: PHONE },
+};
+const MY_RIDES = {
+  ...ridesFor(RIDE_EVENT, {
+    offers: [{ ...offer({ id: id(75), bookings: [PASSENGER] }), ...LEAKY }],
+    bookings: [DRIVER, { ...DRIVER, id: id(76), status: 'declined' }],
+    requests: [
+      { ...request({ id: id(77) }), ...LEAKY },
+      request({ id: id(78), status: 'cancelled' }),
+    ],
+  }),
+  phone: PHONE,
+};
+/** All that the list says without a connection. */
+const MY_RIDES_KEPT = {
+  event: {
+    id: id(1),
+    title: 'Culto de Domingo',
+    starts_at: RIDE_EVENT.starts_at,
+    ends_at: RIDE_EVENT.ends_at,
+    is_active: true,
+  },
+  offers: [
+    {
+      id: id(75),
+      departure_at: '2027-01-10T08:15:00-03:00',
+      direction: 'round_trip',
+      seats_taken: 0,
+      seats_total: 3,
+      status: 'open',
+      bookings: [{ direction: 'to_event', initiated_by: 'passenger', status: 'pending' }],
+    },
+  ],
+  bookings: [
+    {
+      id: id(72),
+      counterpart: { first_name: 'Paulo', tile: 66 },
+      departure_at: '2027-01-10T08:15:00-03:00',
+      direction: 'to_event',
+      initiated_by: 'passenger',
+      role: 'passenger',
+      status: 'accepted',
+    },
+  ],
+  requests: [{ id: id(77), direction: 'round_trip', status: 'open' }],
+};
+
 /** Every kind of query the app will have (CS-003 plan section 6.3). */
 function seed(client: QueryClient) {
   const all: [readonly unknown[], unknown][] = [
@@ -57,10 +125,8 @@ function seed(client: QueryClient) {
     [DETAIL, { ...event, organizer_phone: PHONE }],
     [['/api/v1/config'], { support_contact: PHONE }],
     [['/api/v1/me'], { name: 'Maria', phone: PHONE, email: 'maria@example.org' }],
-    [
-      getListMyRidesQueryKey(),
-      { items: [{ first_name: 'Paulo', phone: PHONE, pickup_point: point }] },
-    ],
+    [RIDES, { items: [MY_RIDES], next_cursor: null }],
+    [getListMyRidesQueryKey({ past: true }), { items: [MY_RIDES], next_cursor: null }],
     [['/api/v1/me/export'], { profile: { name: 'Maria', phone: PHONE } }],
     [
       INBOX,
@@ -105,7 +171,7 @@ function newClient(): QueryClient {
 // Otherwise their timers for a day would keep the test process alive.
 afterEach(() => [...clients.splice(0), queryClient].forEach((client) => client.clear()));
 
-it('stores events and notices only, with nothing that finds or reaches a person', async () => {
+it('stores events, notices and a summary of my rides, with nothing that finds or reaches a person', async () => {
   const client = newClient();
   seed(client);
   const stored = await save(client);
@@ -114,12 +180,16 @@ it('stores events and notices only, with nothing that finds or reaches a person'
     LIST,
     getListEventsQueryKey({ limit: 10 }),
     DETAIL,
+    RIDES,
     INBOX,
   ]);
-  // The kind and the target of a notice are the one place that may say "booking".
-  expect(stored.replace(/"(kind|ref_type)":"\w+"/g, '')).not.toMatch(
-    /reveal|nearby|location|booking|phone|point|Maria|Paulo|example\.org|token|second page/i,
+  // A notice names a kind and a target, and my rides are listed: only these may say "booking".
+  expect(stored.replace(/"(kind|ref_type)":"\w+"|"bookings":/g, '')).not.toMatch(
+    /reveal|nearby|location|booking|phone|point|Maria|Helena|Pereira|Gol|notes|example\.org|token|second page/i,
   );
+  // Of the others only the first name of who drives me, and no id that opens nothing.
+  expect(stored.match(/Paulo/g)).toHaveLength(1);
+  for (const n of [70, 71, 73, 74, 76, 78]) expect(stored).not.toContain(id(n));
   // No phone, no position: neither as text nor as a pair of numbers.
   expect(stored).not.toMatch(/\+\d{2}|\d{4,5}-\d{4}(?!-)\b(?!-)/);
   expect(stored).not.toMatch(/-?\d{1,3}\.\d{3,}(?!Z)/);
@@ -138,6 +208,40 @@ it('stores the named fields and no other, whatever the API adds', async () => {
   expect(Object.keys(list ?? {}).sort()).toEqual(['items', 'next_cursor']);
   expect(Object.keys(list?.items[0] ?? {}).sort()).toEqual(fields);
   expect(Object.keys(restored.getQueryData<object>(DETAIL) ?? {}).sort()).toEqual(fields);
+});
+
+it('keeps of my rides what the list says offline, field by field', async () => {
+  const client = newClient();
+  const hidden = { ...DRIVER, id: id(79), counterpart: { first_name: PHONE, tile: 66 } };
+  client.setQueryData<unknown>(RIDES, {
+    items: [
+      MY_RIDES,
+      { ...MY_RIDES, offers: 'broken' },
+      ridesFor(RIDE_EVENT, { bookings: [hidden] }),
+    ],
+    next_cursor: null,
+    total: 3,
+  });
+  await save(client);
+  const restored = await restore();
+  const nameless = { ...MY_RIDES_KEPT.bookings[0], id: id(79) };
+  const kept = {
+    items: [
+      MY_RIDES_KEPT,
+      {
+        event: MY_RIDES_KEPT.event,
+        offers: [],
+        requests: [],
+        bookings: [{ ...nameless, counterpart: { first_name: null, tile: 66 } }],
+      },
+    ],
+    next_cursor: null,
+    summary: true,
+  };
+  expect(restored.getQueryData(RIDES)).toEqual(kept);
+  // Stored once more after the restart: nothing is lost.
+  await save(restored);
+  expect((await restore()).getQueryData(RIDES)).toEqual(kept);
 });
 
 it('keeps the first page of the notices, field by field', async () => {
@@ -203,7 +307,12 @@ it('checks again what it reads: a fuller copy of another version is cut down', a
   };
   await AsyncStorage.setItem(STORE, JSON.stringify(full));
   const restored = await restore();
-  expect(restored.getQueryCache().getAll()).toHaveLength(4);
+  expect(restored.getQueryCache().getAll()).toHaveLength(5);
+  expect(restored.getQueryData(RIDES)).toEqual({
+    items: [MY_RIDES_KEPT],
+    next_cursor: null,
+    summary: true,
+  });
   expect(restored.getQueryData(DETAIL)).not.toHaveProperty('venue_point');
 });
 

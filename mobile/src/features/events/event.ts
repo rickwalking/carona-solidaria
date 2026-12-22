@@ -1,6 +1,6 @@
-import type { Direction, EventRides } from '@/api/generated/model';
+import type { Direction } from '@/api/generated/model';
 import { weeksAhead } from '@/lib/format';
-import type { CachedEvent } from '@/lib/query/persistence';
+import type { CachedEvent, CachedRides } from '@/lib/query/persistence';
 import type { EventFigureKind } from '@/ui';
 
 export type Closed = 'cancelled' | 'ended';
@@ -48,7 +48,7 @@ export type LegStatus =
   | { kind: 'riding' | 'invited'; name: string | null };
 
 /** The most settled thing that I have for one way. Declined and cancelled ones do not count. */
-export function legStatus(rides: EventRides, leg: Leg): LegStatus {
+export function legStatus(rides: CachedRides, leg: Leg): LegStatus {
   const covers = ({ direction }: { direction: Direction }) =>
     direction === leg || direction === 'round_trip';
   const bookings = rides.bookings.filter(covers);
@@ -68,7 +68,7 @@ export function legStatus(rides: EventRides, leg: Leg): LegStatus {
 }
 
 /** What the row of the list says. Only settled things: others count on a driver first. */
-export function involvementIn(rides: EventRides | undefined): 'driver' | 'rider' | null {
+export function involvementIn(rides: CachedRides | undefined): 'driver' | 'rider' | null {
   if (!rides) return null;
   const kinds = LEGS.map((leg) => legStatus(rides, leg).kind);
   if (kinds.includes('driving')) return 'driver';

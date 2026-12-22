@@ -100,7 +100,12 @@ export class FakeApi {
       http.get(url('/api/v1/events/:id'), ({ params }) =>
         params.id === WORSHIP.id ? HttpResponse.json(WORSHIP) : problem(404, 'event-not-found'),
       ),
-      http.get(url('/api/v1/me/rides'), () => items(this.rides)),
+      http.get(url('/api/v1/me/rides'), ({ request }) => {
+        const past = new URL(request.url).searchParams.get('past') === 'true';
+        const isPast = ({ event: { is_active, ends_at } }: EventRides) =>
+          !is_active || new Date(ends_at) <= new Date();
+        return items(this.rides.filter((rides) => isPast(rides) === past));
+      }),
       http.get(url('/api/v1/me/location'), () =>
         HttpResponse.json({ area_point: this.area, changes_left_today: this.changesLeft }),
       ),

@@ -382,7 +382,9 @@ describe('what leaves the memory of the app', () => {
       await later(5000);
       const stored = jest.mocked(AsyncStorage.setItem).mock.calls;
       expect(JSON.stringify(stored)).toContain(WORSHIP.title);
-      expect(JSON.stringify(stored)).not.toMatch(/nearby|location|bookings|reveal/);
+      // My rides are kept as a summary. The booking itself and its contact have their own address.
+      expect(JSON.stringify(stored)).toContain('Marcos');
+      expect(JSON.stringify(stored)).not.toMatch(/nearby|location|\/bookings|reveal/);
       expectNothingPrivate(stored);
       expectNothingPrivate(jest.mocked(SecureStore.setItemAsync).mock.calls);
       expectNothingPrivate(routes);

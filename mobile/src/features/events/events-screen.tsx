@@ -9,20 +9,27 @@ import { EmptyState, EventRow, Heading, Screen } from '@/ui';
 
 import { figureOf, groupByWeek, involvementIn } from './event';
 import { DataMessage, NothingYet, usePullToRefresh } from './load-state';
-import { useEvents, useMyRides } from './queries';
+import { useEvents, usePastRides, useRideSummaries } from './queries';
 import { useNow } from './use-now';
 
 interface EventsScreenProps {
-  /** In the header: "Sua próxima carona" (CS-019). */
-  nextRide?: ReactNode;
+  /** The parts of the header about "Sua próxima carona". Null when there is none. */
+  nextRide?: {
+    figure: (size: number) => ReactNode;
+    figureSize: number;
+    children: ReactNode;
+    below: ReactNode;
+  } | null;
 }
 
 /** S-30 */
 export function EventsScreen({ nextRide }: EventsScreenProps) {
   const { t } = useTranslation('events');
   const events = useEvents();
-  const rides = useMyRides();
-  const refreshControl = usePullToRefresh([events, rides]);
+  const rides = useRideSummaries();
+  // The next ride can be a way back from an event that has ended.
+  const past = usePastRides();
+  const refreshControl = usePullToRefresh([events, rides, past]);
   return (
     <Screen
       title={t('title')}
@@ -30,13 +37,12 @@ export function EventsScreen({ nextRide }: EventsScreenProps) {
       message={
         <>
           <AccountRestoredMessage />
-          {events.data && <DataMessage events={events} rides={rides} />}
+          {events.data && <DataMessage events={events} rides={rides} past={past} />}
         </>
       }
       content={events.data ? <EventList /> : <NothingYet query={events} />}
-    >
-      {nextRide}
-    </Screen>
+      {...nextRide}
+    />
   );
 }
 
@@ -45,7 +51,7 @@ function EventList() {
   const router = useRouter();
   const config = useConfigStore((state) => state.config);
   const events = useEvents().data?.items ?? [];
-  const rides = useMyRides().data?.items ?? [];
+  const rides = useRideSummaries().data?.items ?? [];
   const weeks = groupByWeek(events, useNow());
   const devotional = devotionalFor(config, 'empty_state');
   const open = (id: string) => router.push({ pathname: '/event/[id]', params: { id } });

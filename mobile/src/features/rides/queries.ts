@@ -33,6 +33,7 @@ import { useMyLocation } from '@/features/home-area';
 import { track } from '@/lib/analytics';
 import { BOOKING_POLICY, NEARBY_POLICY, REVEAL_POLICY } from '@/lib/query/client';
 import { useAppInUse, useOnline } from '@/lib/query/online';
+import { isWhole, type CachedRidesPage } from '@/lib/query/persistence';
 import { forgetReveals, refreshRides } from '@/lib/query/rides';
 
 type LoadError = ErrorType<Problem>;
@@ -183,17 +184,22 @@ function withBooking(offer: OfferRead, booking: BookingRead): OfferRead {
   return { ...offer, bookings, seats_taken: seatsOf(bookings) };
 }
 
-type RideLists = EventRidesPage | EventRides[] | undefined;
-
-/** Changes my offers on every screen, until the list is read again. */
-function changeOffers(client: QueryClient, change: (offer: OfferRead) => OfferRead): void {
-  const changed = (items: EventRides[]) =>
-    items.map((rides) => ({ ...rides, offers: rides.offers.map(change) }));
-  // The rides to come, and the ways back of `useWaysBack`.
-  client.setQueriesData<RideLists>({ queryKey: getListMyRidesQueryKey() }, (old) =>
-    Array.isArray(old) ? changed(old) : old && { ...old, items: changed(old.items) },
+/** Changes my rides on every screen, to come and past, until the lists are read again. */
+const changeRides = (client: QueryClient, change: (rides: EventRides) => EventRides): void => {
+  client.setQueriesData<CachedRidesPage>({ queryKey: getListMyRidesQueryKey() }, (old) =>
+    // A summary from the device has no ids of passengers to go by. It is loaded again anyway.
+    old && isWhole(old) ? { ...old, items: old.items.map(change) } : old,
   );
-}
+};
+
+const changeOffers = (client: QueryClient, change: (offer: OfferRead) => OfferRead): void =>
+  changeRides(client, (rides) => ({ ...rides, offers: rides.offers.map(change) }));
+
+const changeMyBooking = (client: QueryClient, booking: BookingRead): void =>
+  changeRides(client, (rides) => ({
+    ...rides,
+    bookings: rides.bookings.map((one) => (one.id === booking.id ? booking : one)),
+  }));
 
 type EventOfRides = EventRides['event'];
 
@@ -237,16 +243,18 @@ export function useKeepCancelledOffer() {
 /**
  * Forgets each contact as soon as its ride is not in `open` any more: cancelled by either side,
  * over, or gone from my rides with its event. Whatever showed it may be gone as well by then.
+ * `settled` is false while a ride may only be missing because its list is on the way.
  */
-export function useForgetClosed(open: readonly string[]): void {
+export function useForgetClosed(open: readonly string[], settled = true): void {
   const queryClient = useQueryClient();
   const before = useRef<readonly string[]>([]);
   const ids = open.join();
   useEffect(() => {
+    if (!settled) return;
     const now = ids === '' ? [] : ids.split(',');
     for (const id of before.current) if (!now.includes(id)) forgetReveals(queryClient, id);
     before.current = now;
-  }, [ids, queryClient]);
+  }, [ids, settled, queryClient]);
 }
 
 /** Puts the new state of a booking on every screen at once. */
@@ -256,6 +264,7 @@ export function useKeepBooking() {
     (booking: BookingRead) => {
       queryClient.setQueryData(getGetBookingQueryKey(booking.id), booking);
       if (booking.role === 'driver') changeOffers(queryClient, (o) => withBooking(o, booking));
+      else changeMyBooking(queryClient, booking);
       if (booking.status !== 'accepted') forgetReveals(queryClient, booking.id);
     },
     [queryClient],
