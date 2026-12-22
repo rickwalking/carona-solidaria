@@ -113,7 +113,8 @@ Look and rules: `_bmad-output/design/DESIGN.md`; reference pictures next to it.
 - What a member writes in a report is in the state of its form and in the request only. Never put it, the
   reason or the person into a query, a route, analytics or a log (`tests/flows/safety.test.tsx`).
 - The API ends the bookings of a blocked pair a moment after the block. `src/lib/query/blocked.ts` hides
-  them until then: every query that reads my rides or a search passes its answer through it.
+  them until then: every query that reads my rides or a search passes its answer through it, and so does state that
+  keeps rides outside the queries (`use-all-rides.ts`).
 - Files leave the app only through `src/lib/export`, which deletes them afterwards and at each start.
 
 ## Rules

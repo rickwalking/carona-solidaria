@@ -13,6 +13,7 @@ import {
   forgetBlocked,
   hideBlocked,
   nearbyWithoutBlocked,
+  offerWithoutBlocked,
   ridesWithoutBlocked,
 } from '@/lib/query/blocked';
 
@@ -23,6 +24,7 @@ const AGAIN = booking({ id: id(81), direction: 'from_event' });
 const OTHER = booking({ id: id(82), counterpart: { first_name: 'Marcos', tile: 67 } });
 const NAMELESS = { first_name: null, tile: 66 };
 const RIDES = getListMyRidesQueryKey();
+const PAST = getListMyRidesQueryKey({ past: true });
 const NEARBY = getFindNearbyOffersQueryKey(id(1), { lat: 1, lng: 2 });
 
 const rides = (...bookings: BookingRead[]) => [ridesFor(event(1, '2027-01-10'), { bookings })];
@@ -61,11 +63,11 @@ it('never takes one deleted account for another', () => {
   expect(ids(ridesWithoutBlocked(client, rides(other)))).toEqual([other.id]);
 });
 
-it('changes every list that is loaded: rides, those that just ended, and nearby', () => {
+it('changes every list that is loaded: rides to come, past rides and nearby', () => {
   const mine = offer({ seats_total: 4, seats_taken: 3, bookings: [MARCOS, OTHER] });
   const list = [ridesFor(event(1, '2027-01-10'), { offers: [mine], bookings: [AGAIN] })];
   client.setQueryData(RIDES, { items: list, next_cursor: null });
-  client.setQueryData(['/api/v1/me/rides', { past: true }, 'just-ended'], list);
+  client.setQueryData(PAST, { items: list, next_cursor: null });
   client.setQueryData<NearbyOffers>(NEARBY, {
     items: [
       { driver: MARCOS.counterpart } as NearbyOffers['items'][number],
@@ -76,11 +78,11 @@ it('changes every list that is loaded: rides, those that just ended, and nearby'
     client.setQueryData<unknown>(getRevealBookingQueryKey(one.id), { phone: '1' });
   }
   hideBlocked(client, MARCOS);
-  for (const [, data] of client.getQueriesData<EventRides[] | { items: EventRides[] }>({
-    queryKey: RIDES,
-  })) {
-    const [first] = Array.isArray(data) ? data : (data?.items ?? []);
-    expect(first).toMatchObject({ bookings: [], offers: [{ seats_taken: 1, bookings: [OTHER] }] });
+  for (const key of [RIDES, PAST]) {
+    expect(client.getQueryData<{ items: EventRides[] }>(key)?.items[0]).toMatchObject({
+      bookings: [],
+      offers: [{ seats_taken: 1, bookings: [OTHER] }],
+    });
   }
   expect(client.getQueryData<NearbyOffers>(NEARBY)?.items).toEqual([{ driver: OTHER.counterpart }]);
   const known = [MARCOS, AGAIN, OTHER].map((one) =>
@@ -127,4 +129,65 @@ it('is not undone by the late answer to another change', async () => {
   const answer = { ...mine, notes: 'x', seats_taken: 2, bookings: [MARCOS] };
   result.current.offer(answer, ridesFor(event(1, '2027-01-10'), {}).event);
   expect(shown()).toMatchObject({ notes: 'x', bookings: [], seats_taken: 0 });
+});
+
+it('takes nothing from the history that the API keeps', () => {
+  jest.setSystemTime(new Date('2027-01-10T12:00:00-03:00'));
+  const there = MARCOS;
+  const both = { ...AGAIN, direction: 'round_trip' as const };
+  const done = { ...AGAIN, id: id(84), status: 'completed' as const };
+  hideBlocked(client, MARCOS);
+  const after = () => ids(ridesWithoutBlocked(client, rides(there, both, done)));
+  // The way there has happened. People may still be on the way back.
+  expect(after()).toEqual([there.id, done.id]);
+  jest.setSystemTime(new Date('2027-01-11T11:31:00-03:00'));
+  hideBlocked(client, MARCOS);
+  expect(after()).toEqual([there.id, both.id, done.id]);
+  // The page of my offer loses the person in any case.
+  const blocks = [{ ...MARCOS.counterpart, booking: MARCOS.id, at: Date.now() }];
+  const mine = offer({ seats_taken: 2, bookings: [there, done] });
+  expect(offerWithoutBlocked(blocks, mine)).toMatchObject({ seats_taken: 0, bookings: [done] });
+});
+
+it('does not bring my own booking back with a late answer', async () => {
+  const mine = { ...MARCOS, role: 'passenger' as const };
+  hideBlocked(client, mine);
+  const wrapper = ({ children }: { children: ReactNode }) =>
+    createElement(QueryClientProvider, { client }, children);
+  const { result } = await renderHook(() => useKeepBooking(), { wrapper });
+  const shown = () => ids(client.getQueryData<{ items: EventRides[] }>(RIDES)?.items ?? []);
+  for (const listed of [[OTHER], [{ ...mine, status: 'pending' as const }, OTHER]]) {
+    client.setQueryData(RIDES, { items: rides(...listed), next_cursor: null });
+    result.current(mine);
+    expect(shown()).toEqual([OTHER.id]);
+  }
+});
+
+it('takes a driver off what was restored from the device, which stays as old as it was', () => {
+  const kept = {
+    summary: true,
+    next_cursor: null,
+    items: [
+      {
+        event: event(1, '2027-01-10'),
+        requests: [],
+        bookings: [MARCOS, OTHER],
+        // Nothing says who the passengers are.
+        offers: [
+          {
+            ...offer({ seats_taken: 1 }),
+            bookings: [{ direction: 'to_event', initiated_by: 'driver', status: 'accepted' }],
+          },
+        ],
+      },
+    ],
+  };
+  const updatedAt = Date.now() - 60 * 60_000;
+  client.setQueryData<unknown>(RIDES, kept, { updatedAt });
+  hideBlocked(client, MARCOS);
+  expect(client.getQueryData<unknown>(RIDES)).toEqual({
+    ...kept,
+    items: [{ ...kept.items[0], bookings: [OTHER] }],
+  });
+  expect(client.getQueryState(RIDES)?.dataUpdatedAt).toBe(updatedAt);
 });

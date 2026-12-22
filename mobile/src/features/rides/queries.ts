@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { z } from 'zod';
 
 import type { ErrorType } from '@/api/client';
@@ -31,7 +31,12 @@ import { useIdempotentMutation } from '@/api/use-idempotent-mutation';
 import { useJustEnded, useMyRides } from '@/features/events';
 import { useMyLocation } from '@/features/home-area';
 import { track } from '@/lib/analytics';
-import { nearbyWithoutBlocked, ridesWithoutBlocked } from '@/lib/query/blocked';
+import {
+  nearbyWithoutBlocked,
+  offerWithoutBlocked,
+  ridesWithoutBlocked,
+  useBlockedNow,
+} from '@/lib/query/blocked';
 import { BOOKING_POLICY, NEARBY_POLICY, REVEAL_POLICY } from '@/lib/query/client';
 import { useAppInUse, useOnline } from '@/lib/query/online';
 import { isWhole, type CachedRidesPage } from '@/lib/query/persistence';
@@ -91,12 +96,15 @@ export function useMyOffer(id: string) {
   const coming = withOffer(rides.data?.items, id);
   const ended = useJustEnded(isId(id) && rides.data !== undefined && coming === undefined);
   const mine = coming ?? withOffer(ended.data, id);
+  const found = mine?.offers.find((offer) => offer.id === id);
+  const blocks = useBlockedNow();
+  const offer = useMemo(() => found && offerWithoutBlocked(blocks, found), [blocks, found]);
   // The list of rides to come may be too old to have it, so a failure there counts too.
   const query = rides.data === undefined || rides.error ? rides : ended;
   const isLoading = rides.isFetching || ended.isFetching;
   return {
     mine,
-    offer: mine?.offers.find((offer) => offer.id === id),
+    offer,
     /** Of what is on screen. */
     shown: coming ? rides : ended,
     /** Set while the offer may still come: the list can be older than the offer. */
@@ -220,7 +228,8 @@ export function useKeepOffer() {
         const mine = old.items.find((rides) => rides.event.id === event.id);
         const others = old.items.filter((rides) => rides !== mine);
         const rides = mine ?? { event, offers: [], requests: [], bookings: [] };
-        return { ...old, items: [...others, { ...rides, offers: [...rides.offers, offer] }] };
+        const changed = { ...rides, offers: [...rides.offers, offer] };
+        return { ...old, items: ridesWithoutBlocked(queryClient, [...others, changed]) };
       });
     },
     [queryClient],

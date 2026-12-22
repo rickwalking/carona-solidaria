@@ -79,9 +79,7 @@ const WAY_BACK_MS = 24 * 60 * 60_000;
 
 const justEndedOf = ({ items }: EventRidesPage) => {
   const since = Date.now() - WAY_BACK_MS;
-  return items.filter(
-    ({ event }) => event.is_active && new Date(event.ends_at).getTime() > since,
-  );
+  return items.filter(({ event }) => event.is_active && new Date(event.ends_at).getTime() > since);
 };
 
 const waysBackOf = (page: EventRidesPage) =>

@@ -9,6 +9,7 @@ import { http, HttpResponse } from 'msw';
 import { router } from 'expo-router';
 import { Linking } from 'react-native';
 
+import { getListMyRidesQueryKey } from '@/api/generated/endpoints';
 import type { BlockRead, BookingRead, OfferRead } from '@/api/generated/model';
 import { queryClient } from '@/lib/query/client';
 import { persistOptionsFor } from '@/lib/query/persistence';
@@ -576,6 +577,145 @@ describe('"Não compareceu"', () => {
     await press('Não compareceu: Marcos');
     await press('Marcar que Marcos não apareceu');
     expect(await screen.findByText(/^O horário de saída ainda não passou\./)).toBeOnTheScreen();
+  });
+});
+
+describe('a block of the driver of my next ride', () => {
+  const RIDES = getListMyRidesQueryKey();
+  const HEADER = 'Sua próxima carona';
+  const tab = (name: string | RegExp) => screen.findByRole('tab', { name });
+  const INVITED = booking({
+    id: id(85),
+    offer_id: id(86),
+    direction: 'from_event',
+    departure_at: WORSHIP.ends_at,
+    status: 'pending',
+    initiated_by: 'driver',
+  });
+  const expectNobody = () => {
+    expect(texts().join()).not.toContain('Marcos');
+    expect(screen.queryByText(HEADER)).toBeNull();
+    expect(screen.queryByRole('link', { name: /^(Ligar|WhatsApp)/ })).toBeNull();
+    expect(memory()).not.toContain(REVEAL.phone);
+  };
+  /** From the header to the page of the booking, and back to the header. */
+  const block = async () => {
+    await press('Ver detalhes');
+    await screen.findByText(NUMBER);
+    await press('Bloquear: Marcos');
+    await press('Bloquear Marcos');
+    await heading('Eventos');
+    await settle();
+  };
+  const readAgain = async () => {
+    await act(async () => queryClient.invalidateQueries());
+    await settle();
+  };
+
+  it('empties the header, the list and the badge, while the API still has the ride', async () => {
+    ride(RIDE, INVITED);
+    answers('block');
+    await open('/events');
+    await screen.findByRole('link', { name: /^Ligar/ });
+    expect(await tab('Minhas caronas, 1 para responder')).toBeOnTheScreen();
+    await block();
+    const { reveals } = phone.api;
+    expectNobody();
+    expect(await tab('Minhas caronas')).toBeOnTheScreen();
+    await readAgain();
+    expectNobody();
+    await userEvent.press(await tab('Minhas caronas'));
+    expect(await screen.findByText(/^Você ainda não tem caronas marcadas\./)).toBeOnTheScreen();
+    await userEvent.press(await tab('Eventos'));
+    await settle();
+    expectNobody();
+    expect(phone.api.reveals).toBe(reveals);
+  });
+
+  it.each([
+    ['is loaded', false],
+    ['cannot be loaded', true],
+  ])('does the same when the event has just ended and the past %s', async (_name, fails) => {
+    jest.setSystemTime(new Date('2027-01-10T11:25:00-03:00'));
+    ride({ ...RIDE, direction: 'round_trip' });
+    answers('block');
+    await open('/events');
+    await screen.findByRole('link', { name: /^Ligar/ });
+    if (fails) {
+      server.use(
+        http.get(url('/api/v1/me/rides'), ({ request }) =>
+          new URL(request.url).searchParams.get('past') === 'true'
+            ? problem(500)
+            : HttpResponse.json({ items: [], next_cursor: null }),
+        ),
+      );
+    }
+    jest.setSystemTime(new Date('2027-01-10T11:35:00-03:00'));
+    await act(async () => queryClient.invalidateQueries({ queryKey: RIDES }));
+    await settle();
+    // The way back is still on.
+    expect(screen.getByText(HEADER)).toBeOnTheScreen();
+    await block();
+    const { reveals } = phone.api;
+    expectNobody();
+    await readAgain();
+    expectNobody();
+    expect(phone.api.reveals).toBe(reveals);
+  });
+
+  it('is not written to the device again when only the summary was there', async () => {
+    const HELENA = booking({
+      id: id(87),
+      offer_id: id(88),
+      direction: 'from_event',
+      departure_at: WORSHIP.ends_at,
+      counterpart: { first_name: 'Helena', tile: 5 },
+    });
+    ride(RIDE, HELENA);
+    const myWayBack = { ...MINE, direction: 'from_event' as const, departure_at: WORSHIP.ends_at };
+    phone.api.rides = phone.api.rides.map((rides) => ({ ...rides, offers: [myWayBack] }));
+    answers('block');
+    const stored = async () => (await AsyncStorage.getItem('query-cache.v1')) ?? '';
+    await open('/events');
+    await screen.findByRole('link', { name: /^Ligar/ });
+    await persistQueryClientSave({ queryClient, ...persistOptionsFor(MEMBER_ID) });
+    const kept = await stored();
+    expect(kept).toContain('Marcos');
+    await screen.unmount();
+    queryClient.clear();
+    await AsyncStorage.setItem('query-cache.v1', kept);
+    server.use(http.get(url('/api/v1/me/rides'), () => problem(500)));
+
+    await open('/events');
+    await screen.findByText(HEADER);
+    await block();
+    expect(texts().join()).not.toContain('Marcos');
+    expect(memory()).not.toContain(REVEAL.phone);
+    // The app writes it by itself a moment later.
+    await later(5_000);
+    expect(await stored()).toContain('Helena');
+    expect(await stored()).not.toContain('Marcos');
+    expect(await stored()).not.toContain(RIDE.id);
+  });
+
+  it('leaves the history alone, but not the page of my offer', async () => {
+    jest.setSystemTime(new Date('2027-01-10T12:00:00-03:00'));
+    drive([{ ...LUCIA, direction: 'to_event' }], { direction: 'to_event' });
+    answers('block');
+    const history = async () =>
+      userEvent.press(await screen.findByRole('radio', { name: /^Anteriores/ }));
+    await open('/my-rides');
+    await history();
+    await press(/^Minha oferta de carona, ida, 1 de 4/);
+    await press('Mais opções: Lúcia');
+    await press('Bloquear: Lúcia');
+    await press('Bloquear Lúcia');
+    await screen.findByText('0 de 4 lugares ocupados');
+    await settle();
+    expect(screen.queryByText('Lúcia')).toBeNull();
+    await press('Voltar');
+    // That ride has happened, and the API keeps it.
+    expect(await button(/^Minha oferta de carona, ida, 1 de 4/)).toBeOnTheScreen();
   });
 });
 
