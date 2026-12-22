@@ -82,12 +82,13 @@ export function registerDevice(rolled?: Notifications.DevicePushToken): Promise<
     if ((await Notifications.getPermissionsAsync()).status !== 'granted') return;
     // Gone with a new one, also when this attempt fails: then the next one has to try again.
     registered = null;
+    const leaving = await isLeaving();
+    if (leaving) await clearShown();
     const device = await readToken(projectId, rolled);
     if (!mayRegister()) return;
-    if (await isLeaving()) await Notifications.dismissAllNotificationsAsync();
     // Before the call: its answer may get lost. Until it arrives, pushes may still be for whoever
     // left.
-    else await AsyncStorage.setItem(MARK, REGISTERED);
+    if (!leaving) await AsyncStorage.setItem(MARK, REGISTERED);
     await sendDevice({
       expo_push_token: device.token,
       platform: Platform.OS === 'ios' ? 'ios' : 'android',
@@ -119,7 +120,8 @@ export function removeDevice(): Promise<void> {
     if (useSessionStore.getState().memberId !== memberId) return;
     await unregisterDevice({ expo_push_token: token });
     registered = null;
-    await AsyncStorage.removeItem(MARK);
+    // Still on the account of whoever was here before: only the phone can end that now.
+    if (!(await isLeaving())) await AsyncStorage.removeItem(MARK);
   });
 }
 
@@ -132,7 +134,7 @@ export function forgetDevice(): Promise<void> {
   closed = true;
   registered = null;
   return enqueue(async () => {
-    await Promise.allSettled([Notifications.dismissAllNotificationsAsync(), setIconBadge(0)]);
+    await Promise.all([clearShown(), setIconBadge(0)]);
     await stopSdkRenewal();
     if ((await AsyncStorage.getItem(MARK)) === null) return;
     await AsyncStorage.setItem(MARK, LEAVING);
@@ -140,9 +142,11 @@ export function forgetDevice(): Promise<void> {
   }).catch(() => undefined);
 }
 
+const clearShown = () => Notifications.dismissAllNotificationsAsync().catch(() => undefined);
+
 async function turnOff(): Promise<void> {
   // What arrived since they left.
-  await Notifications.dismissAllNotificationsAsync().catch(() => undefined);
+  await clearShown();
   await patiently(Notifications.unregisterForNotificationsAsync());
   await AsyncStorage.removeItem(MARK);
 }

@@ -170,6 +170,20 @@ describe('the push token', () => {
     await expect(isLeaving()).resolves.toBe(false);
   });
 
+  it('of somebody who left is turned off also when the next member never got it', async () => {
+    push.set({ status: 'granted' });
+    await openDevice();
+    sdk.unregisterForNotificationsAsync.mockRejectedValueOnce(new Error('offline'));
+    await forgetDevice();
+    server.use(http.post(DEVICES, () => problem(503)));
+    await openDevice();
+    await removeDevice();
+    await expect(isLeaving()).resolves.toBe(true);
+    await forgetDevice();
+    expect(sdk.unregisterForNotificationsAsync).toHaveBeenCalledTimes(2);
+    await expect(AsyncStorage.getItem(MARK)).resolves.toBeNull();
+  });
+
   it('is not kept by the SDK either, whether Expo answers or not', async () => {
     push.set({ status: 'granted' });
     const off = sdk.setAutoServerRegistrationEnabledAsync;

@@ -19,6 +19,7 @@ import { askForNotificationsAfterRide } from '@/lib/notifications';
 import { forgetDevice } from '@/lib/notifications/device';
 import { queryClient } from '@/lib/query/client';
 import { signOut } from '@/lib/session/sign-out';
+import { useSessionStore } from '@/lib/session/store';
 import { saveTokens } from '@/lib/session/tokens';
 import { ICON_MAX_SCALE } from '@/ui/theme/theme';
 
@@ -517,6 +518,23 @@ describe('S-61', () => {
       expect(screen.getByRole('checkbox', { name: /^Novas caronas/ })).toBeChecked(),
     );
     expect(await box(/^Novos eventos/)).not.toBeChecked();
+  });
+
+  it('keeps a late answer from the next member', async () => {
+    let answer: () => void = () => undefined;
+    server.use(
+      http.patch(PREFERENCES, async () => {
+        await new Promise<void>((next) => (answer = next));
+        return HttpResponse.json({ discovery: false, announcements: false });
+      }),
+    );
+    await settings();
+    await userEvent.press(await box(/^Novas caronas/));
+    await settle();
+    await act(async () => useSessionStore.setState({ memberId: 'somebody-else' }));
+    await act(async () => answer());
+    await settle();
+    expect(screen.getByRole('checkbox', { name: /^Novos eventos/ })).toBeChecked();
   });
 
   it('takes a choice back that was not saved', async () => {

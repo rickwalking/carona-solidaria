@@ -10,7 +10,7 @@ import { NoticeKind, type EventRides, type InboxItemRead } from '@/api/generated
 import { noticeText } from '@/features/inbox/notice-text';
 import { i18n } from '@/i18n';
 import inboxTexts from '@/i18n/pt-BR/inbox.json';
-import { saveAnswers } from '@/lib/notifications';
+import { saveAnswers, usePushStore } from '@/lib/notifications';
 import { queryClient } from '@/lib/query/client';
 import { resolveSession } from '@/lib/session/boot';
 import { signOut } from '@/lib/session/sign-out';
@@ -243,6 +243,8 @@ it('does not touch the list of the next member with a late answer', async () => 
       await new Promise<void>((next) => (answer = next));
       return HttpResponse.json({ unread_count: 7 });
     }),
+    // Nothing may hide a wrong number.
+    http.get(INBOX, () => new Promise<never>(() => undefined)),
   );
   await userEvent.press(screen.getByRole('button', { name: 'Marcar todos como lidos' }));
   await settle();
@@ -250,6 +252,15 @@ it('does not touch the list of the next member with a late answer', async () => 
   await act(async () => answer());
   await settle();
   expect(screen.queryByRole('tab', { name: 'Avisos, 7 não lidos' })).toBeNull();
+});
+
+it('shows the number on the icon once the phone allows it', async () => {
+  serve([notice(1)]);
+  await open();
+  await row(/^Não lido/);
+  jest.mocked(Notifications.setBadgeCountAsync).mockClear();
+  await act(async () => usePushStore.setState({ permission: 'granted' }));
+  expect(Notifications.setBadgeCountAsync).toHaveBeenLastCalledWith(1);
 });
 
 describe('more pages', () => {
