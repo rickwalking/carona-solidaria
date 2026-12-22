@@ -60,6 +60,15 @@ class MembershipRepository:
         )
         return bool(await self._session.scalar(select(exists().where(pair))))
 
+    async def blocked_with(self, member_id: uuid.UUID) -> set[uuid.UUID]:
+        """Everybody the member blocked or was blocked by."""
+        rows = await self._session.execute(
+            select(MemberBlock.blocker_id, MemberBlock.blocked_id).where(
+                (MemberBlock.blocker_id == member_id) | (MemberBlock.blocked_id == member_id)
+            )
+        )
+        return {one if other == member_id else other for one, other in rows}
+
     async def get_member(self, member_id: uuid.UUID) -> Member | None:
         return await self._session.get(Member, member_id, populate_existing=True)
 

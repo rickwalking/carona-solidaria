@@ -6,7 +6,7 @@
  */
 
 /**
- * A private place. It is stored, and no answer ever repeats it, except the member's own
+ * A private place. No answer has one, except the reveal to the driver and the member's own
  * export.
  */
 export interface ExactPoint {

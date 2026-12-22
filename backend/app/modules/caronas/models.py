@@ -42,6 +42,7 @@ from app.shared.orm import Base, UUIDPrimaryKey
 
 MAX_SEATS = 8
 LOCATION_CHANGES_PER_DAY = 3
+NEARBY_CALLS_PER_DAY = 200
 # How long before the event people may leave for it, and how long after it they may return.
 TRAVEL_WINDOW = timedelta(hours=24)
 
@@ -121,6 +122,11 @@ class LocationChangeLimitError(AppError):
     code = "location-change-limit"
 
 
+class NearbyLimitError(AppError):
+    status = HTTPStatus.TOO_MANY_REQUESTS
+    code = "nearby-limit"
+
+
 class Direction(StrEnum):
     """Which legs of the trip: to the event, back from it, or both."""
 
@@ -139,6 +145,10 @@ class Direction(StrEnum):
 
     def covers(self, other: Direction) -> bool:
         return self.legs >= other.legs
+
+    @property
+    def has_way_back(self) -> bool:
+        return self is not Direction.TO_EVENT
 
 
 _LEGS = {
@@ -271,7 +281,8 @@ class Booking(UUIDPrimaryKey, Base):
     # Everybody who travels, children included.
     seats: Mapped[int]
     accompanying_minors: Mapped[int]
-    # Private. Only on direct bookings: the others use their request's.
+    # Private, for the reveal only, and null once that is over. Only on direct bookings: the
+    # others use their request's.
     pickup_point: Mapped[GeoPoint | None] = mapped_column(GeoPointType)
     # For the driver, while they may answer or serve the booking.
     pickup_area_point: Mapped[GeoPoint | None] = mapped_column(GeoPointType)
@@ -647,6 +658,39 @@ class MemberLocation(Base):
             raise LocationChangeLimitError
         self.point, self.area_point = point, area_of(point)
         self.changed_on, self.changes = local_date(now), LOCATION_CHANGES_PER_DAY - left + 1
+
+
+class ApiQuota(Base):
+    """How many nearby searches a member made on a local day."""
+
+    __tablename__ = "api_quotas"
+    __table_args__ = (
+        CheckConstraint(f"nearby_calls BETWEEN 0 AND {NEARBY_CALLS_PER_DAY}", name="nearby_calls"),
+    )
+
+    member_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    day: Mapped[date] = mapped_column(primary_key=True)
+    nearby_calls: Mapped[int]
+
+    def count_search(self) -> None:
+        if self.nearby_calls >= NEARBY_CALLS_PER_DAY:
+            raise NearbyLimitError
+        self.nearby_calls += 1
+
+
+class NearbyExposure(Base):
+    """`member_id` was shown a ride of `target_id` for the event. Kept until the event is over,
+    also if the target leaves: a place that becomes free would tell that somebody did."""
+
+    __tablename__ = "nearby_exposure"
+    __table_args__ = (
+        CheckConstraint("member_id <> target_id", name="self"),
+        Index(None, "event_id"),
+    )
+
+    member_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    event_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("church_events.id"), primary_key=True)
+    target_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), primary_key=True)
 
 
 def find_booking(bookings: Iterable[Booking], booking_id: uuid.UUID) -> Booking:

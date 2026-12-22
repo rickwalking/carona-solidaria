@@ -177,6 +177,16 @@ router = APIRouter(prefix="/offers", route_class=IdempotentRoute)
   `_check_can_end`).
 - Seats have one rule, `RideOffer._check_room`. Never count seats anywhere else.
 
+## Location privacy (`caronas/privacy.py`; ADR 0005)
+
+- A query about **other people's rides** uses `*_area_point`, never an exact point, not even in a
+  filter or an order. The limits of a search are in `privacy.py`.
+- Leave hidden people out (`MemberDirectory.visible_to`) before you count, limit or store anything.
+- Exact points leave through `CaronasService.reveal` only (and the member's own export). A new
+  exact column of a ride also goes in `_EXACT_POINTS`, which the retention and the nightly check use.
+- `forget_exact_points` decides by the row's own status and the end of the event. A new status or
+  a new use of a point must be added to it, and to `test_no_status_outlives_the_event`.
+
 ## Tests
 
 - `tests/unit`: pure services and policies with fake repositories. Written first.

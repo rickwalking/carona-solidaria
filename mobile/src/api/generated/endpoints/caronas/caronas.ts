@@ -24,16 +24,21 @@ import type {
   BookingCreate,
   BookingRead,
   EventRidesPage,
+  FindNearbyOffersParams,
+  FindNearbyRequestsParams,
   InviteCreate,
   ListMyRidesParams,
   LocationRead,
   LocationUpdate,
+  NearbyOffers,
+  NearbyRequests,
   OfferCreate,
   OfferRead,
   OfferUpdate,
   Problem,
   RequestCreate,
   RequestRead,
+  RevealRead,
 } from '../../model';
 
 import { apiFetch } from '../../../client';
@@ -501,6 +506,171 @@ export const useDeclineBooking = <TError = ErrorType<Problem>, TContext = unknow
 > => {
   return useMutation(getDeclineBookingMutationOptions(options), queryClient);
 };
+export const getRevealBookingUrl = (bookingId: string) => {
+  return `/api/v1/bookings/${bookingId}/reveal`;
+};
+
+/**
+ * The other party's contact, and for the driver the exact pickup point.
+ *
+ * Only while the booking is accepted, until the event ends, or 2 h later if the booking has a
+ * way back.
+ * @summary Reveal Booking
+ */
+export const revealBooking = async (
+  bookingId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<RevealRead> => {
+  return apiFetch<RevealRead>(getRevealBookingUrl(bookingId), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getRevealBookingQueryKey = (bookingId: string) => {
+  const queryKey = [`/api/v1/bookings/${bookingId}/reveal`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof revealBooking>>,
+    ErrorType<Problem>
+  >;
+};
+
+export const getRevealBookingQueryOptions = <
+  TData = Awaited<ReturnType<typeof revealBooking>>,
+  TError = ErrorType<Problem>,
+>(
+  bookingId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof revealBooking>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getRevealBookingQueryKey(bookingId);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof revealBooking>>> = ({ signal }) =>
+    revealBooking(bookingId, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: bookingId !== null && bookingId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof revealBooking>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof revealBooking>>, TError>;
+  };
+};
+
+export type RevealBookingQueryResult = NonNullable<Awaited<ReturnType<typeof revealBooking>>>;
+export type RevealBookingQueryError = ErrorType<Problem>;
+
+/**
+ * The other party's contact, and for the driver the exact pickup point.
+ *
+ * Only while the booking is accepted, until the event ends, or 2 h later if the booking has a
+ * way back.
+ * @summary Reveal Booking
+ */
+export function useRevealBooking<
+  TData = Awaited<ReturnType<typeof revealBooking>>,
+  TError = ErrorType<Problem>,
+>(
+  bookingId: string,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof revealBooking>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof revealBooking>>,
+          TError,
+          Awaited<ReturnType<typeof revealBooking>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof revealBooking>>, TError>;
+};
+/**
+ * The other party's contact, and for the driver the exact pickup point.
+ *
+ * Only while the booking is accepted, until the event ends, or 2 h later if the booking has a
+ * way back.
+ * @summary Reveal Booking
+ */
+export function useRevealBooking<
+  TData = Awaited<ReturnType<typeof revealBooking>>,
+  TError = ErrorType<Problem>,
+>(
+  bookingId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof revealBooking>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof revealBooking>>,
+          TError,
+          Awaited<ReturnType<typeof revealBooking>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof revealBooking>>, TError>;
+};
+/**
+ * The other party's contact, and for the driver the exact pickup point.
+ *
+ * Only while the booking is accepted, until the event ends, or 2 h later if the booking has a
+ * way back.
+ * @summary Reveal Booking
+ */
+export function useRevealBooking<
+  TData = Awaited<ReturnType<typeof revealBooking>>,
+  TError = ErrorType<Problem>,
+>(
+  bookingId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof revealBooking>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof revealBooking>>, TError>;
+};
+/**
+ * The other party's contact, and for the driver the exact pickup point.
+ *
+ * Only while the booking is accepted, until the event ends, or 2 h later if the booking has a
+ * way back.
+ * @summary Reveal Booking
+ */
+export function useRevealBooking<
+  TData = Awaited<ReturnType<typeof revealBooking>>,
+  TError = ErrorType<Problem>,
+>(
+  bookingId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof revealBooking>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof revealBooking>>, TError>;
+} {
+  const queryOptions = getRevealBookingQueryOptions(bookingId, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof revealBooking>>, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
 export const getCreateOfferUrl = (eventId: string) => {
   return `/api/v1/events/${eventId}/offers`;
 };
@@ -588,6 +758,177 @@ export const useCreateOffer = <TError = ErrorType<Problem>, TContext = unknown>(
 > => {
   return useMutation(getCreateOfferMutationOptions(options), queryClient);
 };
+export const getFindNearbyOffersUrl = (eventId: string, params: FindNearbyOffersParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v1/events/${eventId}/offers/nearby?${stringifiedParams}`
+    : `/api/v1/events/${eventId}/offers/nearby`;
+};
+
+/**
+ * Offers of others that can be booked, by the distance to their 500 m area.
+ * @summary Find Nearby Offers
+ */
+export const findNearbyOffers = async (
+  eventId: string,
+  params: FindNearbyOffersParams,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<NearbyOffers> => {
+  return apiFetch<NearbyOffers>(getFindNearbyOffersUrl(eventId, params), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getFindNearbyOffersQueryKey = (eventId: string, params?: FindNearbyOffersParams) => {
+  const queryKey = [
+    `/api/v1/events/${eventId}/offers/nearby`,
+    ...(params ? [params] : []),
+  ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof findNearbyOffers>>,
+    ErrorType<Problem>
+  >;
+};
+
+export const getFindNearbyOffersQueryOptions = <
+  TData = Awaited<ReturnType<typeof findNearbyOffers>>,
+  TError = ErrorType<Problem>,
+>(
+  eventId: string,
+  params: FindNearbyOffersParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof findNearbyOffers>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getFindNearbyOffersQueryKey(eventId, params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof findNearbyOffers>>> = ({ signal }) =>
+    findNearbyOffers(eventId, params, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: eventId !== null && eventId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof findNearbyOffers>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof findNearbyOffers>>, TError>;
+  };
+};
+
+export type FindNearbyOffersQueryResult = NonNullable<Awaited<ReturnType<typeof findNearbyOffers>>>;
+export type FindNearbyOffersQueryError = ErrorType<Problem>;
+
+/**
+ * Offers of others that can be booked, by the distance to their 500 m area.
+ * @summary Find Nearby Offers
+ */
+export function useFindNearbyOffers<
+  TData = Awaited<ReturnType<typeof findNearbyOffers>>,
+  TError = ErrorType<Problem>,
+>(
+  eventId: string,
+  params: FindNearbyOffersParams,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof findNearbyOffers>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof findNearbyOffers>>,
+          TError,
+          Awaited<ReturnType<typeof findNearbyOffers>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof findNearbyOffers>>, TError>;
+};
+/**
+ * Offers of others that can be booked, by the distance to their 500 m area.
+ * @summary Find Nearby Offers
+ */
+export function useFindNearbyOffers<
+  TData = Awaited<ReturnType<typeof findNearbyOffers>>,
+  TError = ErrorType<Problem>,
+>(
+  eventId: string,
+  params: FindNearbyOffersParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof findNearbyOffers>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof findNearbyOffers>>,
+          TError,
+          Awaited<ReturnType<typeof findNearbyOffers>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof findNearbyOffers>>, TError>;
+};
+/**
+ * Offers of others that can be booked, by the distance to their 500 m area.
+ * @summary Find Nearby Offers
+ */
+export function useFindNearbyOffers<
+  TData = Awaited<ReturnType<typeof findNearbyOffers>>,
+  TError = ErrorType<Problem>,
+>(
+  eventId: string,
+  params: FindNearbyOffersParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof findNearbyOffers>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof findNearbyOffers>>, TError>;
+};
+/**
+ * Offers of others that can be booked, by the distance to their 500 m area.
+ * @summary Find Nearby Offers
+ */
+export function useFindNearbyOffers<
+  TData = Awaited<ReturnType<typeof findNearbyOffers>>,
+  TError = ErrorType<Problem>,
+>(
+  eventId: string,
+  params: FindNearbyOffersParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof findNearbyOffers>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof findNearbyOffers>>, TError>;
+} {
+  const queryOptions = getFindNearbyOffersQueryOptions(eventId, params, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof findNearbyOffers>>, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
 export const getCreateRequestUrl = (eventId: string) => {
   return `/api/v1/events/${eventId}/requests`;
 };
@@ -675,6 +1016,189 @@ export const useCreateRequest = <TError = ErrorType<Problem>, TContext = unknown
 > => {
   return useMutation(getCreateRequestMutationOptions(options), queryClient);
 };
+export const getFindNearbyRequestsUrl = (eventId: string, params: FindNearbyRequestsParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v1/events/${eventId}/requests/nearby?${stringifiedParams}`
+    : `/api/v1/events/${eventId}/requests/nearby`;
+};
+
+/**
+ * Open requests of others, by the distance to their 500 m area. Only for members with an
+ * open offer for the event.
+ * @summary Find Nearby Requests
+ */
+export const findNearbyRequests = async (
+  eventId: string,
+  params: FindNearbyRequestsParams,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<NearbyRequests> => {
+  return apiFetch<NearbyRequests>(getFindNearbyRequestsUrl(eventId, params), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getFindNearbyRequestsQueryKey = (
+  eventId: string,
+  params?: FindNearbyRequestsParams,
+) => {
+  const queryKey = [
+    `/api/v1/events/${eventId}/requests/nearby`,
+    ...(params ? [params] : []),
+  ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof findNearbyRequests>>,
+    ErrorType<Problem>
+  >;
+};
+
+export const getFindNearbyRequestsQueryOptions = <
+  TData = Awaited<ReturnType<typeof findNearbyRequests>>,
+  TError = ErrorType<Problem>,
+>(
+  eventId: string,
+  params: FindNearbyRequestsParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof findNearbyRequests>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getFindNearbyRequestsQueryKey(eventId, params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof findNearbyRequests>>> = ({ signal }) =>
+    findNearbyRequests(eventId, params, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: eventId !== null && eventId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof findNearbyRequests>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof findNearbyRequests>>, TError>;
+  };
+};
+
+export type FindNearbyRequestsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof findNearbyRequests>>
+>;
+export type FindNearbyRequestsQueryError = ErrorType<Problem>;
+
+/**
+ * Open requests of others, by the distance to their 500 m area. Only for members with an
+ * open offer for the event.
+ * @summary Find Nearby Requests
+ */
+export function useFindNearbyRequests<
+  TData = Awaited<ReturnType<typeof findNearbyRequests>>,
+  TError = ErrorType<Problem>,
+>(
+  eventId: string,
+  params: FindNearbyRequestsParams,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof findNearbyRequests>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof findNearbyRequests>>,
+          TError,
+          Awaited<ReturnType<typeof findNearbyRequests>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof findNearbyRequests>>, TError>;
+};
+/**
+ * Open requests of others, by the distance to their 500 m area. Only for members with an
+ * open offer for the event.
+ * @summary Find Nearby Requests
+ */
+export function useFindNearbyRequests<
+  TData = Awaited<ReturnType<typeof findNearbyRequests>>,
+  TError = ErrorType<Problem>,
+>(
+  eventId: string,
+  params: FindNearbyRequestsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof findNearbyRequests>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof findNearbyRequests>>,
+          TError,
+          Awaited<ReturnType<typeof findNearbyRequests>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof findNearbyRequests>>, TError>;
+};
+/**
+ * Open requests of others, by the distance to their 500 m area. Only for members with an
+ * open offer for the event.
+ * @summary Find Nearby Requests
+ */
+export function useFindNearbyRequests<
+  TData = Awaited<ReturnType<typeof findNearbyRequests>>,
+  TError = ErrorType<Problem>,
+>(
+  eventId: string,
+  params: FindNearbyRequestsParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof findNearbyRequests>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof findNearbyRequests>>, TError>;
+};
+/**
+ * Open requests of others, by the distance to their 500 m area. Only for members with an
+ * open offer for the event.
+ * @summary Find Nearby Requests
+ */
+export function useFindNearbyRequests<
+  TData = Awaited<ReturnType<typeof findNearbyRequests>>,
+  TError = ErrorType<Problem>,
+>(
+  eventId: string,
+  params: FindNearbyRequestsParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof findNearbyRequests>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof findNearbyRequests>>, TError>;
+} {
+  const queryOptions = getFindNearbyRequestsQueryOptions(eventId, params, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof findNearbyRequests>>, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
 export const getGetMyLocationUrl = () => {
   return `/api/v1/me/location`;
 };

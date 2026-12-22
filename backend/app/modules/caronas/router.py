@@ -5,7 +5,7 @@ import uuid
 from http import HTTPStatus
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 
 from app.core.errors import problem_doc
 from app.core.pagination import PageCursor, PageLimit
@@ -18,11 +18,15 @@ from app.modules.caronas.schemas import (
     InviteCreate,
     LocationRead,
     LocationUpdate,
+    NearbyOffers,
+    NearbyQuery,
+    NearbyRequests,
     OfferCreate,
     OfferRead,
     OfferUpdate,
     RequestCreate,
     RequestRead,
+    RevealRead,
 )
 from app.modules.membership.deps import ApprovedUser, guard_mutation
 
@@ -35,6 +39,13 @@ router = APIRouter(
     },
 )
 MUTATION = [Depends(guard_mutation)]
+
+
+def _no_store(response: Response) -> None:
+    response.headers["Cache-Control"] = "no-store"
+
+
+PRIVATE = [Depends(_no_store)]
 
 
 def _errors(
@@ -53,6 +64,18 @@ def _errors(
     if conflict:
         responses[409] = problem_doc(conflict)
     return responses
+
+
+def _search_errors(conflict: str) -> dict[int | str, dict[str, Any]]:
+    return {
+        404: problem_doc("`event-not-found`"),
+        409: problem_doc(conflict),
+        422: problem_doc(
+            "`validation-error` or `search-too-far` (2 km from the member's own area)"
+        ),
+        429: problem_doc("`nearby-limit` (200 searches a day, both kinds together)"),
+        503: problem_doc("`rides-busy`: repeat it"),
+    }
 
 
 # --- saved location ---------------------------------------------------------------------
@@ -131,6 +154,22 @@ async def cancel_offer(offer_id: uuid.UUID, member: ApprovedUser, caronas: Caron
     await caronas.cancel_offer(member, offer_id)
 
 
+@router.get(
+    "/events/{event_id}/offers/nearby",
+    operation_id="findNearbyOffers",
+    dependencies=PRIVATE,
+    responses=_search_errors("`event-closed` or `location-required`"),
+)
+async def find_nearby_offers(
+    event_id: uuid.UUID,
+    query: Annotated[NearbyQuery, Query()],
+    member: ApprovedUser,
+    caronas: Caronas,
+) -> NearbyOffers:
+    """Offers of others that can be booked, by the distance to their 500 m area."""
+    return await caronas.nearby_offers(member, event_id, query)
+
+
 # --- requests ---------------------------------------------------------------------------
 
 
@@ -165,6 +204,23 @@ async def cancel_request(request_id: uuid.UUID, member: ApprovedUser, caronas: C
 
     Possible until 24 h after the event has ended if there is a way back."""
     await caronas.cancel_request(member, request_id)
+
+
+@router.get(
+    "/events/{event_id}/requests/nearby",
+    operation_id="findNearbyRequests",
+    dependencies=PRIVATE,
+    responses=_search_errors("`event-closed`, `location-required` or `offer-required`"),
+)
+async def find_nearby_requests(
+    event_id: uuid.UUID,
+    query: Annotated[NearbyQuery, Query()],
+    member: ApprovedUser,
+    caronas: Caronas,
+) -> NearbyRequests:
+    """Open requests of others, by the distance to their 500 m area. Only for members with an
+    open offer for the event."""
+    return await caronas.nearby_requests(member, event_id, query)
 
 
 # --- bookings ---------------------------------------------------------------------------
@@ -217,6 +273,22 @@ async def invite_request(
 async def get_booking(booking_id: uuid.UUID, member: ApprovedUser, caronas: Caronas) -> BookingRead:
     """A booking, for its driver and its passenger."""
     return await caronas.get_booking(member, booking_id)
+
+
+@router.get(
+    "/bookings/{booking_id}/reveal",
+    operation_id="revealBooking",
+    dependencies=PRIVATE,
+    responses={404: problem_doc("`booking-not-found`, also when there is nothing to reveal")},
+)
+async def reveal_booking(
+    booking_id: uuid.UUID, member: ApprovedUser, caronas: Caronas
+) -> RevealRead:
+    """The other party's contact, and for the driver the exact pickup point.
+
+    Only while the booking is accepted, until the event ends, or 2 h later if the booking has a
+    way back."""
+    return await caronas.reveal(member, booking_id)
 
 
 @router.post(

@@ -1,9 +1,9 @@
-"""Caronas API DTOs. No response has an exact point: `*_area_point` is the centre of a fixed
-500 m cell (ADR 0005)."""
+"""Caronas API DTOs. `*_area_point` is the centre of a fixed 500 m cell (ADR 0005). Only one
+response has an exact point: `RevealToDriver`."""
 
 import uuid
 from datetime import date, datetime
-from typing import Annotated, Self
+from typing import Annotated, Literal, Self
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
@@ -17,6 +17,7 @@ from app.modules.caronas.models import (
     Party,
     RequestStatus,
 )
+from app.modules.caronas.privacy import MAX_RADIUS_M
 from app.shared.geo import GeoPoint
 
 Seats = Annotated[
@@ -44,7 +45,7 @@ Notes = Annotated[
 
 
 class ExactPoint(BaseModel):
-    """A private place. It is stored, and no answer ever repeats it, except the member's own
+    """A private place. No answer has one, except the reveal to the driver and the member's own
     export."""
 
     model_config = ConfigDict(hide_input_in_errors=True, from_attributes=True)
@@ -151,8 +152,21 @@ class InviteCreate(BaseModel):
     )
 
 
+class NearbyQuery(BaseModel):
+    """The centre is used for this search only: it is neither stored nor logged."""
+
+    model_config = ConfigDict(hide_input_in_errors=True)
+
+    lat: Annotated[float, Field(ge=-90, le=90, allow_inf_nan=False)]
+    lng: Annotated[float, Field(ge=-180, le=180, allow_inf_nan=False)]
+    radius_m: Annotated[int, Field(ge=1, le=MAX_RADIUS_M)] = MAX_RADIUS_M
+
+    def centre(self) -> GeoPoint:
+        return GeoPoint(lat=self.lat, lng=self.lng)
+
+
 class Counterpart(BaseModel):
-    """The other person of a booking."""
+    """The other person of a booking, or the owner of a ride that a search found."""
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -181,6 +195,65 @@ class BookingRead(BaseModel):
     created_at: datetime
     decided_at: datetime | None
     cancelled_at: datetime | None
+
+
+class RevealToDriver(BaseModel):
+    """What the driver learns about the passenger of an accepted booking."""
+
+    role: Literal["driver"]
+    phone: str
+    pickup_point: ExactPoint
+
+
+class RevealToPassenger(BaseModel):
+    """What the passenger learns about the driver. Never where they leave from."""
+
+    role: Literal["passenger"]
+    name: str
+    phone: str
+    vehicle_description: str
+
+
+type RevealRead = Annotated[RevealToDriver | RevealToPassenger, Field(discriminator="role")]
+
+
+Distance = Annotated[
+    int, Field(description="From the centre of the search to the area point, rounded to 100 m.")
+]
+
+
+class NearbyOfferPublic(BaseModel):
+    """An offer as other members see it."""
+
+    id: uuid.UUID
+    driver: Counterpart
+    direction: Direction
+    departure_at: datetime
+    origin_area_point: AreaPoint
+    distance_m: Distance
+    seats_left: int
+    notes: str | None
+
+
+class NearbyOffers(BaseModel):
+    items: list[NearbyOfferPublic] = Field(description="The nearest first, 50 at most.")
+
+
+class NearbyRequestPublic(BaseModel):
+    """A request as drivers see it."""
+
+    id: uuid.UUID
+    passenger: Counterpart
+    direction: Direction
+    pickup_area_point: AreaPoint
+    distance_m: Distance
+    seats_needed: Seats
+    accompanying_minors: Minors
+    notes: str | None
+
+
+class NearbyRequests(BaseModel):
+    items: list[NearbyRequestPublic] = Field(description="The nearest first, 50 at most.")
 
 
 class OfferRead(BaseModel):
@@ -298,6 +371,22 @@ class BookingExport(BaseModel):
     cancelled_at: datetime | None
 
 
+class SearchesExport(BaseModel):
+    """Nearby searches of a day, for the daily limit."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    day: date
+    nearby_calls: int
+
+
+class ExposureExport(BaseModel):
+    """How many people the member was shown for an event. Not who: that is about them."""
+
+    event_id: uuid.UUID
+    people_shown: int
+
+
 class RidesExport(BaseModel):
     """Everything this context holds about a member, exact points included. Never the answer
     of a ride endpoint: only `GET /me/export` returns it, to the member."""
@@ -306,6 +395,8 @@ class RidesExport(BaseModel):
     offers: list[OfferExport]
     requests: list[RequestExport]
     bookings: list[BookingExport]
+    searches: list[SearchesExport]
+    exposure: list[ExposureExport]
 
 
 class EventRidesPage(Page[EventRides]):

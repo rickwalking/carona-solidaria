@@ -13,7 +13,7 @@ import secrets
 import time
 import uuid
 from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from http import HTTPStatus
 from typing import Any, Protocol
@@ -155,6 +155,14 @@ class MemberCard:
 
 
 @dataclass(frozen=True, slots=True)
+class MemberContact:
+    """Personal data: what the parties of an accepted booking learn about each other."""
+
+    name: str = field(repr=False)
+    phone: str = field(repr=False)
+
+
+@dataclass(frozen=True, slots=True)
 class RideMember:
     """What the ride guards need to know, as of the lock."""
 
@@ -173,10 +181,19 @@ class RideMember:
             raise ConsentRequiredError
 
 
+def _to_card(member: Member) -> MemberCard:
+    return MemberCard(member.first_name, avatar_tile(member.id))
+
+
+def _to_ride_member(member: Member) -> RideMember:
+    return RideMember(member.status is MemberStatus.APPROVED, not member.missing_consents)
+
+
 class DirectoryRepository(Protocol):
     async def list_members(self, member_ids: Collection[uuid.UUID]) -> Sequence[Member]: ...
     async def lock_members(self, member_ids: Collection[uuid.UUID]) -> Sequence[Member]: ...
     async def has_block(self, one: uuid.UUID, other: uuid.UUID) -> bool: ...
+    async def blocked_with(self, member_id: uuid.UUID) -> set[uuid.UUID]: ...
 
 
 class MemberDirectory:
@@ -191,7 +208,29 @@ class MemberDirectory:
 
     async def cards(self, member_ids: Collection[uuid.UUID]) -> dict[uuid.UUID, MemberCard]:
         members = await self._repository.list_members(member_ids)
-        return {m.id: MemberCard(m.first_name, avatar_tile(m.id)) for m in members}
+        return {m.id: _to_card(m) for m in members}
+
+    async def visible_to(
+        self, viewer_id: uuid.UUID, member_ids: Collection[uuid.UUID]
+    ) -> dict[uuid.UUID, MemberCard]:
+        """Only those who can ride, and with no block between them and the viewer. The others
+        must look as if they did not exist (EC-M1)."""
+        visible = await self._visible(viewer_id, member_ids)
+        return {m.id: _to_card(m) for m in visible}
+
+    async def contact_for(self, viewer_id: uuid.UUID, member_id: uuid.UUID) -> MemberContact | None:
+        """For the other party of an accepted booking only (ADR 0005). None if hidden."""
+        for member in await self._visible(viewer_id, [member_id]):
+            if member.name is not None and member.phone is not None:
+                return MemberContact(member.name, member.phone)
+        return None
+
+    async def _visible(
+        self, viewer_id: uuid.UUID, member_ids: Collection[uuid.UUID]
+    ) -> list[Member]:
+        blocked = await self._repository.blocked_with(viewer_id)
+        members = await self._repository.list_members(set(member_ids) - blocked)
+        return [m for m in members if _to_ride_member(m).can_ride]
 
     async def lock_for_rides(
         self, member_ids: Collection[uuid.UUID]
@@ -200,10 +239,7 @@ class MemberDirectory:
         other ride change that needs one of them runs meanwhile. Lock the event first and
         offers later (plan section 4)."""
         members = await self._repository.lock_members(member_ids)
-        return {
-            m.id: RideMember(m.status is MemberStatus.APPROVED, not m.missing_consents)
-            for m in members
-        }
+        return {m.id: _to_ride_member(m) for m in members}
 
     async def are_blocked(self, one: uuid.UUID, other: uuid.UUID) -> bool:
         """Whether either one blocked the other. Call it with both of them locked."""

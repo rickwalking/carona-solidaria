@@ -1,10 +1,11 @@
-"""Caronas use cases: offers, requests, bookings, the saved location, and the clean-up after
-a cancelled event or a suspended member.
+"""Caronas use cases: offers, requests, bookings, the saved location, nearby search, the reveal,
+the clean-up after a cancelled event or a suspended member, and the expiry of exact points.
 
 Every change runs as a whole inside `CaronasRepository.run`, and first takes its locks, always
 in this order: event, members by id, requests by id, offers by id (plan section 4).
 """
 
+import logging
 import uuid
 from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass
@@ -44,6 +45,16 @@ from app.modules.caronas.models import (
     check_departure,
     find_booking,
 )
+from app.modules.caronas.privacy import (
+    MAX_TARGETS,
+    POINT_HARD_CAP,
+    REVEAL_AFTER_EVENT,
+    Candidate,
+    is_allowed_centre,
+    limit_exposure,
+    reveal_grace,
+    round_distance,
+)
 from app.modules.caronas.repository import BookingRef, CaronasRepository, OfferRef
 from app.modules.caronas.schemas import (
     AreaPoint,
@@ -54,9 +65,15 @@ from app.modules.caronas.schemas import (
     EventRides,
     EventRidesPage,
     ExactPoint,
+    ExposureExport,
     InviteCreate,
     LocationExport,
     LocationRead,
+    NearbyOfferPublic,
+    NearbyOffers,
+    NearbyQuery,
+    NearbyRequestPublic,
+    NearbyRequests,
     OfferCreate,
     OfferExport,
     OfferRead,
@@ -64,8 +81,11 @@ from app.modules.caronas.schemas import (
     RequestCreate,
     RequestExport,
     RequestRead,
+    RevealToDriver,
+    RevealToPassenger,
     RideEvent,
     RidesExport,
+    SearchesExport,
 )
 from app.modules.events.service import (
     EventCancelled,
@@ -81,7 +101,7 @@ from app.modules.membership.service import (
     MemberSuspended,
     PersonalData,
 )
-from app.shared.clock import Clock, SystemClock
+from app.shared.clock import Clock, SystemClock, local_date
 from app.shared.geo import GeoPoint
 from app.shared.ids import new_id
 
@@ -97,13 +117,20 @@ __all__ = [
     "RideOfferCreated",
     "RideRequestCreated",
     "SeatRequested",
+    "check_commitments",
+    "check_exact_points",
+    "delete_nearby_records",
+    "expire_exact_points",
     "expire_pending_bookings",
     "on_event_cancelled",
     "on_member_suspended",
 ]
 
 
+logger = logging.getLogger(__name__)
 _CLOCK = SystemClock()
+# How many ids a report of the nightly checks names.
+_SAMPLE = 10
 # Bookings that the other party has not answered, or that another ride has just withdrawn.
 UNANSWERED = frozenset({BookingStatus.PENDING, BookingStatus.CANCELLED_BY_PASSENGER})
 
@@ -140,6 +167,20 @@ class AlreadyBookedError(AppError):
 class PickupTooFarError(AppError):
     status = HTTPStatus.UNPROCESSABLE_CONTENT
     code = "pickup-too-far"
+
+
+class SearchTooFarError(AppError):
+    """The centre is not near the member's saved location."""
+
+    status = HTTPStatus.UNPROCESSABLE_CONTENT
+    code = "search-too-far"
+
+
+class OfferRequiredError(AppError):
+    """Only somebody who offers seats for the event sees who asks for them."""
+
+    status = HTTPStatus.CONFLICT
+    code = "offer-required"
 
 
 @dataclass(frozen=True, slots=True)
@@ -568,6 +609,126 @@ class CaronasService:
             raise BookingNotFoundError
         return ref, Party.DRIVER if member.id == ref.driver_id else Party.PASSENGER
 
+    # --- nearby search ------------------------------------------------------------------
+
+    async def nearby_offers(
+        self, member: CurrentMember, event_id: uuid.UUID, query: NearbyQuery
+    ) -> NearbyOffers:
+        """Offers of others near the centre that can still be booked."""
+
+        async def find(now: datetime) -> list[Candidate]:
+            return await self._repository.offers_near(
+                event_id, query.centre(), query.radius_m, besides=member.id, now=now
+            )
+
+        shown, cards = await self._search(member, event_id, query, find)
+        offers = await self._repository.offers_by_id([ride.ride_id for ride in shown])
+        return NearbyOffers(
+            items=[
+                _offer_to_public(offers[ride.ride_id], ride.distance_m, cards[ride.owner_id])
+                for ride in shown
+            ]
+        )
+
+    async def nearby_requests(
+        self, member: CurrentMember, event_id: uuid.UUID, query: NearbyQuery
+    ) -> NearbyRequests:
+        """Open requests near the centre, for members who offer seats."""
+
+        async def find(now: datetime) -> list[Candidate]:
+            if not await self._repository.has_open_offer(member.id, event_id, now):
+                raise OfferRequiredError
+            return await self._repository.requests_near(
+                event_id, query.centre(), query.radius_m, besides=member.id
+            )
+
+        shown, cards = await self._search(member, event_id, query, find)
+        requests = await self._repository.requests_by_id([ride.ride_id for ride in shown])
+        return NearbyRequests(
+            items=[
+                _request_to_public(requests[ride.ride_id], ride.distance_m, cards[ride.owner_id])
+                for ride in shown
+            ]
+        )
+
+    async def _search(
+        self,
+        member: CurrentMember,
+        event_id: uuid.UUID,
+        query: NearbyQuery,
+        find: Callable[[datetime], Awaitable[list[Candidate]]],
+    ) -> tuple[list[Candidate], Mapping[uuid.UUID, MemberCard]]:
+        """The rides to show, and their owners. Hidden people are left out before anything is
+        counted or cut off, so that nothing tells that they are there (EC-M1)."""
+
+        async def change() -> tuple[list[Candidate], Mapping[uuid.UUID, MemberCard], bool]:
+            await self._events.require_open(event_id, is_test=member.is_test)
+            location = await self._repository.hold_location(member.id)
+            if location is None or location.area_point is None:
+                raise LocationRequiredError
+            if not is_allowed_centre(query.centre(), location.area_point):
+                raise SearchTooFarError
+            now = self._clock.now()
+            # A refusal, here or below, undoes the count.
+            (await self._repository.quota(member.id, local_date(now))).count_search()
+            found = await find(now)
+            cards = await self._members.visible_to(member.id, {ride.owner_id for ride in found})
+            seen = await self._repository.exposed_to(member.id, event_id)
+            shown, new = limit_exposure((ride for ride in found if ride.owner_id in cards), seen)
+            self._repository.expose(member.id, event_id, new)
+            return shown, cards, bool(new) and len(seen) + len(new) == MAX_TARGETS
+
+        shown, cards, is_cap_reached = await self._repository.run(change)
+        if is_cap_reached:
+            # Once per member and event: the count never goes down while searches are possible.
+            # TODO(CS-009): tell the coordinators in the app too. An ERROR reaches Sentry.
+            logger.error(
+                "member was shown the most people allowed for an event",
+                extra={"member_id": str(member.id), "event_id": str(event_id)},
+            )
+        return shown, cards
+
+    # --- reveal -------------------------------------------------------------------------
+
+    async def reveal(
+        self, member: CurrentMember, booking_id: uuid.UUID
+    ) -> RevealToDriver | RevealToPassenger:
+        """The contact of the other party of an accepted booking, and for the driver the exact
+        pickup point. In any other case the booking looks like one that does not exist."""
+        ref, by = await self._own_booking(member, booking_id)
+        try:
+            # First: it waits for a cancellation, and what is read next is then up to date.
+            await self._events.require_open(
+                ref.event_id,
+                is_test=member.is_test,
+                grace=reveal_grace(has_way_back=ref.direction.has_way_back),
+            )
+        except EventClosedError:
+            raise BookingNotFoundError from None
+        offer = await self._repository.find_offer(ref.offer_id)
+        booking = find_booking(offer.bookings, booking_id)
+        if booking.status is not BookingStatus.ACCEPTED:
+            raise BookingNotFoundError
+        if by is Party.PASSENGER:
+            driver = await self._members.contact_for(member.id, offer.driver_id)
+            if driver is None:
+                raise BookingNotFoundError
+            return RevealToPassenger(
+                role="passenger",
+                name=driver.name,
+                phone=driver.phone,
+                vehicle_description=offer.vehicle_description,
+            )
+        passenger = await self._members.contact_for(member.id, booking.passenger_id)
+        pickup = await self._repository.exact_pickup(booking)
+        if passenger is None or pickup is None:
+            raise BookingNotFoundError
+        return RevealToDriver(
+            role="driver",
+            phone=passenger.phone,
+            pickup_point=ExactPoint.model_validate(pickup),
+        )
+
     # --- reads --------------------------------------------------------------------------
 
     async def get_booking(self, member: CurrentMember, booking_id: uuid.UUID) -> BookingRead:
@@ -677,6 +838,34 @@ def _booking_to_read(
     )
 
 
+def _offer_to_public(offer: RideOffer, distance_m: float, driver: MemberCard) -> NearbyOfferPublic:
+    return NearbyOfferPublic(
+        id=offer.id,
+        driver=Counterpart.model_validate(driver),
+        direction=offer.direction,
+        departure_at=offer.departure_at,
+        origin_area_point=AreaPoint.model_validate(offer.origin_area_point),
+        distance_m=round_distance(distance_m),
+        seats_left=offer.seats_total - offer.seats_taken,
+        notes=offer.notes,
+    )
+
+
+def _request_to_public(
+    request: RideRequest, distance_m: float, passenger: MemberCard
+) -> NearbyRequestPublic:
+    return NearbyRequestPublic(
+        id=request.id,
+        passenger=Counterpart.model_validate(passenger),
+        direction=request.direction,
+        pickup_area_point=AreaPoint.model_validate(request.pickup_area_point),
+        distance_m=round_distance(distance_m),
+        seats_needed=request.seats_needed,
+        accompanying_minors=request.accompanying_minors,
+        notes=request.notes,
+    )
+
+
 def _offer_to_read(
     offer: RideOffer, cards: Mapping[uuid.UUID, MemberCard], *, is_over: bool
 ) -> OfferRead:
@@ -759,6 +948,54 @@ async def expire_pending_bookings(session: AsyncSession) -> None:
         offer.expire_pending(now)
 
 
+async def expire_exact_points(session: AsyncSession) -> None:
+    """Periodic task: forget exact points as soon as nobody may need them (EC-T6). It has to run
+    more often than hourly, because it leaves rows that are locked for its next run."""
+    repository, catalog = CaronasRepository(session), EventCatalog.on(session, _CLOCK)
+    event_ids = await repository.events_with_exact_points()
+    await repository.forget_exact_points(
+        event_ids,
+        ongoing=await catalog.unfinished(event_ids),
+        revealing=await catalog.unfinished(event_ids, grace=REVEAL_AFTER_EVENT),
+    )
+
+
+async def check_exact_points(session: AsyncSession) -> None:
+    """Nightly: report exact points that outlived the hard cap. Changes nothing."""
+    repository, catalog = CaronasRepository(session), EventCatalog.on(session, _CLOCK)
+    event_ids = await repository.events_with_exact_points()
+    expired = event_ids - await catalog.unfinished(event_ids, grace=POINT_HARD_CAP)
+    if left := await repository.count_exact_points(expired):
+        events = sorted(map(str, expired))[:_SAMPLE]
+        logger.error(
+            "exact locations outlived the hard cap", extra={"rows": left, "events": events}
+        )
+
+
+async def check_commitments(session: AsyncSession) -> None:
+    """Nightly: report offers and bookings that do not match `event_commitments` (ADR 0011).
+    The triggers make it impossible, so a person has to look. Changes nothing."""
+    drift = await CaronasRepository(session).commitment_drift()
+    if drift:
+        logger.error(
+            "ride commitments do not match the rides",
+            extra={
+                "count": len(drift),
+                "offers": [str(offer) for offer, _ in drift if offer][:_SAMPLE],
+                "bookings": [str(booking) for _, booking in drift if booking][:_SAMPLE],
+            },
+        )
+
+
+async def delete_nearby_records(session: AsyncSession) -> None:
+    """Periodic task: who was shown to whom is only needed while the event can be searched, and
+    the number of searches only on its day."""
+    repository, catalog = CaronasRepository(session), EventCatalog.on(session, _CLOCK)
+    event_ids = await repository.events_with_exposure()
+    over = event_ids - await catalog.unfinished(event_ids)
+    await repository.delete_nearby_records(over=over, before=local_date(_CLOCK.now()))
+
+
 # --- personal data (ADR 0009) ------------------------------------------------------------
 
 
@@ -773,6 +1010,11 @@ async def _export(session: AsyncSession, member_id: uuid.UUID) -> dict[str, Any]
         ],
         bookings=[
             BookingExport.model_validate(b) for b in await repository.all_bookings_of(member_id)
+        ],
+        searches=[SearchesExport.model_validate(q) for q in await repository.quotas_of(member_id)],
+        exposure=[
+            ExposureExport(event_id=event_id, people_shown=count)
+            for event_id, count in await repository.exposure_of(member_id)
         ],
     )
     return export.model_dump(mode="json")

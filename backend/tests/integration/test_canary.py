@@ -106,6 +106,10 @@ async def ride(api: Api, token: str) -> None:
     await _create(api, f"{events}/requests", token, wanted)
     seat = {"direction": "from_event", "seats": 1, "pickup_point": point}
     await _create(api, f"/offers/{back}/bookings", token, seat)
+    # The centre of a search is stored nowhere, and logged nowhere.
+    for kind in ("offers", "requests"):
+        path = f"{events}/{kind}/nearby?lat={LAT}&lng={LNG}&radius_m=10000"
+        assert (await api.call("GET", path, token)).status_code == 200
 
 
 async def _create(api: Api, path: str, token: str, body: dict[str, Any]) -> str:
