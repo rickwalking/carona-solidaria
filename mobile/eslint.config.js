@@ -113,6 +113,35 @@ const LITERAL_TEXT = ban(
   "Property[key.name='defaultValue'] > Literal",
 );
 
+/**
+ * Props of the design system and of React Native that take one of a fixed set of words, a seed
+ * or a drawing value, never text (CS-014, approved by the owner on 2026-12-21). Exact names
+ * only: a prop that can carry text stays checked.
+ */
+const DESIGN_SYSTEM_PROPS = [
+  'variant',
+  'side',
+  'kind',
+  'shape',
+  'direction',
+  'carve',
+  'on',
+  'situation',
+  'figure',
+  'icon',
+  'involvement',
+  'departure',
+  'what',
+  'seed',
+  'importantForAccessibility',
+  'pointerEvents',
+  'keyboardShouldPersistTaps',
+  'barStyle',
+  'fill',
+  'fillRule',
+  'strokeLinejoin',
+].map((name) => `^${name}$`);
+
 const NOT_RUN = '/^(only|skip|todo|failing)$/';
 const TEST_SYNTAX = ban(
   'No skipped, focused or empty tests (CLAUDE.md rule 7).',
@@ -207,6 +236,7 @@ module.exports = defineConfig([
             exclude: [
               '^(testID|key|id|name|style|href|type|source|size|color|edges|mode)$',
               'accessibilityRole|role',
+              ...DESIGN_SYSTEM_PROPS,
             ],
           },
         },
