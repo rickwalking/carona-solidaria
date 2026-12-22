@@ -452,7 +452,7 @@ async def test_deletion_for_someone_who_cannot_sign_in(console: Console) -> None
     assert found.purge_due_at == console.clock.now() + timedelta(days=30)
     assert await console.server.scalar("SELECT count(*) FROM pgmq.q_jobs") == 1
     steps = "SELECT string_agg(step, ' ' ORDER BY step) FROM deletion_steps"
-    assert await console.server.scalar(steps) == "apple caronas sessions"
+    assert await console.server.scalar(steps) == "caronas membership.apple membership.sessions"
     ((action, actor, target, payload),) = await console.audited()
     assert (action, actor, target) == ("member_deletion_requested", coordinator.id, member.id)
     assert payload["after"] == {"status": "deletion_requested"}
