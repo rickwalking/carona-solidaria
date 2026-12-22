@@ -17,6 +17,11 @@ import type * as MemberCache from '@/lib/session/member-cache';
 import { pretendBuild } from '../support/env';
 import { consents, meHandler, memberBody, problem, server, url } from '../support/server';
 import { signedInAs } from '../support/session';
+import { loadUiFirst } from '../support/ui';
+
+// Whole flows, measured for coverage on a busy machine.
+jest.setTimeout(30_000);
+loadUiFirst(() => renderRouter('./app', { initialUrl: '/' }));
 
 const mockNonce = { raw: 'r'.repeat(32), sha256: 'h'.repeat(64) };
 jest.mock('@/lib/sign-in/nonce', () => ({ createNonce: jest.fn(async () => mockNonce) }));

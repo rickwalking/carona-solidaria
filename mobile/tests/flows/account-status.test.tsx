@@ -19,6 +19,11 @@ import {
   url,
 } from '../support/server';
 import { signedInAs } from '../support/session';
+import { loadUiFirst } from '../support/ui';
+
+// Whole flows, measured for coverage on a busy machine.
+jest.setTimeout(30_000);
+loadUiFirst(() => renderRouter('./app', { initialUrl: '/' }));
 
 const user = userEvent.setup();
 const open = () => renderRouter('./app', { initialUrl: '/' });

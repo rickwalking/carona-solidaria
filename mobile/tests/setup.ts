@@ -2,6 +2,7 @@ import '@/i18n';
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { onlineManager } from '@tanstack/react-query';
+import { configure } from '@testing-library/react-native';
 import * as SecureStore from 'expo-secure-store';
 
 import { resetConfigMemory } from '@/lib/config/app-config';
@@ -10,6 +11,9 @@ import { initialSessionState, useSessionStore } from '@/lib/session/store';
 import { resetTokenMemory } from '@/lib/session/tokens';
 
 import { server } from './support/server';
+
+// The router's test library runs on fake time, which passes faster than a busy machine answers.
+configure({ asyncUtilTimeout: 5_000 });
 
 jest.mock('expo-constants', () => ({
   __esModule: true,

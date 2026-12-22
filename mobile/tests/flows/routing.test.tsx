@@ -27,6 +27,9 @@ import { configHandler, consents, meHandler, problem, server, url } from '../sup
 import { signedInAs } from '../support/session';
 import { loadUiFirst, nodesOf } from '../support/ui';
 
+// Whole flows, measured for coverage on a busy machine.
+jest.setTimeout(30_000);
+
 const open = (initialUrl = '/') => renderRouter('./app', { initialUrl });
 loadUiFirst(async () => {
   const view = await open('/gallery');

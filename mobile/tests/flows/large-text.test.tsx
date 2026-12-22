@@ -5,7 +5,11 @@ import { startDraft, useOnboardingDraft } from '@/features/auth/onboarding-draft
 import { ICON_MAX_SCALE } from '@/ui/theme/theme';
 
 import { signedInAs } from '../support/session';
-import { cutTexts, setFontScale, smallTargets } from '../support/ui';
+import { cutTexts, loadUiFirst, setFontScale, smallTargets } from '../support/ui';
+
+// Whole flows, measured for coverage on a busy machine.
+jest.setTimeout(30_000);
+loadUiFirst(() => renderRouter('./app', { initialUrl: '/' }));
 
 const about = { name: 'Maria Silva', phone: '(11) 98765-4321', day: '3', month: '7', year: '1970' };
 

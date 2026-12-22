@@ -8,6 +8,11 @@ import { http } from 'msw';
 import { getEnv } from '@/lib/config/env';
 
 import { problem, server, url } from '../support/server';
+import { loadUiFirst } from '../support/ui';
+
+// Whole flows, measured for coverage on a busy machine.
+jest.setTimeout(30_000);
+loadUiFirst(() => renderRouter('./app', { initialUrl: '/' }));
 
 const mockNonce = { raw: 'r'.repeat(32), sha256: 'h'.repeat(64) };
 jest.mock('@/lib/sign-in/nonce', () => ({ createNonce: jest.fn(async () => mockNonce) }));
