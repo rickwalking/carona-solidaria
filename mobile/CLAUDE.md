@@ -115,6 +115,8 @@ Look and rules: `_bmad-output/design/DESIGN.md`; reference pictures next to it.
 - The API ends the bookings of a blocked pair a moment after the block. `src/lib/query/blocked.ts` hides
   them until then: every query that reads my rides or a search passes its answer through it, and so does state that
   keeps rides outside the queries (`use-all-rides.ts`).
+- `useTellAtLanding` (`src/features/landing`) shows a success message once on the page where the member
+  lands, for an action whose own page closes. `Screen` draws it; nothing of it is in a route.
 - Files leave the app only through `src/lib/export`, which deletes them afterwards and at each start.
 
 ## Rules

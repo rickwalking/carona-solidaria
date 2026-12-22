@@ -2,16 +2,16 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AccessibilityInfo } from 'react-native';
 
 import { blockCounterpart, getListMyBlocksQueryKey } from '@/api/generated/endpoints';
 import type { BookingRead } from '@/api/generated/model';
 import { problemMessageKey } from '@/api/problem';
 import { isOutcomeUnknown } from '@/api/use-idempotent-mutation';
+import { useTellAtLanding } from '@/features/landing';
 import { useRideAction, type SafetyOrigin } from '@/features/rides';
 import { hideBlocked } from '@/lib/query/blocked';
 import { forgetReveals } from '@/lib/query/rides';
-import { AppText, OnlineSignpost } from '@/ui';
+import { AppText, OnlineSignpost, ScreenMessage } from '@/ui';
 
 import { AboutPerson } from './about-person';
 
@@ -20,9 +20,12 @@ export function BlockScreen() {
   const { t } = useTranslation('safety');
   const [busy, setBusy] = useState(false);
   return (
-    <AboutPerson title={t('block.action')} offlineText={t('block.offline')} busy={busy}>
-      {(booking, name) => <Block booking={booking} name={name} onBusy={setBusy} />}
-    </AboutPerson>
+    // This page closes. The next one says that it was done.
+    <ScreenMessage value={null}>
+      <AboutPerson title={t('block.action')} offlineText={t('block.offline')} busy={busy}>
+        {(booking, name) => <Block booking={booking} name={name} onBusy={setBusy} />}
+      </AboutPerson>
+    </ScreenMessage>
   );
 }
 
@@ -39,6 +42,7 @@ function Block({ booking, name, onBusy }: BlockProps) {
   const { t } = useTranslation(['safety', 'errors']);
   const router = useRouter();
   const client = useQueryClient();
+  const tell = useTellAtLanding();
   const { from } = useLocalSearchParams<{ from?: SafetyOrigin }>();
   const navigation = useNavigation();
   // The system's own way back does not wait for the answer.
@@ -66,7 +70,7 @@ function Block({ booking, name, onBusy }: BlockProps) {
     () => {
       hideBlocked(client, booking);
       void client.invalidateQueries({ queryKey: getListMyBlocksQueryKey() });
-      AccessibilityInfo.announceForAccessibility(t('safety:block.done'));
+      tell(t('safety:block.done'));
       leave();
     },
   );

@@ -7,7 +7,7 @@ import { act, screen, userEvent } from '@testing-library/react-native';
 import * as SecureStore from 'expo-secure-store';
 import { http, HttpResponse } from 'msw';
 import { router } from 'expo-router';
-import { Linking } from 'react-native';
+import { AccessibilityInfo, Linking, ScrollView } from 'react-native';
 
 import { getListMyRidesQueryKey } from '@/api/generated/endpoints';
 import type { BlockRead, BookingRead, OfferRead } from '@/api/generated/model';
@@ -577,6 +577,149 @@ describe('"Não compareceu"', () => {
     await press('Não compareceu: Marcos');
     await press('Marcar que Marcos não apareceu');
     expect(await screen.findByText(/^O horário de saída ainda não passou\./)).toBeOnTheScreen();
+  });
+});
+
+describe('"Bloqueio feito."', () => {
+  const DONE = 'Bloqueio feito.';
+  let announce: jest.SpyInstance;
+  const announced = () => announce.mock.calls.filter(([text]) => text === DONE).length;
+  const book = async () => press(/^Reserva com Marcos/);
+  const block = async (name = 'Marcos') => {
+    await press(`Bloquear: ${name}`);
+    await press(`Bloquear ${name}`);
+  };
+  beforeEach(() => {
+    announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility');
+    announce.mockClear();
+    answers('block');
+  });
+  afterEach(() => announce.mockRestore());
+
+  it.each<[string, string, () => Promise<void>, string, string]>([
+    ['the event', EVENT, async () => (await book(), block()), EVENT, 'Caronas oferecidas'],
+    [
+      'the event, past the offer of that person',
+      EVENT,
+      async () => {
+        await press(/^Marcos, /);
+        await press('Ver minha reserva');
+        await block();
+      },
+      EVENT,
+      'Caronas oferecidas',
+    ],
+    [
+      'the events',
+      '/events',
+      async () => (await press('Ver detalhes'), block()),
+      '/events',
+      'Eventos',
+    ],
+    [
+      'my rides',
+      '/my-rides',
+      async () => (await press(/^Você vai com Marcos/), block()),
+      '/my-rides',
+      'Minhas caronas',
+    ],
+    [
+      'the events, with nothing below',
+      `${PAGE}/block`,
+      () => press('Bloquear Marcos'),
+      // The router keeps the address that opened the app, for every page.
+      `/events?id=${RIDE.id}`,
+      'Eventos',
+    ],
+    [
+      'the event, after a report',
+      EVENT,
+      async () => {
+        answers('reports');
+        await book();
+        await press('Denunciar: Marcos');
+        await choose('Outro');
+        await press('Enviar denúncia');
+        await press('Bloquear também');
+        await press('Bloquear Marcos');
+      },
+      EVENT,
+      'Caronas oferecidas',
+    ],
+  ])('is said once on %s', async (_name, start, go, path, title) => {
+    phone.api.offers = [nearby(51)];
+    const view = await open(start);
+    await go();
+    await heading(title);
+    expect(await screen.findAllByText(DONE)).toHaveLength(1);
+    await settle();
+    expect(texts().filter((text) => text === DONE)).toHaveLength(1);
+    expect(texts().join()).not.toContain('Marcos');
+    expect(announced()).toBe(1);
+    // The route says nothing of it.
+    expect(view.getPathnameWithParams()).toBe(path);
+    await later(6_100);
+    expect(screen.queryByText(DONE)).toBeNull();
+    expect(announced()).toBe(1);
+  });
+
+  it('is said on my offer, and not again on the next page', async () => {
+    const scrollTo = jest.spyOn(ScrollView.prototype as { scrollTo: () => void }, 'scrollTo');
+    drive([LUCIA, JOSE]);
+    await open(EVENT);
+    await press(/^Minha oferta/);
+    await press('Mais opções: Lúcia');
+    await block('Lúcia');
+    await screen.findByText('0 de 4 lugares ocupados');
+    expect(await screen.findAllByText(DONE)).toHaveLength(1);
+    expect(texts().join()).not.toContain('Lúcia');
+    // The passengers are far down on that page.
+    expect(scrollTo).toHaveBeenCalledWith({ y: 0, animated: false });
+    await press('Voltar');
+    await heading('Caronas oferecidas');
+    await settle();
+    expect(screen.queryByText(DONE)).toBeNull();
+    expect(announced()).toBe(1);
+  });
+
+  it('is said where the member went meanwhile, when the answer comes late', async () => {
+    const answer = held();
+    phone.api.on('post', '/api/v1/bookings/:id/block', async () => {
+      await answer.wait;
+      return noContent();
+    });
+    await open(EVENT);
+    await book();
+    await block();
+    await act(async () => router.back());
+    await screen.findByText('Seu motorista');
+    expect(screen.queryByText(DONE)).toBeNull();
+    await answer.release();
+    // This page is drawn anew, without the ride.
+    await screen.findByText(GONE);
+    await settle();
+    expect(screen.getAllByText(DONE)).toHaveLength(1);
+    expect(announced()).toBe(1);
+  });
+
+  it.each([
+    ['failed', () => problem(500)],
+    ['was refused', () => problem(404, 'booking-not-found')],
+    ['has no known outcome', () => HttpResponse.error()],
+  ])('is not said when the block %s', async (_name, answer) => {
+    answers('block', answer);
+    await open(EVENT);
+    await book();
+    await block();
+    await settle();
+    expect(screen.queryByText(DONE)).toBeNull();
+    await act(async () => router.back());
+    await settle();
+    await act(async () => router.back());
+    await heading('Caronas oferecidas');
+    await settle();
+    expect(screen.queryByText(DONE)).toBeNull();
+    expect(announced()).toBe(0);
   });
 });
 
