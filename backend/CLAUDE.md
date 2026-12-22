@@ -234,6 +234,9 @@ To tell members about something new:
   task derives. The same source never reaches the same member twice.
 - `Courier.tell` and `send_push` **commit**: the claim must be stored before the push leaves. Do
   everything that belongs to the same transaction before you call them, and nothing after.
+- Ride reminders (CS-012): when they go out is `reminder_at`, with its numbers next to it in
+  `models.py`. `Courier.due_reminders` derives them every minute and is asked again before every
+  push. They are transactional, but arrive at most once (`Delivery.may_repeat`).
 - Transactional pushes can arrive twice; the others can be lost. Discovery and announcements go
   through `add_waiting`, never straight to `Courier`.
 - Tests use `FakePush` and `Notices` (`tests/helpers`). Nothing is ever pushed for real.
