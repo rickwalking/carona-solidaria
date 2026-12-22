@@ -1,0 +1,11 @@
+flowchart TB
+    change["Service saves a change"] -->|"one transaction"| q[["domain_events"]]
+    q --> w["Worker"]
+    w -->|works| done["Message deleted"]
+    w -->|fails| retry["Tried again later,<br/>with growing pauses"]
+    retry --> q
+    retry -->|"after 5 failures"| dlq[["Dead letters"]]
+    dlq --> con["Console: replay or discard"]
+    w --> inbox["Inbox in the app"]
+    w --> push["Push through Expo"]
+    timer["Timer"] -->|"every minute to every day"| w

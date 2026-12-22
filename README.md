@@ -6,8 +6,8 @@ Portuguese for a ride you share.)
 
 The app is in Brazilian Portuguese; the code and the documentation are in English.
 
-**Contents:** [Goals](#goals) · [What it does](#what-it-does) · [Status](#status) ·
-[Architecture](#architecture) · [How a ride works](#how-a-ride-works) ·
+**Contents:** [Goals](#goals) · [What it does](#what-it-does) ·
+[Screenshots](#screenshots) · [Status](#status) · [Architecture](#architecture) · [How a ride works](#how-a-ride-works) ·
 [Data model](#data-model) · [Privacy and safety](#privacy-and-safety) ·
 [Events, jobs and pushes](#events-jobs-and-pushes) · [Getting started](#getting-started) ·
 [Quality](#quality) · [Deployment](#deployment) · [Documentation](#documentation)
@@ -43,6 +43,30 @@ route planning.
 | **Coordinator** | Approve, reject or suspend members, manage events, review reports, hide the notes of a ride. All in a web console, and every action is logged                                     |
 | **Admin**       | Everything a coordinator can, plus granting roles and handling failed background messages                                                                                         |
 
+## Screenshots
+
+The real app and console, with made-up people and a made-up church. The colour and the church's
+name come from configuration.
+
+<table>
+  <tr>
+    <td align="center" valign="top" width="25%"><img src="docs/images/screens/events.png" alt="The next ride and the coming events" width="200"><br>The next ride and the coming events</td>
+    <td align="center" valign="top" width="25%"><img src="docs/images/screens/event.png" alt="An event and the rides offered" width="200"><br>An event and the rides offered</td>
+    <td align="center" valign="top" width="25%"><img src="docs/images/screens/map.png" alt="Rides on the map: areas, never addresses" width="200"><br>Rides on the map: areas, never addresses</td>
+    <td align="center" valign="top" width="25%"><img src="docs/images/screens/offer.png" alt="A ride, before asking for a seat" width="200"><br>A ride, before asking for a seat</td>
+  </tr>
+  <tr>
+    <td align="center" valign="top" width="25%"><img src="docs/images/screens/new-offer.png" alt="Offering seats" width="200"><br>Offering seats</td>
+    <td align="center" valign="top" width="25%"><img src="docs/images/screens/booking.png" alt="A confirmed ride, with the contact" width="200"><br>A confirmed ride, with the contact</td>
+    <td align="center" valign="top" width="25%"><img src="docs/images/screens/manage.png" alt="The driver's view, with the pickup point" width="200"><br>The driver's view, with the pickup point</td>
+    <td align="center" valign="top" width="25%"><img src="docs/images/screens/rides.png" alt="All of my rides" width="200"><br>All of my rides</td>
+  </tr>
+</table>
+
+The web console, where coordinators approve new members:
+
+<img src="docs/images/screens/console.png" alt="The console, with three members waiting for approval" width="830">
+
 ## Status
 
 The project is in development and has not been released yet.
@@ -70,42 +94,7 @@ codebase and one image, started as two processes, the API and a worker. PostgreS
 infrastructure they need. It also does the geographic search (PostGIS) and the message queue
 (pgmq).
 
-```mermaid
-flowchart TB
-    member(["Member"])
-    coord(["Coordinator"])
-
-    subgraph phone["Phone"]
-        app["Mobile app<br/>React Native + Expo"]
-    end
-
-    subgraph server["Server: Docker Compose"]
-        api["API<br/>FastAPI"]
-        console["Coordinator console<br/>SQLAdmin, at /admin"]
-        worker["Worker<br/>one process"]
-        db[("PostgreSQL 18<br/>PostGIS + pgmq")]
-    end
-
-    sso["Google and Apple<br/>sign-in"]
-    expo["Expo Push Service"]
-    maps["Google Maps"]
-    sentry["Sentry<br/>errors, no personal data"]
-
-    member --> app
-    coord --> console
-    app -->|"HTTPS, JSON"| api
-    app --> sso
-    app --> maps
-    api --- console
-    api --> db
-    api -->|"verify the ID token"| sso
-    worker --> db
-    worker -->|"pushes"| expo
-    expo -.-> app
-    api -.-> sentry
-    worker -.-> sentry
-    app -.-> sentry
-```
+<img src="docs/images/diagrams/architecture.png" alt="The app talks to the API over HTTPS. The API, the coordinator console and the worker share one PostgreSQL database. Google, Apple, Expo and Sentry are outside services" width="795">
 
 | Layer    | Technology                                                                                                                 |
 | -------- | -------------------------------------------------------------------------------------------------------------------------- |
@@ -120,35 +109,11 @@ flowchart TB
 Four bounded contexts, each a package with the same files. A context talks to another one only
 through its service, or by publishing an event. import-linter fails the build otherwise.
 
-```mermaid
-flowchart LR
-    subgraph modules["app/modules"]
-        membership["<b>membership</b><br/>sign-in, sessions, approval,<br/>consents, roles, blocks,<br/>reports, deletion"]
-        events["<b>events</b><br/>church events and<br/>whether they are open"]
-        caronas["<b>caronas</b> (core)<br/>offers, requests, bookings,<br/>nearby search,<br/>location privacy"]
-        notifications["<b>notifications</b><br/>devices, pushes,<br/>inbox"]
-    end
-    admin["admin<br/>console"]
-    queue[["pgmq<br/>domain events"]]
-
-    caronas -->|"may this member ride?"| membership
-    caronas -->|"is the event open?"| events
-    admin --> membership & events & caronas
-    membership & events & caronas -->|publish| queue
-    queue --> notifications
-    queue -->|"clean up rides"| caronas
-```
+<img src="docs/images/diagrams/backend-contexts.png" alt="The caronas context asks membership and events for permission. All three publish events to a queue that notifications reads" width="793">
 
 Inside a context every request takes the same way:
 
-```mermaid
-flowchart LR
-    r["router.py<br/>HTTP only"] --> s["service.py<br/>use cases, transactions"]
-    s --> m["models.py<br/>aggregates and their rules"]
-    s --> p["repository.py<br/>the only SQL and PostGIS"]
-    p --> d[("PostgreSQL")]
-    s -->|"same transaction"| q[["pgmq"]]
-```
+<img src="docs/images/diagrams/backend-layers.png" alt="A request goes from router to service, then to models, repository and queue" width="794">
 
 Rules that shape the code:
 
@@ -165,20 +130,7 @@ Rules that shape the code:
 
 ### Mobile app
 
-```mermaid
-flowchart TB
-    routes["app/<br/>routes only (Expo Router)"] --> features
-    subgraph src["src/"]
-        features["features/<br/>auth, boot, events, home-area,<br/>inbox, notifications, profile, rides"]
-        ui["ui/<br/>design system, drawn with SVG"]
-        lib["lib/<br/>session, storage, location,<br/>notifications, linking, analytics"]
-        apic["api/<br/>one client: token, refresh, retries"]
-        gen["api/generated/<br/>from the OpenAPI contract"]
-        i18n["i18n/<br/>pt-BR texts"]
-    end
-    features --> ui & lib & gen & i18n
-    gen --> apic --> lib
-```
+<img src="docs/images/diagrams/mobile-layers.png" alt="Routes use features. Features use the design system, libraries, texts and the generated API client" width="794">
 
 - The session status alone decides which part of the app is open: signed out, waiting for
   approval, or approved.
@@ -198,6 +150,7 @@ flowchart TB
 | `docs/decisions/`     | Architecture decision records                                  |
 | `docs/stories/`       | Stories with their acceptance criteria and evidence            |
 | `docs/admin/`         | Setting up the console and its first coordinators              |
+| `docs/images/`        | Screenshots and diagrams, with the diagrams' Mermaid sources   |
 | `docs/qa/`            | What a person has to try on a real phone                       |
 | `_bmad-output/`       | Architecture plans, UX specification and design                |
 | `_bmad/harness.yaml`  | How work is checked: tiers, high-risk areas, gates             |
@@ -207,45 +160,11 @@ flowchart TB
 A ride starts from either side: a passenger asks for a seat, or a driver invites somebody who
 published a request. The other one always has to accept.
 
-```mermaid
-sequenceDiagram
-    actor P as Passenger
-    participant A as API
-    participant Q as Queue and worker
-    actor D as Driver
-
-    D->>A: offer 3 seats for an event
-    P->>A: look for offers near my area
-    A-->>P: first name, area of about 500 m, rounded distance
-    P->>A: ask for a seat
-    A->>Q: SeatRequested
-    Q-->>D: push and inbox notice
-    D->>A: accept
-    Note over A: locks event, members and offer,<br/>checks seats and commitments
-    A->>Q: BookingAccepted
-    Q-->>P: push and inbox notice
-    P->>A: open the contact
-    A-->>P: driver's name, phone and vehicle
-    D->>A: open the contact
-    A-->>D: passenger's name, phone and exact pickup point
-```
+<img src="docs/images/diagrams/ride-sequence.png" alt="A driver offers seats, a passenger asks for one, the driver accepts, and only then both can open the contact" width="672">
 
 The life of a booking:
 
-```mermaid
-stateDiagram-v2
-    [*] --> pending: seat requested or invitation sent
-    pending --> accepted: the other side accepts
-    pending --> declined: the other side declines
-    pending --> expired: no answer before departure
-    pending --> cancelled: withdrawn
-    accepted --> cancelled: by the driver or the passenger
-    accepted --> completed: after the event
-    declined --> [*]
-    expired --> [*]
-    cancelled --> [*]
-    completed --> [*]
-```
+<img src="docs/images/diagrams/booking-states.png" alt="States of a booking: pending, accepted, declined, expired, cancelled, completed" width="764">
 
 `cancelled` is stored as `cancelled_by_driver` or `cancelled_by_passenger`. A cancelled event, a
 suspension or a block also ends the rides it affects.
@@ -254,80 +173,20 @@ suspension or a block also ends the rides it affects.
 
 The main tables. Queues, sessions, quotas and the audit log are left out.
 
-```mermaid
-erDiagram
-    users ||--o{ identities : "signs in with"
-    users ||--o{ consents : gives
-    users ||--o| member_locations : saves
-    users ||--o{ ride_offers : drives
-    users ||--o{ ride_requests : "asks with"
-    users ||--o{ bookings : "rides on"
-    users ||--o{ member_blocks : blocks
-    users ||--o{ member_reports : reports
-    users ||--o{ notifications_inbox : receives
-    church_events ||--o{ ride_offers : has
-    church_events ||--o{ ride_requests : has
-    ride_offers ||--o{ bookings : contains
-    ride_requests |o--o{ bookings : "answered by"
-    ride_offers ||--o| event_commitments : "driving"
-    bookings ||--o| event_commitments : "riding"
+Events, rides and who takes part in them:
 
-    users {
-        uuid id PK
-        enum role "member, coordinator, admin"
-        enum status "pending, approved, ..."
-    }
-    church_events {
-        uuid id PK
-        text title
-        timestamptz starts_at
-        timestamptz ends_at
-        geography venue_point "public"
-    }
-    ride_offers {
-        uuid id PK
-        enum direction "there, back, both"
-        int seats_total
-        timestamptz departure_at
-        geography origin_point "private"
-        geography origin_area_point "public, 500 m cell"
-        enum status
-    }
-    ride_requests {
-        uuid id PK
-        int seats_needed
-        int accompanying_minors
-        geography pickup_point "private"
-        geography pickup_area_point "public, 500 m cell"
-        enum status
-    }
-    bookings {
-        uuid id PK
-        int seats
-        int4range legs
-        enum initiated_by "driver, passenger"
-        geography pickup_point "private"
-        enum status
-    }
-    event_commitments {
-        uuid member_id
-        int4range legs "no overlap per event"
-        enum kind "driving, riding"
-    }
-```
+<img src="docs/images/diagrams/data-model-rides.png" alt="Tables for events, offers, requests, bookings and commitments, with their columns and relations" width="830">
+
+What belongs to a member:
+
+<img src="docs/images/diagrams/data-model-members.png" alt="The users table and its identities, consents, location, blocks, reports and notices" width="830">
 
 ## Privacy and safety
 
 The app handles where people live and which church they go to, which Brazilian law (LGPD) treats
 as sensitive. Privacy is therefore part of the design, not a setting.
 
-```mermaid
-flowchart LR
-    exact["Exact place<br/>private column"] -->|"snapped to a fixed grid"| area["Centre of a cell<br/>of about 500 m"]
-    area --> others["What approved members<br/>see in a search"]
-    exact -->|"only a confirmed booking,<br/>only until the ride is over"| driver["The driver of<br/>that passenger"]
-    exact -->|"at most 24 h<br/>after the event"| gone["Deleted"]
-```
+<img src="docs/images/diagrams/location-privacy.png" alt="Others see the centre of a 500 m cell. Only the driver of a confirmed passenger gets the exact place, which is deleted after the event" width="795">
 
 - **Location.** A search shows areas, never exact places, and has limits: 10 km, 50 results, 200
   searches a day and 60 different people per event. The passenger never sees where the driver
@@ -347,21 +206,7 @@ flowchart LR
 
 The life of an account:
 
-```mermaid
-stateDiagram-v2
-    [*] --> pending: first sign-in
-    pending --> approved: coordinator approves
-    pending --> rejected: coordinator rejects
-    rejected --> pending: coordinator reopens
-    approved --> suspended: coordinator, or consent withdrawn
-    suspended --> approved: reactivated
-    approved --> deletion_requested: member deletes the account
-    suspended --> deletion_requested
-    pending --> deletion_requested
-    rejected --> deletion_requested
-    deletion_requested --> purged: after 30 days
-    purged --> [*]
-```
+<img src="docs/images/diagrams/account-states.png" alt="States of an account: pending, approved, rejected, suspended, deletion requested, purged" width="779">
 
 A restore within the 30 days brings back the earlier status. Accounts that nobody approved are
 erased after 30 days, and rejected ones after a year.
@@ -370,20 +215,7 @@ erased after 30 days, and rejected ones after a year.
 
 Members sign in with Google or Apple; the app has no passwords.
 
-```mermaid
-sequenceDiagram
-    participant App
-    participant IdP as Google or Apple
-    participant API
-    App->>IdP: sign in
-    IdP-->>App: signed ID token
-    App->>API: ID token
-    API->>API: check signature, issuer, audience, age and nonce
-    API-->>App: access token (15 min) and refresh token (30 days)
-    Note over App,API: Each refresh gives a new refresh token.<br/>Using an old one again ends that session.
-    App->>API: request with the access token
-    API->>API: is this member approved?
-```
+<img src="docs/images/diagrams/sign-in.png" alt="The app gets a signed token from Google or Apple and exchanges it for the API's own tokens" width="692">
 
 On Android, Google's free library sends no nonce, so the API accepts only a token that is at most
 5 minutes old ([ADR 0004](docs/decisions/0004-auth-sso-jwt-approval-gate.md)).
@@ -393,19 +225,7 @@ On Android, Google's free library sends no nonce, so the API accepts only a toke
 A change and the message about it are saved in the same transaction. If the change fails, no
 message exists; if the worker is down, the message waits.
 
-```mermaid
-flowchart TB
-    change["Service saves a change"] -->|"one transaction"| q[["domain_events"]]
-    q --> w["Worker"]
-    w -->|works| done["Message deleted"]
-    w -->|fails| retry["Tried again later,<br/>with growing pauses"]
-    retry --> q
-    retry -->|"after 5 failures"| dlq[["Dead letters"]]
-    dlq --> con["Console: replay or discard"]
-    w --> inbox["Inbox in the app"]
-    w --> push["Push through Expo"]
-    timer["Timer"] -->|"every minute to every day"| w
-```
+<img src="docs/images/diagrams/events-and-jobs.png" alt="A change and its message are saved together. The worker delivers the message, tries again after a failure, and keeps dead letters for the console" width="712">
 
 - A message can arrive twice, so every handler can be repeated safely.
 - News about one's own rides is sent at once. News about nearby rides and new events waits
@@ -490,6 +310,13 @@ by GitHub Actions. An encrypted backup leaves the server every night and before 
 a restore is tested every month. The apps are built with EAS.
 
 ## Documentation
+
+The diagrams on this page are images, so that they look the same everywhere. After editing a
+source in `docs/images/diagrams/`, draw it again from that folder:
+
+```sh
+npx -y @mermaid-js/mermaid-cli -c config.json -b white -s 2 -i sign-in.mmd -o sign-in.png
+```
 
 - [Architecture plan](_bmad-output/arch/CS-000.arch-plan.md) and
   [plan of the app](_bmad-output/arch/CS-003.arch-plan.md)
