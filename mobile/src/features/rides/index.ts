@@ -1,7 +1,11 @@
 export { BookSeatScreen } from './book-seat-screen';
 export { BookingScreen } from './booking-screen';
+export { EditOfferScreen } from './edit-offer-screen';
 export { EventRides } from './event-rides';
+export { InviteScreen } from './invite-screen';
+export { ManageOfferScreen } from './manage-offer-screen';
 export { MyRidesScreen } from './my-rides-screen';
+export { NewOfferScreen } from './new-offer-screen';
 export { NewRequestScreen } from './new-request-screen';
 export { OfferScreen } from './offer-screen';
 export { RequestScreen } from './request-screen';

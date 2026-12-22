@@ -18,6 +18,7 @@ import {
   Pair,
   ProgressLine,
   Screen,
+  Signpost,
   space,
   useTextScale,
   useTheme,
@@ -25,18 +26,27 @@ import {
 } from '@/ui';
 
 import { ConfirmAction } from './confirm-action';
-import { Contact } from './contact';
+import { DriverContact } from './contact';
 import { useFacts, useWhen } from './facts';
 import { Invitation } from './invitation';
-import { useDriverName } from './offer-row';
+import { useDriverName, usePassengerName } from './offer-row';
 import { peopleOf, peopleText } from './people';
 import { endingOf, situationOf } from './progress';
 import { isId, useBooking, useKeepBooking, useRideAction } from './queries';
-import { contactEndsAt, departureOf, isInvitation, isLate } from './ride';
+import {
+  contactEndsAt,
+  departureOf,
+  hasContact,
+  isInvitation,
+  isLate,
+  waitsForMe,
+  warnsLate,
+} from './ride';
+import { toManage } from './routes';
 import { SentMessage } from './sent-message';
 import { useYou } from './use-you';
 
-/** S-45, as the passenger sees it. The contact of a passenger is for S-41 (CS-018). */
+/** S-45. The contact and the meeting point of a passenger are on S-41 only, so a driver goes there. */
 export function BookingScreen() {
   const { t } = useTranslation(['rides', 'errors']);
   const router = useRouter();
@@ -80,17 +90,21 @@ interface BookingProps {
 }
 
 function Booking({ booking, event, query, onBack }: BookingProps) {
+  const router = useRouter();
   const { t } = useTranslation(['rides', 'errors', 'ui']);
   const now = useNow();
   const when = useWhen(event);
   const facts = useFacts();
   const refreshControl = usePullToRefresh([query]);
-  const name = useDriverName()(booking.counterpart);
+  const driverName = useDriverName();
+  const passengerName = usePassengerName();
   const devotional = useConfigStore(({ config }) => devotionalFor(config, 'confirmation'));
   const keep = useKeepBooking();
   const { status, role } = booking;
+  const isDriver = role === 'driver';
+  const name = (isDriver ? passengerName : driverName)(booking.counterpart);
   const isOver = contactEndsAt(event, booking.direction) <= now;
-  const isConfirmed = status === 'accepted' && !isOver && event.is_active;
+  const isConfirmed = hasContact(booking, event, now);
   const isOpen = isConfirmed || (status === 'pending' && !isOver && event.is_active);
   const cancel = useRideAction(
     (_: void, request) => cancelBooking(booking.id, request),
@@ -100,6 +114,11 @@ function Booking({ booking, event, query, onBack }: BookingProps) {
     },
   );
   const isPending = status === 'pending';
+  const [cancelLabel, cancelText] = !isPending
+    ? (['rides:booking.cancel', 'rides:booking.cancelText'] as const)
+    : isDriver
+      ? (['rides:manage.cancelInvitation', 'rides:manage.cancelInvitationText'] as const)
+      : (['rides:booking.cancelRequest', 'rides:booking.cancelRequestText'] as const);
   return (
     <Screen
       title={event.title}
@@ -108,7 +127,7 @@ function Booking({ booking, event, query, onBack }: BookingProps) {
       message={
         <>
           <DataMessage events={query} />
-          {isPending && <SentMessage>{t('rides:book.sent')}</SentMessage>}
+          {isPending && !isDriver && <SentMessage>{t('rides:book.sent')}</SentMessage>}
         </>
       }
       content={
@@ -117,11 +136,13 @@ function Booking({ booking, event, query, onBack }: BookingProps) {
             situation={situationOf(booking, isOver)}
             other={booking.counterpart.tile}
             name={name}
+            // Its words are those of a passenger. The steps below say the same to a driver.
+            decorative={isDriver && isPending}
           />
           <Progress booking={booking} over={isOver} />
           <View style={{ gap: space.xs }}>
             <AppText>
-              {t(role === 'passenger' ? 'rides:booking.yourDriver' : 'rides:booking.yourPassenger')}
+              {t(isDriver ? 'rides:booking.yourPassenger' : 'rides:booking.yourDriver')}
             </AppText>
             <AppText variant="strong">{name}</AppText>
             <AppText>
@@ -131,26 +152,31 @@ function Booking({ booking, event, query, onBack }: BookingProps) {
               ].join(' · ')}
             </AppText>
           </View>
-          {role === 'passenger' && <Contact bookingId={booking.id} open={isConfirmed} />}
+          {isDriver ? (
+            isOpen && (
+              <Signpost
+                label={t('rides:invite.seeOffer')}
+                onPress={() => router.push(toManage(booking.offer_id))}
+              />
+            )
+          ) : (
+            <DriverContact bookingId={booking.id} open={isConfirmed} />
+          )}
           {(status === 'completed' || (status === 'accepted' && isOver)) && (
             <AppText variant="strong">{t('rides:booking.over')}</AppText>
           )}
           {isOpen && isInvitation(booking) && <Invitation booking={booking} />}
           {isConfirmed && devotional && <DevotionalText {...devotional} />}
-          {isOpen && !isInvitation(booking) && (
+          {isOpen && !isInvitation(booking) && !(isDriver && waitsForMe(booking)) && (
             <ConfirmAction
               key={status}
-              label={t(isPending ? 'rides:booking.cancelRequest' : 'rides:booking.cancel')}
-              consequence={t(
-                isPending ? 'rides:booking.cancelRequestText' : 'rides:booking.cancelText',
-              )}
-              warning={
-                isLate(booking, now) && now < new Date(booking.departure_at)
-                  ? t('rides:confirm.late')
-                  : null
-              }
+              label={t(cancelLabel)}
+              consequence={t(cancelText)}
+              warning={warnsLate(booking, now) ? t('rides:confirm.late') : null}
               busy={cancel.busy}
-              error={cancel.error && t(problemMessageKey(cancel.error, 'ride'))}
+              error={
+                cancel.error && t(problemMessageKey(cancel.error, isDriver ? 'driver' : 'ride'))
+              }
               onConfirm={() => void cancel.run()}
             />
           )}
@@ -168,10 +194,11 @@ interface HalvesProps {
   situation: PairSituation;
   other: number;
   name: string;
+  decorative: boolean;
 }
 
 /** The two halves with their names. Confirmed, my side runs on from the header. */
-function Halves({ situation, other, name }: HalvesProps) {
+function Halves({ situation, other, name, decorative }: HalvesProps) {
   const { t } = useTranslation('rides');
   const { colors } = useTheme();
   const { stacked } = useTextScale();
@@ -196,6 +223,7 @@ function Halves({ situation, other, name }: HalvesProps) {
         other={other}
         name={name}
         radius={RADIUS}
+        decorative={decorative}
         style={styles.pair}
       />
       {isJoined && !stacked ? <View style={styles.over}>{names}</View> : names}
@@ -208,8 +236,17 @@ function Progress({ booking, over }: { booking: BookingRead; over: boolean }) {
   const { status, initiated_by, role, created_at, decided_at, cancelled_at } = booking;
   const detail = (date: string | null) =>
     date === null ? {} : { detail: formatMoment(new Date(date)) };
+  const isMine = initiated_by === role;
+  const asked =
+    role === 'driver'
+      ? isMine
+        ? 'booking.invitationSent'
+        : 'booking.requestReceived'
+      : isMine
+        ? 'booking.asked'
+        : 'booking.invited';
   const first = {
-    label: t(initiated_by === role ? 'booking.asked' : 'booking.invited'),
+    label: t(asked),
     ...detail(created_at),
   };
   const ending = endingOf(booking);

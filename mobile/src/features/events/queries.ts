@@ -50,7 +50,7 @@ export const useMyRides = () =>
 const WAY_BACK_MS = 24 * 60 * 60_000;
 
 /** Of events that ended a moment ago, which `useMyRides` no longer has: the ways back. */
-export const useWaysBack = () =>
+export const useWaysBack = (enabled = true) =>
   useQuery<EventRides[], LoadError>({
     queryKey: [...getListMyRidesQueryKey({ past: true }), 'ways-back'],
     queryFn: async ({ signal }) => {
@@ -66,6 +66,7 @@ export const useWaysBack = () =>
           requests: rides.requests.filter(({ direction }) => direction !== 'to_event'),
         }));
     },
+    enabled,
     ...RIDES_POLICY,
   });
 

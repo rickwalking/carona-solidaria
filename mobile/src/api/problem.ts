@@ -127,19 +127,28 @@ export function isExpectedProblem(problem: ApiProblem): boolean {
 
 /**
  * Where the call was made, when the same answer needs other words (ux-spec section 11):
- * `ride` a page of one ride or booking, `driver` a driver who answers a request.
+ * `ride` a page of one ride or booking, `driver` a driver with their own offer.
  */
 export type ProblemContext = 'ride' | 'driver';
+
+/** What a driver reads about their own offer, or about the person who wants a seat. */
+const DRIVER_TYPES = [
+  'offer-full',
+  'already-booked',
+  'already-requested',
+  'role-conflict',
+  'offer-closed',
+  'offer-departed',
+] as const;
 
 /** i18n key of the message for an error (namespace `errors`). */
 export function problemMessageKey(error: unknown, context?: ProblemContext) {
   if (error instanceof NetworkError) return 'errors:network' as const;
   if (error instanceof ApiProblem) {
-    if (context === 'driver' && (error.type === 'offer-full' || error.type === 'already-booked')) {
-      return `errors:driver.${error.type}` as const;
-    }
+    const forDriver = DRIVER_TYPES.find((type) => context === 'driver' && type === error.type);
+    if (forDriver) return `errors:driver.${forDriver}` as const;
     if (error.type !== 'unknown') return `errors:${error.type}` as const;
-    if (context === 'ride' && error.status === 404) return 'errors:ride-gone' as const;
+    if (context !== undefined && error.status === 404) return 'errors:ride-gone' as const;
     if (error.status === 429) return 'errors:too-many-requests' as const;
   }
   return 'errors:server' as const;

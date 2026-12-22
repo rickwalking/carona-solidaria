@@ -14,6 +14,19 @@ export const toNewRequest = (event: string): Href => ({
   params: { event },
 });
 
+export const toNewOffer = (event: string): Href => ({
+  pathname: '/offer/new',
+  params: { event },
+});
+export const toEditOffer = (id: string): Href => ({
+  pathname: '/offer/[id]/edit',
+  params: { id },
+});
+export const toInvite = (id: string, event: string): Href => ({
+  pathname: '/request/[id]/invite',
+  params: { id, event },
+});
+
 /** `SENT` makes the page say once that something was sent. */
 export const SENT = { sent: '1' };
 export const toRequest = (id: string, message: Partial<typeof SENT> = {}): Href => ({
@@ -23,5 +36,11 @@ export const toRequest = (id: string, message: Partial<typeof SENT> = {}): Href 
 export const toBooking = (id: string, message: Partial<typeof SENT> = {}): Href => ({
   pathname: '/booking/[id]',
   params: { id, ...message },
+});
+/** What the page of my offer says once: it was published, changed, or somebody was invited. */
+export type OfferNews = 'sent' | 'saved' | 'invited';
+export const toManage = (id: string, sent?: OfferNews): Href => ({
+  pathname: '/offer/[id]/manage',
+  params: { id, ...(sent && { sent }) },
 });
 export const HOME_AREA: Href = '/home-area';

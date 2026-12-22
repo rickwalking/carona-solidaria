@@ -1,10 +1,14 @@
 import type { BookingRead } from '@/api/generated/model';
+import { departureAt, usualDeparture } from '@/features/rides/departure';
 import { endingOf, situationOf } from '@/features/rides/progress';
 import {
   bookingFor,
+  canStillCancel,
   contactEndsAt,
   departureOf,
   directionsFor,
+  directionsToDrive,
+  directionsToInvite,
   freeLegs,
   isInvitation,
   isLate,
@@ -136,4 +140,86 @@ it('writes a phone as it is written here, and reads it digit by digit', () => {
   expect(formatPhone('+551133334444')).toBe('(11) 3333-4444');
   expect(formatPhone('+14155552671')).toBe('+14155552671');
   expect(speakPhone('+5511987654321')).toBe('1 1 9 8 7 6 5 4 3 2 1');
+});
+
+describe('the ways I can drive', () => {
+  it('leave out what I have, but not the offer that changes', () => {
+    const own = offer();
+    const rides = mine({ offers: [own], bookings: [booking({ direction: 'from_event' })] });
+    expect(directionsToDrive(rides).initial).toBeNull();
+    expect(directionsToDrive(rides, own)).toMatchObject({
+      initial: 'round_trip',
+      taken: { from_event: { taken: 'riding' }, round_trip: { taken: 'riding' } },
+    });
+  });
+
+  it('keep a way that a passenger counts on', () => {
+    const own = offer({ bookings: [booking({ role: 'driver', status: 'pending' })] });
+    expect(directionsToDrive(mine({ offers: [own] }), own).taken).toEqual({
+      from_event: { leg: 'to_event', taken: 'inUse' },
+    });
+    const free = offer({ bookings: [booking({ role: 'driver', status: 'declined' })] });
+    expect(directionsToDrive(mine({ offers: [free] }), free).taken).toEqual({});
+  });
+});
+
+describe('the ways I can invite for', () => {
+  it('are those that the request and the offer share', () => {
+    const both = offer();
+    const there = offer({ direction: 'to_event' });
+    expect(directionsToInvite('round_trip', [both], 1)).toMatchObject({
+      offered: ['round_trip', 'to_event', 'from_event'],
+      initial: 'round_trip',
+    });
+    expect(directionsToInvite('round_trip', [there], 1).offered).toEqual(['to_event']);
+    expect(directionsToInvite('to_event', [both], 1).offered).toEqual(['to_event']);
+    expect(directionsToInvite('from_event', [there], 1)).toMatchObject({
+      offered: [],
+      initial: null,
+    });
+  });
+
+  it('are one at a time with an offer for each', () => {
+    const there = offer({ direction: 'to_event' });
+    const back = offer({ id: id(53), direction: 'from_event' });
+    const choice = directionsToInvite('round_trip', [there, back], 1);
+    expect(choice).toMatchObject({
+      initial: 'to_event',
+      taken: { round_trip: { taken: 'apart' } },
+    });
+    expect(choice.offerFor('from_event')?.id).toBe(back.id);
+    expect(choice.offerFor('round_trip')).toBeUndefined();
+  });
+});
+
+describe('when a ride leaves', () => {
+  const at = (time: string, day = '2027-01-10') => new Date(`${day}T${time}:00-03:00`);
+
+  it('is 45 minutes before the event, or soon when that has passed', () => {
+    expect(usualDeparture(WORSHIP, at('12:00', '2027-01-05'))).toEqual(at('08:15'));
+    expect(usualDeparture(WORSHIP, at('08:21'))).toEqual(at('08:35'));
+  });
+
+  it('is on the day of the event', () => {
+    expect(departureAt(WORSHIP, { hour: '7', minute: '05' })).toEqual(at('07:05'));
+    for (const typed of ['24:00', '8:60', ':30', '8:', '12:00', '23:30'].map((t) => t.split(':'))) {
+      expect(departureAt(WORSHIP, { hour: typed[0] ?? '', minute: typed[1] ?? '' })).toBeNull();
+    }
+  });
+
+  it('can be the evening before an event at midnight', () => {
+    const vigil = { starts_at: at('00:30').toISOString(), ends_at: at('05:00').toISOString() };
+    expect(departureAt(vigil, { hour: '23', minute: '45' })).toEqual(at('23:45', '2027-01-09'));
+    expect(departureAt(vigil, { hour: '20', minute: '00' })).toBeNull();
+  });
+});
+
+it('can be cancelled until the event is over, a way back one day longer', () => {
+  const ended = new Date('2027-01-10T12:00:00-03:00');
+  const there = offer({ direction: 'to_event' });
+  expect(canStillCancel(there, WORSHIP, new Date('2027-01-10T11:00:00-03:00'))).toBe(true);
+  expect(canStillCancel(there, WORSHIP, ended)).toBe(false);
+  expect(canStillCancel(offer(), WORSHIP, ended)).toBe(true);
+  expect(canStillCancel(offer(), WORSHIP, new Date('2027-01-11T12:00:00-03:00'))).toBe(false);
+  expect(canStillCancel(offer({ status: 'cancelled' }), WORSHIP, ended)).toBe(false);
 });

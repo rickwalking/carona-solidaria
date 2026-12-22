@@ -207,7 +207,9 @@ describe('my request', () => {
     await open(PAGE);
     expect(await heading('Marcos convidou você para a ida e a volta')).toBeOnTheScreen();
     const read = texts();
-    expect(read[read.indexOf('Aceitar') - 1]).toMatch(/^Se o motorista aceitar, ele verá/);
+    expect(read[read.indexOf('Aceitar') - 1]).toBe(
+      'Ao aceitar, você mostra ao motorista seu telefone e seu ponto de encontro exato. Isso não pode ser desfeito depois.',
+    );
     await press('Aceitar');
     expect(await button('Ligar')).toBeOnTheScreen();
     expect(phone.api.calls).toMatchObject([{ path: `/api/v1/bookings/${INVITED.id}/accept` }]);

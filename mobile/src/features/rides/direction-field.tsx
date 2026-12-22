@@ -21,16 +21,19 @@ interface DirectionFieldProps {
   choice: DirectionChoice;
   value: Direction | null;
   onChange: (direction: Direction) => void;
+  /** Instead of the question of a passenger. */
+  label?: string;
 }
 
 /** Only the ways that the ride has. With a single one there is nothing to choose. */
-export function DirectionField({ choice, value, onChange }: DirectionFieldProps) {
+export function DirectionField({ choice, value, onChange, label }: DirectionFieldProps) {
   const { t } = useTranslation(['rides', 'ui']);
+  const question = label ?? t('rides:direction.question');
   const reasons = useTakenReasons(choice);
   const [only, ...others] = choice.offered;
   return (
     <>
-      <Heading>{t('rides:direction.question')}</Heading>
+      <Heading>{question}</Heading>
       {only !== undefined && others.length === 0 ? (
         <View style={styles.fixed}>
           <DirectionIcon direction={only} height={36} />
@@ -42,12 +45,7 @@ export function DirectionField({ choice, value, onChange }: DirectionFieldProps)
           </AppText>
         </View>
       ) : (
-        <RouteOptions
-          label={t('rides:direction.question')}
-          value={value}
-          onChange={onChange}
-          unavailable={reasons}
-        />
+        <RouteOptions label={question} value={value} onChange={onChange} unavailable={reasons} />
       )}
     </>
   );

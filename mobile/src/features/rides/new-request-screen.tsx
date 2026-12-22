@@ -16,7 +16,7 @@ import { AppText, ErrorText, Notice, OnlineSignpost, Screen, TextField } from '@
 import { DirectionField, useTakenReasons } from './direction-field';
 import { useWhen } from './facts';
 import { PeopleFields, totalOf } from './people';
-import { PickupField } from './pickup-field';
+import { PlaceField } from './place-field';
 import { isId, useRideAction, useRidesOf } from './queries';
 import { directionsFor } from './ride';
 import { SENT, toRequest } from './routes';
@@ -111,8 +111,9 @@ function RequestForm({ event, onBack }: { event: CachedEvent; onBack: () => void
         label: t('rides:pickup.continue'),
         content: (
           <>
-            <PickupField
-              event={event}
+            <PlaceField
+              kind="pickup"
+              near={event.venue_point ?? null}
               you={you}
               value={pickup}
               onChange={setPickup}
