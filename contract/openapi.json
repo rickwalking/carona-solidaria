@@ -1560,6 +1560,8 @@
           "booking_cancelled",
           "offer_changed",
           "offer_cancelled",
+          "ride_reminder",
+          "drive_reminder",
           "event_cancelled",
           "event_published",
           "event_rescheduled",
@@ -1763,6 +1765,21 @@
           "bookings"
         ],
         "title": "OfferRead",
+        "type": "object"
+      },
+      "OfferRepeat": {
+        "properties": {
+          "event_id": {
+            "description": "The event to come that the copy is for.",
+            "format": "uuid",
+            "title": "Event Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_id"
+        ],
+        "title": "OfferRepeat",
         "type": "object"
       },
       "OfferStatus": {
@@ -2020,6 +2037,7 @@
         "description": "What the app opens (ux-spec 2.4).",
         "enum": [
           "booking",
+          "offer",
           "event",
           "member_status",
           "admin"
@@ -5821,6 +5839,125 @@
           }
         ],
         "summary": "Request Seat",
+        "tags": [
+          "caronas"
+        ]
+      }
+    },
+    "/api/v1/offers/{offer_id}/repeat": {
+      "post": {
+        "description": "Offer the same ride for another event: direction, seats, vehicle, notes and where it\nstarts, from any of the driver's own offers. Bookings are not copied, nor notes that a\ncoordinator hid.\n\nIt leaves as long before or after the start of the event as the old one did; a way back\nalone keeps its distance to the end. If nobody can leave then for the other event, the\nanswer is `invalid-departure`, and nothing is created.",
+        "operationId": "repeatOffer",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "offer_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Offer Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OfferRepeat"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OfferRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`not-authenticated`"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`member-not-approved` or `consent-required`"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`offer-not-found` or `event-not-found`"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`event-closed` or `role-conflict`"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`validation-error`, `invalid-departure`, `invalid-idempotency-key` or `idempotency-key-reused`"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`rate-limited`"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`request-in-progress` or `rides-busy`: repeat it, with the same key"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Repeat Offer",
         "tags": [
           "caronas"
         ]

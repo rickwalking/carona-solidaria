@@ -12,6 +12,7 @@ export type RefType = (typeof RefType)[keyof typeof RefType];
 
 export const RefType = {
   booking: 'booking',
+  offer: 'offer',
   event: 'event',
   member_status: 'member_status',
   admin: 'admin',

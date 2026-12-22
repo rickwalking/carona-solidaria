@@ -247,15 +247,19 @@ def _seats(column: str) -> tuple[CheckConstraint, CheckConstraint]:
     )
 
 
+def fits_event(
+    direction: Direction, departure_at: datetime, starts_at: datetime, ends_at: datetime
+) -> bool:
+    """An offer leaves for the event before it ends, or back from it once it has started."""
+    if direction is Direction.FROM_EVENT:
+        return starts_at <= departure_at <= ends_at + TRAVEL_WINDOW
+    return starts_at - TRAVEL_WINDOW <= departure_at < ends_at
+
+
 def check_departure(
     direction: Direction, departure_at: datetime, starts_at: datetime, ends_at: datetime
 ) -> None:
-    """An offer leaves for the event before it ends, or back from it once it has started."""
-    if direction is Direction.FROM_EVENT:
-        in_window = starts_at <= departure_at <= ends_at + TRAVEL_WINDOW
-    else:
-        in_window = starts_at - TRAVEL_WINDOW <= departure_at < ends_at
-    if not in_window:
+    if not fits_event(direction, departure_at, starts_at, ends_at):
         raise InvalidDepartureError
 
 
@@ -423,6 +427,34 @@ class RideOffer(HidableNotes, RecordsEvents, UUIDPrimaryKey, Base):
 
     def place_origin(self, origin: GeoPoint) -> None:
         self.origin_point, self.origin_area_point = origin, area_of(origin)
+
+    def copy_origin(self, other: RideOffer) -> None:
+        """Once the exact point of `other` has expired, its area alone: that is all that others
+        ever see, and no exact point is made up."""
+        self.origin_point, self.origin_area_point = other.origin_point, other.origin_area_point
+
+    def departure_for(
+        self,
+        starts_at: datetime,
+        ends_at: datetime,
+        *,
+        other_starts_at: datetime,
+        other_ends_at: datetime,
+    ) -> datetime:
+        """When a copy for the other event leaves. This offer is for the event from `starts_at`
+        to `ends_at`. The way there keeps its distance to the start, and a way back alone its
+        distance to the end, because people go home when the event is over."""
+        if self.direction is Direction.FROM_EVENT:
+            return other_ends_at + (self.departure_at - ends_at)
+        return other_starts_at + (self.departure_at - starts_at)
+
+    def leaves_at(self, booking: Booking, event_ends_at: datetime) -> datetime:
+        """When the passenger leaves. `departure_at` is the way there; somebody who only comes
+        back from a round trip leaves when the event is over."""
+        only_back = booking.direction is Direction.FROM_EVENT
+        if only_back and self.direction is Direction.ROUND_TRIP:
+            return event_ends_at
+        return self.departure_at
 
     # --- seats --------------------------------------------------------------------------
 

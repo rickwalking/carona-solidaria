@@ -3,7 +3,7 @@ text of a notice is ever stored."""
 
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 
 from sqlalchemy import (
@@ -42,9 +42,34 @@ MAX_ATTEMPTS = 3
 RECEIPT_WINDOW = timedelta(hours=24)
 
 
+# Ride reminders (CS-012). How long before the departure...
+REMINDER_LEAD = timedelta(hours=2)
+# ...and if that is in the quiet hours, how long before they begin.
+REMINDER_BEFORE_QUIET = timedelta(hours=1)
+# A reminder due just before the quiet hours goes out this much ahead of them: the worker may be
+# a moment late, and must not have to choose between the night and no reminder.
+REMINDER_MARGIN = timedelta(minutes=5)
+# No reminder is due longer than this before its departure.
+REMINDER_HORIZON = (
+    REMINDER_LEAD + timedelta(hours=(QUIET_UNTIL - QUIET_FROM) % 24) + REMINDER_BEFORE_QUIET
+)
+
+
 def is_quiet(now: datetime) -> bool:
     hour = now.astimezone(LOCAL_TIME).hour
     return hour >= QUIET_FROM or hour < QUIET_UNTIL
+
+
+def reminder_at(departure: datetime) -> datetime:
+    """When the people of a ride are reminded of it."""
+    usual = departure - REMINDER_LEAD
+    local = usual.astimezone(LOCAL_TIME)
+    night = local.replace(hour=QUIET_FROM, minute=0, second=0, microsecond=0)
+    if local.hour < QUIET_UNTIL:
+        night -= timedelta(days=1)
+    if is_quiet(usual):
+        return (night - REMINDER_BEFORE_QUIET).astimezone(UTC)
+    return min(usual, (night - REMINDER_MARGIN).astimezone(UTC))
 
 
 class Category(StrEnum):
@@ -60,6 +85,8 @@ class RefType(StrEnum):
     """What the app opens (ux-spec 2.4)."""
 
     BOOKING = "booking"
+    # For its driver.
+    OFFER = "offer"
     EVENT = "event"
     MEMBER_STATUS = "member_status"
     # The admin console. For coordinators.
@@ -87,6 +114,9 @@ class NoticeKind(StrEnum):
     BOOKING_CANCELLED = "booking_cancelled"
     OFFER_CHANGED = "offer_changed"
     OFFER_CANCELLED = "offer_cancelled"
+    # CS-012. Before the departure: for a passenger, and for the driver.
+    RIDE_REMINDER = "ride_reminder"
+    DRIVE_REMINDER = "drive_reminder"
     EVENT_CANCELLED = "event_cancelled"
     EVENT_PUBLISHED = "event_published"
     EVENT_RESCHEDULED = "event_rescheduled"
@@ -116,6 +146,7 @@ _REF_TYPES = {
     NoticeKind.MEMBER_REPORTED: RefType.ADMIN,
     NoticeKind.NO_SHOW_REPORTED: RefType.ADMIN,
     NoticeKind.RETURNING_MEMBER: RefType.ADMIN,
+    NoticeKind.DRIVE_REMINDER: RefType.OFFER,
     NoticeKind.MEMBER_APPROVED: RefType.MEMBER_STATUS,
     NoticeKind.MEMBER_REJECTED: RefType.MEMBER_STATUS,
     NoticeKind.ACCOUNT_EXPIRING: RefType.MEMBER_STATUS,
@@ -126,6 +157,9 @@ _REF_TYPES = {
     NoticeKind.OFFERS_NEARBY: RefType.EVENT,
     NoticeKind.REQUESTS_NEARBY: RefType.EVENT,
 }
+
+
+REMINDERS = frozenset({NoticeKind.RIDE_REMINDER, NoticeKind.DRIVE_REMINDER})
 
 
 class DeliveryStatus(StrEnum):
@@ -156,7 +190,7 @@ class Notice:
     source_id: uuid.UUID
     recipient_id: uuid.UUID
     kind: NoticeKind
-    # The booking, event or member to open.
+    # The booking, offer, event or member to open.
     ref_id: uuid.UUID
     # The cohort of the ride, event or account it is about.
     is_test: bool
@@ -304,7 +338,10 @@ class Delivery(UUIDPrimaryKey, Base):
 
     @property
     def may_repeat(self) -> bool:
-        """At least once, or at most once?"""
+        """At least once, or at most once? A reminder must not arrive twice, so it is repeated
+        only if it certainly never left (`postpone`)."""
+        if self.kind in REMINDERS:
+            return self.attempts == 0
         return self.category is Category.TRANSACTIONAL
 
     def claim_again(self, now: datetime) -> None:

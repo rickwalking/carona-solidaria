@@ -67,6 +67,14 @@
     "title": "Carona cancelada",
     "body": "Uma carona sua foi cancelada. Toque para ver."
   },
+  "ride_reminder": {
+    "title": "Lembrete de carona",
+    "body": "Você tem uma carona marcada. Toque para ver os detalhes."
+  },
+  "drive_reminder": {
+    "title": "Lembrete da sua oferta",
+    "body": "Há passageiros confirmados na sua carona. Toque para ver os detalhes."
+  },
   "event_cancelled": {
     "title": "Evento cancelado",
     "body": "Um evento com carona sua foi cancelado."

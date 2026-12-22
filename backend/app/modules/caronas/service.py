@@ -51,6 +51,7 @@ from app.modules.caronas.models import (
     RideRequest,
     check_departure,
     find_booking,
+    fits_event,
 )
 from app.modules.caronas.privacy import (
     MAX_TARGETS,
@@ -137,6 +138,7 @@ __all__ = [
     "RideOfferCreated",
     "RideRequestCreated",
     "SearchLimitReached",
+    "SeatAhead",
     "SeatRequested",
     "check_commitments",
     "check_exact_points",
@@ -358,29 +360,86 @@ class CaronasService:
         self, driver: CurrentMember, event_id: uuid.UUID, data: OfferCreate
     ) -> OfferRead:
         async def change() -> OfferRead:
-            guarded = await self.acquire_ride_guards(driver, event_id)
-            event = guarded.event
-            check_departure(data.direction, data.departure_at, event.starts_at, event.ends_at)
-            await self._check_can_drive(driver.id, event_id, data.direction)
-            offer = RideOffer(
-                id=new_id(),
-                event_id=event.id,
-                driver_id=driver.id,
-                is_test=event.is_test,
+            event = (await self.acquire_ride_guards(driver, event_id)).event
+            offer = await self._new_offer(
+                driver.id,
+                event,
                 direction=data.direction,
                 seats_total=data.seats_total,
                 departure_at=data.departure_at,
                 vehicle_description=data.vehicle_description,
                 notes=data.notes,
-                bookings=[],
             )
             offer.place_origin(await self._exact_point(driver.id, data.origin_point))
-            offer.publish_offer(self._clock.now())
-            self._repository.add(offer)
-            await self._publish([offer])
-            return _offer_to_read(offer, {}, is_over=False)
+            return await self._publish_offer(offer)
 
         return await self._repository.run(change)
+
+    async def repeat_offer(
+        self, driver: CurrentMember, offer_id: uuid.UUID, event_id: uuid.UUID
+    ) -> OfferRead:
+        """The same offer for another event (EC-S2), whatever became of the old one."""
+
+        async def change() -> OfferRead:
+            ref = await self._own_offer(driver, offer_id)
+            old_event = await self._events.get(ref.event_id, is_test=driver.is_test)
+            # The old offer is locked, so that hiding its notes and the expiry of its point come
+            # before or after this, never in between.
+            guarded = await self.acquire_ride_guards(driver, event_id, find_offers=_ids(offer_id))
+            old, event = guarded.offers[offer_id], guarded.event
+            offer = await self._new_offer(
+                driver.id,
+                event,
+                direction=old.direction,
+                seats_total=old.seats_total,
+                departure_at=old.departure_for(
+                    old_event.starts_at,
+                    old_event.ends_at,
+                    other_starts_at=event.starts_at,
+                    other_ends_at=event.ends_at,
+                ),
+                vehicle_description=old.vehicle_description,
+                # What a coordinator hid must not come back.
+                notes=old.public_notes,
+            )
+            offer.copy_origin(old)
+            return await self._publish_offer(offer)
+
+        return await self._repository.run(change)
+
+    async def _new_offer(
+        self,
+        driver_id: uuid.UUID,
+        event: OpenEvent,
+        *,
+        direction: Direction,
+        seats_total: int,
+        departure_at: datetime,
+        vehicle_description: str,
+        notes: str | None,
+    ) -> RideOffer:
+        """The one way to a new offer. Call it with the guards, then set its origin and
+        publish it."""
+        check_departure(direction, departure_at, event.starts_at, event.ends_at)
+        await self._check_can_drive(driver_id, event.id, direction)
+        return RideOffer(
+            id=new_id(),
+            event_id=event.id,
+            driver_id=driver_id,
+            is_test=event.is_test,
+            direction=direction,
+            seats_total=seats_total,
+            departure_at=departure_at,
+            vehicle_description=vehicle_description,
+            notes=notes,
+            bookings=[],
+        )
+
+    async def _publish_offer(self, offer: RideOffer) -> OfferRead:
+        offer.publish_offer(self._clock.now())
+        self._repository.add(offer)
+        await self._publish([offer])
+        return _offer_to_read(offer, {}, is_over=False)
 
     async def edit_offer(
         self, driver: CurrentMember, offer_id: uuid.UUID, data: OfferUpdate
@@ -1038,6 +1097,22 @@ class Looking:
     drivers: Collection[tuple[uuid.UUID, uuid.UUID]]
 
 
+@dataclass(frozen=True, slots=True)
+class SeatAhead:
+    """An accepted booking of a ride that has not left."""
+
+    booking_id: uuid.UUID
+    offer_id: uuid.UUID
+    driver_id: uuid.UUID
+    passenger_id: uuid.UUID
+    is_test: bool
+    accepted_at: datetime
+    # When the passenger leaves, and when the driver does. Only a passenger who comes back from
+    # a round trip, and does not go there, leaves at another time.
+    leaves_at: datetime
+    driver_leaves_at: datetime
+
+
 class RideDirectory:
     """Who takes part in which ride: ids and flags, never a place, a text or a name."""
 
@@ -1047,6 +1122,31 @@ class RideDirectory:
     @classmethod
     def on(cls, session: AsyncSession, clock: Clock) -> RideDirectory:
         return cls(CaronasRepository(session), clock)
+
+    async def seats_ahead(self, catalog: EventCatalog, within: timedelta) -> list[SeatAhead]:
+        """Accepted bookings that leave `within` this time, of running offers for events that
+        are open. An offer that was left behind when its event moved to another day is not one:
+        nobody should leave then."""
+        now = self._clock.now()
+        offers = await self._repository.offers_leaving(now, now + within)
+        events = {e.id: e for e in await catalog.open_events({o.event_id for o in offers})}
+        return [
+            SeatAhead(
+                booking_id=booking.id,
+                offer_id=offer.id,
+                driver_id=offer.driver_id,
+                passenger_id=booking.passenger_id,
+                is_test=booking.is_test,
+                accepted_at=booking.decided_at,
+                leaves_at=offer.leaves_at(booking, event.ends_at),
+                driver_leaves_at=offer.departure_at,
+            )
+            for offer in offers
+            if (event := events.get(offer.event_id)) is not None
+            and fits_event(offer.direction, offer.departure_at, event.starts_at, event.ends_at)
+            for booking in offer.bookings
+            if booking.status is BookingStatus.ACCEPTED and booking.decided_at is not None
+        ]
 
     async def booking(self, booking_id: uuid.UUID) -> BookingParties | None:
         found = await self._repository.find_booking_offer(booking_id)

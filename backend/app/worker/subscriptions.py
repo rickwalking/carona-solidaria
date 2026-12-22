@@ -65,6 +65,7 @@ def subscribe_notifications(registry: Registry, tasks: NotificationTasks) -> Non
     registry.subscribe(membership.MemberReported, tasks.on_member_reported)
     registry.subscribe(membership.ReturningMemberRecognized, tasks.on_returning_member_recognized)
     registry.every(timedelta(minutes=1), "release-waiting-notices", tasks.release_waiting)
+    registry.every(timedelta(minutes=1), "remind-of-rides", tasks.remind)
     registry.every(timedelta(minutes=1), "resolve-stale-pushes", tasks.resolve_stale)
     registry.every(timedelta(minutes=15), "check-push-receipts", tasks.check_receipts)
     registry.every(timedelta(hours=1), "warn-expiring-accounts", tasks.warn_expiring_accounts)

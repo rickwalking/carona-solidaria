@@ -84,6 +84,8 @@ from app.modules.notifications.models import (
     MAX_ATTEMPTS,
     PAUSE,
     RECEIPT_WINDOW,
+    REMINDER_HORIZON,
+    REMINDERS,
     RESEND_WINDOW,
     RETENTION,
     STALE_AFTER,
@@ -93,6 +95,7 @@ from app.modules.notifications.models import (
     Notice,
     NoticeKind,
     is_quiet,
+    reminder_at,
 )
 from app.modules.notifications.repository import NotificationsRepository
 from app.modules.notifications.schemas import (
@@ -239,6 +242,7 @@ class Courier:
         line: Line,
     ) -> None:
         self._rides, self._line = RideDirectory.on(session, clock), line
+        self._catalog = EventCatalog.on(session, clock)
         self._repository, self._members = (
             NotificationsRepository(session),
             MemberDirectory.on(session),
@@ -314,6 +318,9 @@ class Courier:
             if n.counterpart_id and n.kind.category is Category.DISCOVERY
         }
         riders = await self._members.able_to_ride(owners) if owners else set()
+        reminders: set[tuple[uuid.UUID, uuid.UUID]] = set()
+        if any(n.kind in REMINDERS for n in notices):
+            reminders = {(n.source_id, n.recipient_id) for n in await self.due_reminders()}
 
         def is_allowed(notice: Notice) -> bool:
             member = members.get(notice.recipient_id)
@@ -323,6 +330,11 @@ class Courier:
                 return False
             if (expected := STILL_TRUE.get(notice.kind)) and (
                 statuses.get(notice.ref_id) is not expected
+            ):
+                return False
+            if (
+                notice.kind in REMINDERS
+                and (notice.source_id, notice.recipient_id) not in reminders
             ):
                 return False
             if notice.counterpart_id and {notice.recipient_id, notice.counterpart_id} in blocked:
@@ -337,6 +349,45 @@ class Courier:
             return True
 
         return [notice for notice in notices if is_allowed(notice)]
+
+    async def due_reminders(self) -> list[Notice]:
+        """Reminders of rides that leave soon, sent or not (CS-012). None in the quiet hours.
+
+        A ride accepted after its reminder time has none: both have just heard about it. The
+        source is the booking, or the offer for its driver, and not the departure: when that
+        changes, whoever was reminded is not reminded again.
+        """
+        now = self._clock.now()
+        if is_quiet(now):
+            return []
+        seats = await self._rides.seats_ahead(self._catalog, REMINDER_HORIZON)
+        people = {member for seat in seats for member in (seat.driver_id, seat.passenger_id)}
+        riders = await self._members.able_to_ride(people)
+        blocked = await self._members.blocked_pairs(people)
+
+        def is_due(leaves_at: datetime, accepted_at: datetime) -> bool:
+            return accepted_at <= reminder_at(leaves_at) <= now < leaves_at
+
+        def about(
+            kind: NoticeKind, ref_id: uuid.UUID, member_id: uuid.UUID, is_test: bool
+        ) -> Notice:
+            return Notice(uuid.uuid5(ref_id, kind), member_id, kind, ref_id, is_test)
+
+        notices: dict[uuid.UUID, Notice] = {}
+        for seat in seats:
+            pair = {seat.driver_id, seat.passenger_id}
+            if not pair <= riders or pair in blocked:
+                continue  # The worker is about to end this ride.
+            if is_due(seat.leaves_at, seat.accepted_at):
+                notices[seat.booking_id] = about(
+                    NoticeKind.RIDE_REMINDER, seat.booking_id, seat.passenger_id, seat.is_test
+                )
+            if is_due(seat.driver_leaves_at, seat.accepted_at):
+                # One for the driver, however many passengers there are.
+                notices[seat.offer_id] = about(
+                    NoticeKind.DRIVE_REMINDER, seat.offer_id, seat.driver_id, seat.is_test
+                )
+        return list(notices.values())
 
     async def _transmit(self, claimed: Sequence[tuple[Delivery, str]]) -> bool:
         """Call the push service, with no transaction open, and record each outcome. Without
@@ -370,7 +421,7 @@ class Courier:
     async def _postpone(self, delivery: Delivery) -> None:
         """It certainly did not leave. The stale job repeats what is about the member's own
         rides. News waits again, so that everything is checked again before it goes."""
-        if delivery.may_repeat:
+        if delivery.category is Category.TRANSACTIONAL:
             delivery.postpone()
         else:
             await self._repository.wait_again(delivery)
@@ -761,9 +812,19 @@ class NotificationTasks:
             if not await courier.send_push(pushes, now):
                 return
 
+    async def remind(self, session: AsyncSession) -> None:
+        """Every minute: remind the people of rides that leave soon, once. The inbox item is
+        stored with the claim of the push, so it tells who was reminded, also after a crash and
+        on a phone that was registered since."""
+        courier = self._courier(session)
+        due = await courier.due_reminders()
+        told = await NotificationsRepository(session).already_told([n.source_id for n in due])
+        await courier.tell([n for n in due if (n.source_id, n.recipient_id) not in told])
+
     async def resolve_stale(self, session: AsyncSession) -> None:
         """Every minute: pushes without an outcome for 2 minutes. Notices about the member's own
-        rides are sent again, since twice is better than never. The others are given up."""
+        rides are sent again, since twice is better than never. The others are given up, and so
+        are reminders, unless they certainly never left."""
         repository, courier = NotificationsRepository(session), self._courier(session)
         deadline = _Deadline()
         answers = True

@@ -114,6 +114,17 @@ class NotificationsRepository:
             ids |= {(row.source_id, row.user_id): row.id for row in rows}
         return ids
 
+    async def already_told(
+        self, source_ids: Collection[uuid.UUID]
+    ) -> set[tuple[uuid.UUID, uuid.UUID]]:
+        """(source, recipient) of the items there are. The push was claimed with the item."""
+        rows = await self._session.execute(
+            select(InboxItem.source_id, InboxItem.user_id).where(
+                InboxItem.source_id.in_(source_ids)
+            )
+        )
+        return {(row.source_id, row.user_id) for row in rows}
+
     async def list_inbox(
         self, member_id: uuid.UUID, *, since: datetime, after: Cursor | None, limit: int
     ) -> Sequence[InboxItem]:

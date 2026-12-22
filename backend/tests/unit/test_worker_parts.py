@@ -52,6 +52,7 @@ async def test_the_application_registry_builds() -> None:
         "check-commitments": timedelta(days=1),
         "delete-nearby-records": timedelta(days=1),
         "release-waiting-notices": timedelta(minutes=1),
+        "remind-of-rides": timedelta(minutes=1),
         "resolve-stale-pushes": timedelta(minutes=1),
         "check-push-receipts": timedelta(minutes=15),
         "warn-expiring-accounts": timedelta(hours=1),

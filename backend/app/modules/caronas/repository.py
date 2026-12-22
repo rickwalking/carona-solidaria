@@ -706,6 +706,27 @@ class CaronasRepository:
         )
         return {offer.id: offer for offer in rows}
 
+    async def offers_leaving(self, now: datetime, until: datetime) -> Sequence[RideOffer]:
+        """Running offers with an accepted booking that leave after `now` and by `until`, and
+        those with somebody who only comes back from a round trip: when that is, their event
+        tells."""
+        accepted = (Booking.offer_id == RideOffer.id) & (Booking.status == BookingStatus.ACCEPTED)
+        leaves = (RideOffer.departure_at > now) & (RideOffer.departure_at <= until)
+        only_back = (
+            exists().where(accepted, Booking.direction == Direction.FROM_EVENT).correlate(RideOffer)
+        )
+        rows = await self._session.scalars(
+            select(RideOffer)
+            .where(
+                RideOffer.status.in_(RUNNING),
+                exists().where(accepted).correlate(RideOffer),
+                leaves | ((RideOffer.direction == Direction.ROUND_TRIP) & only_back),
+            )
+            .order_by(RideOffer.id)
+            .execution_options(populate_existing=True)
+        )
+        return rows.all()
+
     async def find_booking_offer(self, booking_id: uuid.UUID) -> RideOffer | None:
         """The offer of a booking, with all its bookings."""
         return await self._session.scalar(

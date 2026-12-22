@@ -23,6 +23,7 @@ from app.modules.caronas.schemas import (
     NearbyRequests,
     OfferCreate,
     OfferRead,
+    OfferRepeat,
     OfferUpdate,
     ReportCreate,
     RequestCreate,
@@ -153,6 +154,30 @@ async def cancel_offer(offer_id: uuid.UUID, member: ApprovedUser, caronas: Caron
 
     Possible until 24 h after the event has ended if there is a way back."""
     await caronas.cancel_offer(member, offer_id)
+
+
+@router.post(
+    "/offers/{offer_id}/repeat",
+    operation_id="repeatOffer",
+    status_code=HTTPStatus.CREATED,
+    dependencies=MUTATION,
+    responses=_errors(
+        "`offer-not-found` or `event-not-found`",
+        "`event-closed` or `role-conflict`",
+        "`invalid-departure`, ",
+    ),
+)
+async def repeat_offer(
+    offer_id: uuid.UUID, body: OfferRepeat, member: ApprovedUser, caronas: Caronas
+) -> OfferRead:
+    """Offer the same ride for another event: direction, seats, vehicle, notes and where it
+    starts, from any of the driver's own offers. Bookings are not copied, nor notes that a
+    coordinator hid.
+
+    It leaves as long before or after the start of the event as the old one did; a way back
+    alone keeps its distance to the end. If nobody can leave then for the other event, the
+    answer is `invalid-departure`, and nothing is created."""
+    return await caronas.repeat_offer(member, offer_id, body.event_id)
 
 
 @router.get(
