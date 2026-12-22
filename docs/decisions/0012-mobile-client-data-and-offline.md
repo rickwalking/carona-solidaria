@@ -57,7 +57,8 @@ default and still useful offline.
 - **`/config`** has its own store with the ETag. The app starts from the stored copy and asks the
   API with `If-None-Match`; after an hour it asks again when it returns or gets a connection. The
   answer is stored as it came, because the ETag stands for all of it: an updated app finds there
-  what the version before could not read. The church name, texts and
+  what the version before could not read. When this version cannot read an answer, the last one it
+  could read is kept beside it, so the church's name and colour stay. The church name, texts and
   accent come only from there; the accent must pass the check of `DESIGN.md` section 10.
 - **Version gate.** Below `min_supported_version` of its platform the app shows the update screen
   _instead of_ the navigator, so no link or notification leads past it. The minimum version is

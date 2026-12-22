@@ -84,7 +84,7 @@ stories:
     depends-on: [CS-002]
   CS-014:
     title: "Mobile design system, config and app shell"
-    status: in-progress
+    status: review
     tier: T2
     epic: CS-000
     depends-on: [CS-003, CS-002]
