@@ -9,7 +9,7 @@ export { GoogleButton } from './components/google-button';
 export { FullScreen, Overlay } from './components/full-screen';
 export { DirectionIcon, Icon } from './components/icon';
 export { LineAction } from './components/line-action';
-export { PinMap, RegionMap, type RegionOnMap } from './components/map';
+export { MeetingMap, PinMap, RegionMap, type RegionOnMap } from './components/map';
 export { MapRegion, NamePlate } from './components/map-region';
 export {
   ConsentRow,

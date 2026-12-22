@@ -11,6 +11,7 @@ import {
   LineAction,
   Loading,
   MapRegion,
+  MeetingMap,
   Overlay,
   PinMap,
   RegionMap,
@@ -126,6 +127,7 @@ export function ListSections() {
         <View>
           <RegionMap still regions={regions} venue={worship} />
         </View>
+        <MeetingMap point={EAST} label={t('rides:manage.meetingPoint')} />
         <LineAction label={t('sections.map')} onPress={() => setOnMap(true)} />
         {onMap && (
           <Overlay onBack={() => setOnMap(false)}>
