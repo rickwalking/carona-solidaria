@@ -239,27 +239,26 @@ describe('answering', () => {
   });
 
   it.each([
-    ['accept', 'Aceitar', 'accepted'],
-    ['decline', 'Recusar', 'declined'],
-  ] as const)(
-    'has no error to show when a lost %s was done after all',
-    async (what, label, status) => {
-      have([JOSE]);
-      phone.api.on('post', `/api/v1/bookings/:id/${what}`, () => {
-        have([{ ...JOSE, status }]);
-        return lost();
-      });
-      await open(PAGE);
-      await press(`${label}: José`);
-      await waitFor(() => expect(screen.queryByRole('button', { name: /^Aceitar/ })).toBeNull());
-      await settle();
+    ['accept', 'Aceitar', 'accepted', () => HttpResponse.error()],
+    ['accept', 'Aceitar', 'accepted', () => problem(504)],
+    ['decline', 'Recusar', 'declined', () => HttpResponse.error()],
+  ] as const)('has no error to show when a lost %s was done after all', async (...row) => {
+    const [what, label, status, lost] = row;
+    have([JOSE]);
+    phone.api.on('post', `/api/v1/bookings/:id/${what}`, () => {
+      have([{ ...JOSE, status }]);
+      return lost();
+    });
+    await open(PAGE);
+    await press(`${label}: José`);
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^Aceitar/ })).toBeNull());
+    await settle();
+    expect(screen.queryByText(/Sem conexão|Algo deu errado|instabilidade/)).toBeNull();
+    if (what === 'accept') {
+      await press('Cancelar esta reserva: José');
       expect(screen.queryByText(/Sem conexão|Algo deu errado|instabilidade/)).toBeNull();
-      if (what === 'accept') {
-        await press('Cancelar esta reserva: José');
-        expect(screen.queryByText(/Sem conexão|Algo deu errado|instabilidade/)).toBeNull();
-      }
-    },
-  );
+    }
+  });
 
   it('is over once the ride has left', async () => {
     jest.setSystemTime(new Date('2027-01-10T08:20:00-03:00'));
