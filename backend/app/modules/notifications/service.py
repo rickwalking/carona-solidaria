@@ -15,7 +15,7 @@ import time
 import uuid
 from collections import defaultdict
 from collections.abc import Collection, Iterable, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from functools import cache
 from pathlib import Path
@@ -32,6 +32,7 @@ from app.core.push import (
     MAX_RECEIPTS,
     MESSAGE_RATE_EXCEEDED,
     MISCONFIGURED,
+    TTL,
     UNAUTHORIZED,
     Accepted,
     Channel,
@@ -85,6 +86,7 @@ from app.modules.notifications.models import (
     PAUSE,
     RECEIPT_WINDOW,
     REMINDER_HORIZON,
+    REMINDER_TOLERANCE,
     REMINDERS,
     RESEND_WINDOW,
     RETENTION,
@@ -94,8 +96,9 @@ from app.modules.notifications.models import (
     Delivery,
     Notice,
     NoticeKind,
+    due_reminder,
     is_quiet,
-    reminder_at,
+    spoken_step,
 )
 from app.modules.notifications.repository import NotificationsRepository
 from app.modules.notifications.schemas import (
@@ -150,10 +153,18 @@ def _texts() -> dict[str, dict[str, str]]:
     return texts
 
 
-def write_push(notice: Notice, token: str, collapse_id: str) -> PushMessage:
-    """Generic text and opaque ids: anybody can read a lock screen (EC-N3)."""
+def write_push(
+    notice: Notice, token: str, collapse_id: str, left: timedelta | None = None
+) -> PushMessage:
+    """Generic text and opaque ids: anybody can read a lock screen (EC-N3). `left`: until the
+    departure, for a reminder. It says so only if that is true, and does not arrive later."""
     text = _texts()[notice.kind]
     body = text["body_many"] if notice.matches > 1 and "body_many" in text else text["body"]
+    ttl = TTL
+    if left is not None:
+        ttl = min(TTL, left)
+        if step := spoken_step(left):
+            body, ttl = text[f"body_{step // timedelta(minutes=1)}"], REMINDER_TOLERANCE
     is_own = notice.kind.category is Category.TRANSACTIONAL
     return PushMessage(
         token=token,
@@ -166,6 +177,7 @@ def write_push(notice: Notice, token: str, collapse_id: str) -> PushMessage:
         },
         collapse_id=collapse_id,
         channel=Channel.RIDES if is_own else Channel.NEWS,
+        ttl_seconds=max(0, int(ttl.total_seconds())),
     )
 
 
@@ -230,6 +242,20 @@ class Line:
         self._resting_until = self._clock.now() + PAUSE
 
 
+@dataclass(frozen=True, slots=True)
+class _Claimed:
+    """A push that may leave now."""
+
+    delivery: Delivery
+    token: str
+    # Of a reminder: when the ride leaves.
+    leaves_at: datetime | None
+
+    def write(self, now: datetime) -> PushMessage:
+        left = None if self.leaves_at is None else self.leaves_at - now
+        return write_push(self.delivery.notice, self.token, self.delivery.dedupe_key, left)
+
+
 class Courier:
     """Commits its session: the claim must be stored before the push leaves."""
 
@@ -256,7 +282,9 @@ class Courier:
     async def write_inbox(self, notices: Sequence[Notice]) -> list[Notice]:
         """Does not commit. Returns the notices of the members who may have them."""
         allowed = await self._allowed(notices)
-        ids = await self._repository.add_to_inbox(allowed, self._clock.now())
+        now = self._clock.now()
+        await self._repository.replace_reminders([n for n in allowed if n.kind in REMINDERS], now)
+        ids = await self._repository.add_to_inbox(allowed, now)
         return [replace(n, inbox_id=ids[n.source_id, n.recipient_id]) for n in allowed]
 
     async def send_push(self, notices: Sequence[Notice], now: datetime | None = None) -> bool:
@@ -266,14 +294,15 @@ class Courier:
         turned the category off, where the two people have blocked each other, or whose booking
         has moved on. False if the push service gave no answer: better try the next ones later.
         """
-        claimed: list[tuple[Delivery, str]] = []
+        claimed: list[_Claimed] = []
         if self._push is not None:
             wanted = await self.wanted(notices)
             devices = await self._repository.devices_of({n.recipient_id for n in wanted})
             tokens = {device.id: device.expo_push_token for device in devices}
             pushes = [(n, d.id) for n in wanted for d in devices if d.user_id == n.recipient_id]
+            leaves = {n.source_id: n.leaves_at for n in wanted}
             claimed = [
-                (delivery, tokens[delivery.device_id])
+                _Claimed(delivery, tokens[delivery.device_id], leaves[delivery.source_id])
                 for delivery in await self._repository.claim(pushes, now or self._clock.now())
                 if delivery.device_id is not None
             ]
@@ -283,10 +312,10 @@ class Courier:
     async def send_again(self, deliveries: Sequence[Delivery]) -> bool:
         """Repeat pushes whose outcome is unknown, or that must be repeated. The recipients
         are checked again, and so is whether the device is still theirs."""
-        wanted = set(await self.wanted([delivery.notice for delivery in deliveries]))
+        wanted = {n: n for n in await self.wanted([delivery.notice for delivery in deliveries])}
         devices = await self._repository.devices_of({d.recipient_id for d in deliveries})
         tokens = {(device.id, device.user_id): device.expo_push_token for device in devices}
-        claimed: list[tuple[Delivery, str]] = []
+        claimed: list[_Claimed] = []
         for delivery in deliveries:
             token = None
             if delivery.device_id is not None:
@@ -295,7 +324,7 @@ class Courier:
                 delivery.abandon("not-wanted")
             else:
                 delivery.claim_again(self._clock.now())
-                claimed.append((delivery, token))
+                claimed.append(_Claimed(delivery, token, wanted[delivery.notice].leaves_at))
         await self._repository.commit()
         return await self._transmit(claimed)
 
@@ -318,9 +347,9 @@ class Courier:
             if n.counterpart_id and n.kind.category is Category.DISCOVERY
         }
         riders = await self._members.able_to_ride(owners) if owners else set()
-        reminders: set[tuple[uuid.UUID, uuid.UUID]] = set()
+        reminders: dict[tuple[uuid.UUID, uuid.UUID], Notice] = {}
         if any(n.kind in REMINDERS for n in notices):
-            reminders = {(n.source_id, n.recipient_id) for n in await self.due_reminders()}
+            reminders = {(n.source_id, n.recipient_id): n for n in await self.due_reminders()}
 
         def is_allowed(notice: Notice) -> bool:
             member = members.get(notice.recipient_id)
@@ -348,14 +377,16 @@ class Courier:
                 return member.preferences.announcements
             return True
 
-        return [notice for notice in notices if is_allowed(notice)]
+        def current(notice: Notice) -> Notice:
+            due = reminders.get((notice.source_id, notice.recipient_id))
+            return notice if due is None else replace(notice, leaves_at=due.leaves_at)
+
+        return [current(notice) for notice in notices if is_allowed(notice)]
 
     async def due_reminders(self) -> list[Notice]:
-        """Reminders of rides that leave soon, sent or not (CS-012). None in the quiet hours.
-
-        A ride accepted after its reminder time has none: both have just heard about it. The
-        source is the booking, or the offer for its driver, and not the departure: when that
-        changes, whoever was reminded is not reminded again.
+        """For each person of a ride that leaves soon the reminder that counts now, sent or not
+        (CS-012; `due_reminder`). The source has the departure and the reminder time: each is
+        told once, and a new departure has its own.
         """
         now = self._clock.now()
         if is_quiet(now):
@@ -364,45 +395,41 @@ class Courier:
         people = {member for seat in seats for member in (seat.driver_id, seat.passenger_id)}
         riders = await self._members.able_to_ride(people)
         blocked = await self._members.blocked_pairs(people)
-
-        def is_due(leaves_at: datetime, accepted_at: datetime) -> bool:
-            return accepted_at <= reminder_at(leaves_at) <= now < leaves_at
-
-        def about(
-            kind: NoticeKind, ref_id: uuid.UUID, member_id: uuid.UUID, is_test: bool
-        ) -> Notice:
-            return Notice(uuid.uuid5(ref_id, kind), member_id, kind, ref_id, is_test)
-
         notices: dict[uuid.UUID, Notice] = {}
         for seat in seats:
             pair = {seat.driver_id, seat.passenger_id}
             if not pair <= riders or pair in blocked:
                 continue  # The worker is about to end this ride.
-            if is_due(seat.leaves_at, seat.accepted_at):
-                notices[seat.booking_id] = about(
-                    NoticeKind.RIDE_REMINDER, seat.booking_id, seat.passenger_id, seat.is_test
-                )
-            if is_due(seat.driver_leaves_at, seat.accepted_at):
+            for kind, ref_id, member_id, leaves_at in (
+                (NoticeKind.RIDE_REMINDER, seat.booking_id, seat.passenger_id, seat.leaves_at),
                 # One for the driver, however many passengers there are.
-                notices[seat.offer_id] = about(
-                    NoticeKind.DRIVE_REMINDER, seat.offer_id, seat.driver_id, seat.is_test
-                )
+                (NoticeKind.DRIVE_REMINDER, seat.offer_id, seat.driver_id, seat.driver_leaves_at),
+            ):
+                if due := due_reminder(leaves_at, seat.agreed_at, now):
+                    about = f"{kind}:{leaves_at.timestamp()}:{due.timestamp()}"
+                    notices[ref_id] = Notice(
+                        source_id=uuid.uuid5(ref_id, about),
+                        recipient_id=member_id,
+                        kind=kind,
+                        ref_id=ref_id,
+                        is_test=seat.is_test,
+                        leaves_at=leaves_at,
+                    )
         return list(notices.values())
 
-    async def _transmit(self, claimed: Sequence[tuple[Delivery, str]]) -> bool:
+    async def _transmit(self, claimed: Sequence[_Claimed]) -> bool:
         """Call the push service, with no transaction open, and record each outcome. Without
         an answer it stops: the rest is postponed, since it certainly did not leave."""
         for start in range(0, len(claimed), MAX_MESSAGES):
             chunk = claimed[start : start + MAX_MESSAGES]
             if self._push is None or self._line.is_resting:
-                for delivery, _ in claimed[start:]:
-                    await self._postpone(delivery)
+                for one in claimed[start:]:
+                    await self._postpone(one.delivery)
                 await self._repository.commit()
                 return False
-            outcomes = await self._push.send(
-                [write_push(d.notice, token, d.dedupe_key) for d, token in chunk]
-            )
-            for (delivery, _), outcome in zip(chunk, outcomes, strict=True):
+            outcomes = await self._push.send([one.write(self._clock.now()) for one in chunk])
+            for one, outcome in zip(chunk, outcomes, strict=True):
+                delivery = one.delivery
                 match outcome:
                     case Accepted(ticket_id):
                         delivery.accept(ticket_id, self._clock.now())
@@ -813,9 +840,9 @@ class NotificationTasks:
                 return
 
     async def remind(self, session: AsyncSession) -> None:
-        """Every minute: remind the people of rides that leave soon, once. The inbox item is
-        stored with the claim of the push, so it tells who was reminded, also after a crash and
-        on a phone that was registered since."""
+        """Every minute: remind the people of rides that leave soon, each time once. The inbox
+        item is stored with the claim of the push, so it tells who was reminded, also after a
+        crash and on a phone that was registered since."""
         courier = self._courier(session)
         due = await courier.due_reminders()
         told = await NotificationsRepository(session).already_told([n.source_id for n in due])

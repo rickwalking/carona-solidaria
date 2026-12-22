@@ -175,7 +175,7 @@ async def repeat_offer(
     coordinator hid.
 
     It leaves as long before or after the start of the event as the old one did; a way back
-    alone keeps its distance to the end. If nobody can leave then for the other event, the
+    alone leaves when the event ends. If nobody can leave then for the other event, the
     answer is `invalid-departure`, and nothing is created."""
     return await caronas.repeat_offer(member, offer_id, body.event_id)
 

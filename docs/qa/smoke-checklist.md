@@ -155,8 +155,8 @@ worker of the API running.
 | 1 | "Anteriores": "Repetir esta oferta" under a past offer opens the page, and the new offer opens afterwards | Android, iOS | |
 | 2 | "Repetir em outro evento" on "Minha oferta" does the same for an offer that is still on | Android, iOS | |
 | 3 | The time on the page is the time of the new offer | Android, iOS | |
-| 4 | About 2 hours before the departure both phones get one reminder each; tapping it opens the booking (passenger) and "Minha oferta" (driver) | Android, iOS | |
-| 5 | A ride at 7h: the reminder comes between 21h and 22h of the evening before | Android, iOS | |
-| 6 | The reminder on the lock screen has no name, place or time | Android, iOS | |
+| 4 | 2 hours, 1 hour and 30 minutes before the departure both phones get a reminder that says so; tapping it opens the booking (passenger) and "Minha oferta" (driver); "Avisos" has one row for the ride | Android, iOS | |
+| 5 | A ride at 7h: one reminder at 21h of the evening before, which says no time | Android, iOS | |
+| 6 | The reminder on the lock screen has no name, place or address | Android, iOS | |
 | 7 | TalkBack and VoiceOver on "Repetir oferta": each event is one choice with its position, and a time that does not fit is read out | Android, iOS | |
 | 8 | Largest text (200%) on "Repetir oferta", light and dark | Android, iOS | |

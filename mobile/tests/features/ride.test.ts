@@ -264,7 +264,7 @@ describe('sameDeparture', () => {
     ['to_event', '2027-01-10T08:15:00-03:00', '2027-01-13T18:45:00-03:00'],
     ['round_trip', '2027-01-09T20:00:00-03:00', '2027-01-13T06:30:00-03:00'],
     ['from_event', '2027-01-10T11:30:00-03:00', '2027-01-13T21:00:00-03:00'],
-    ['from_event', '2027-01-10T11:50:00-03:00', '2027-01-13T21:20:00-03:00'],
+    ['from_event', '2027-01-10T11:50:00-03:00', '2027-01-13T21:00:00-03:00'],
   ] as const)('keeps the distance of %s at %s', (direction, departure_at, expected) => {
     expect(sameDeparture(from, { direction, departure_at }, to)).toEqual(new Date(expected));
   });

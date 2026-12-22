@@ -708,8 +708,7 @@ class CaronasRepository:
 
     async def offers_leaving(self, now: datetime, until: datetime) -> Sequence[RideOffer]:
         """Running offers with an accepted booking that leave after `now` and by `until`, and
-        those with somebody who only comes back from a round trip: when that is, their event
-        tells."""
+        those with somebody who only comes back: when that is, their event tells."""
         accepted = (Booking.offer_id == RideOffer.id) & (Booking.status == BookingStatus.ACCEPTED)
         leaves = (RideOffer.departure_at > now) & (RideOffer.departure_at <= until)
         only_back = (
@@ -720,7 +719,7 @@ class CaronasRepository:
             .where(
                 RideOffer.status.in_(RUNNING),
                 exists().where(accepted).correlate(RideOffer),
-                leaves | ((RideOffer.direction == Direction.ROUND_TRIP) & only_back),
+                leaves | only_back,
             )
             .order_by(RideOffer.id)
             .execution_options(populate_existing=True)

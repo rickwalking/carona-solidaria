@@ -394,7 +394,6 @@ class CaronasService:
                 seats_total=old.seats_total,
                 departure_at=old.departure_for(
                     old_event.starts_at,
-                    old_event.ends_at,
                     other_starts_at=event.starts_at,
                     other_ends_at=event.ends_at,
                 ),
@@ -1106,7 +1105,8 @@ class SeatAhead:
     driver_id: uuid.UUID
     passenger_id: uuid.UUID
     is_test: bool
-    accepted_at: datetime
+    # Since when they have agreed on this departure.
+    agreed_at: datetime
     # When the passenger leaves, and when the driver does. Only a passenger who comes back from
     # a round trip, and does not go there, leaves at another time.
     leaves_at: datetime
@@ -1137,9 +1137,9 @@ class RideDirectory:
                 driver_id=offer.driver_id,
                 passenger_id=booking.passenger_id,
                 is_test=booking.is_test,
-                accepted_at=booking.decided_at,
-                leaves_at=offer.leaves_at(booking, event.ends_at),
-                driver_leaves_at=offer.departure_at,
+                agreed_at=max(booking.decided_at, offer.departure_changed_at or booking.decided_at),
+                leaves_at=offer.leaves_at(booking.direction, event.ends_at),
+                driver_leaves_at=offer.leaves_at(offer.direction, event.ends_at),
             )
             for offer in offers
             if (event := events.get(offer.event_id)) is not None

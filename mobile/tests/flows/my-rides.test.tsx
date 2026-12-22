@@ -205,9 +205,9 @@ describe('Anteriores', () => {
     // Only a booking still has a page. An offer can be repeated.
     expect(labels()).toEqual([
       'Reserva com Marcos, ida, Recusado pelo motorista.',
-      'Repetir esta oferta',
+      'Repetir esta oferta: Batismo, domingo, 20 de dezembro',
       'Reserva com Marcos, ida, Concluída.',
-      'Repetir esta oferta',
+      'Repetir esta oferta: Culto de Domingo, domingo, 13 de dezembro',
     ]);
     for (const label of [
       'Minha oferta de carona, ida e volta, Oferta cancelada.',

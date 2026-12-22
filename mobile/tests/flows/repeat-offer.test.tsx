@@ -76,7 +76,7 @@ it('goes from "Anteriores" to the new offer', async () => {
   const view = await open('/my-rides');
   const stop = await measured();
   await userEvent.press(await screen.findByRole('radio', { name: /^Anteriores/ }));
-  await press('Repetir esta oferta');
+  await press(/^Repetir esta oferta: Culto de Domingo, /);
   await heading('Repetir oferta');
   expect(view.getPathname()).toBe(PAGE);
   // The next one first, and none is chosen for me.

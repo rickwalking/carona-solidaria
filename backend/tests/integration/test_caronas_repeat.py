@@ -108,14 +108,21 @@ async def test_last_weeks_offer_after_its_point_was_deleted(
 # --- the departure -----------------------------------------------------------------------
 
 
-async def test_a_way_back_alone_keeps_its_distance_to_the_end(rides: Rides) -> None:
+@pytest.mark.parametrize("moved", [False, True])
+async def test_a_way_back_alone_leaves_when_the_event_is_over(rides: Rides, moved: bool) -> None:
+    """It has no time of its own, also if the old event ended later than the offer says."""
     driver = await rides.member()
-    departure = rides.event.ends_at + 15 * MINUTE
+    departure = rides.event.ends_at
     offer = await rides.offer(driver, direction="from_event", departure_at=departure.isoformat())
+    if moved:
+        await rides.execute(
+            "UPDATE church_events SET ends_at = ends_at + interval '1 hour' WHERE id = :id",
+            id=rides.event.id,
+        )
     longer = await next_week(rides, lasts=5 * HOUR)
     answer = await repeat(rides, driver, offer, longer)
     created(answer)
-    assert leaves(answer) == longer.ends_at + 15 * MINUTE
+    assert leaves(answer) == longer.ends_at
 
 
 @pytest.mark.parametrize("direction", ["to_event", "round_trip"])
@@ -127,26 +134,20 @@ async def test_the_way_there_keeps_its_distance_to_the_start(rides: Rides, direc
 
 
 async def test_a_departure_that_does_not_fit_creates_nothing(rides: Rides) -> None:
-    driver, early, late = [await rides.member() for _ in range(3)]
+    driver, early = await rides.member(), await rides.member()
     usual = await rides.offer(driver)
-    # Leaves in the middle of the event, and ten minutes after it began.
+    # Leaves in the middle of the event.
     middle = (rides.event.starts_at + HOUR).isoformat()
     joining = await rides.offer(early, direction="to_event", departure_at=middle)
-    leaving = await rides.offer(
-        late,
-        direction="from_event",
-        departure_at=(rides.event.starts_at + 10 * MINUTE).isoformat(),
-    )
     soon = await rides.new_event(starts_in=30 * MINUTE)
     short = await next_week(rides, lasts=HOUR)
     for who, offer, event in (
         (driver, usual, soon),  # It would have left already.
         (early, joining, short),  # The event is over by then.
-        (late, leaving, short),  # The event has not begun by then.
     ):
         answer = await repeat(rides, who, offer, event)
         assert problem(answer) == (422, "invalid-departure")
-    assert await rides.commitments() == 3
+    assert await rides.commitments() == 2
 
 
 # --- who, and for which event ------------------------------------------------------------

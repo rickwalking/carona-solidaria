@@ -2,6 +2,7 @@ import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { StyleSheet, View } from 'react-native';
 
+import { speakDate } from '@/lib/format';
 import { useOnline } from '@/lib/query/online';
 import {
   AppText,
@@ -139,6 +140,11 @@ export function MyRideRow({ item, past = false, opens = true, line }: MyRideRowP
       {row}
       <LineAction
         label={t('rides:repeat.this')}
+        // The same words stand under every offer of the list.
+        accessibilityLabel={t('rides:manage.actionFor', {
+          action: t('rides:repeat.this'),
+          name: `${item.event.title}, ${speakDate(new Date(item.event.starts_at))}`,
+        })}
         onPress={() => router.push(toRepeatOffer(item.ride.id))}
       />
       {line && <Rule seed={item.ride.id} />}

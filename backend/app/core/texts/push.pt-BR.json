@@ -69,11 +69,17 @@
   },
   "ride_reminder": {
     "title": "Lembrete de carona",
-    "body": "Você tem uma carona marcada. Toque para ver os detalhes."
+    "body": "Você tem uma carona marcada. Toque para ver os detalhes.",
+    "body_120": "Sua carona sai em cerca de 2 horas. Toque para ver os detalhes.",
+    "body_60": "Sua carona sai em cerca de 1 hora. Toque para ver os detalhes.",
+    "body_30": "Sua carona sai em cerca de 30 minutos. Toque para ver os detalhes."
   },
   "drive_reminder": {
     "title": "Lembrete da sua oferta",
-    "body": "Há passageiros confirmados na sua carona. Toque para ver os detalhes."
+    "body": "Há passageiros confirmados na sua carona. Toque para ver os detalhes.",
+    "body_120": "Sua carona com passageiros confirmados sai em cerca de 2 horas. Toque para ver os detalhes.",
+    "body_60": "Sua carona com passageiros confirmados sai em cerca de 1 hora. Toque para ver os detalhes.",
+    "body_30": "Sua carona com passageiros confirmados sai em cerca de 30 minutos. Toque para ver os detalhes."
   },
   "event_cancelled": {
     "title": "Evento cancelado",

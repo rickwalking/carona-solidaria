@@ -2,7 +2,7 @@
 text of a notice is ever stored."""
 
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 
@@ -42,16 +42,16 @@ MAX_ATTEMPTS = 3
 RECEIPT_WINDOW = timedelta(hours=24)
 
 
-# Ride reminders (CS-012). How long before the departure...
-REMINDER_LEAD = timedelta(hours=2)
-# ...and if that is in the quiet hours, how long before they begin.
+# Ride reminders (CS-012): how long before the departure...
+REMINDER_STEPS = (timedelta(hours=2), timedelta(hours=1), timedelta(minutes=30))
+# ...and if all of them are in the quiet hours, one this long before those begin.
 REMINDER_BEFORE_QUIET = timedelta(hours=1)
-# A reminder due just before the quiet hours goes out this much ahead of them: the worker may be
-# a moment late, and must not have to choose between the night and no reminder.
-REMINDER_MARGIN = timedelta(minutes=5)
+# A text that says how long is left may be this wrong. A later one does not say it.
+REMINDER_TOLERANCE = timedelta(minutes=10)
 # No reminder is due longer than this before its departure.
-REMINDER_HORIZON = (
-    REMINDER_LEAD + timedelta(hours=(QUIET_UNTIL - QUIET_FROM) % 24) + REMINDER_BEFORE_QUIET
+REMINDER_HORIZON = max(
+    *REMINDER_STEPS,
+    REMINDER_BEFORE_QUIET + timedelta(hours=(QUIET_UNTIL - QUIET_FROM) % 24) + min(REMINDER_STEPS),
 )
 
 
@@ -60,16 +60,35 @@ def is_quiet(now: datetime) -> bool:
     return hour >= QUIET_FROM or hour < QUIET_UNTIL
 
 
-def reminder_at(departure: datetime) -> datetime:
-    """When the people of a ride are reminded of it."""
-    usual = departure - REMINDER_LEAD
-    local = usual.astimezone(LOCAL_TIME)
+def reminder_times(departure: datetime) -> list[datetime]:
+    """When the people of a ride are reminded of it, the earliest first."""
+    steps = sorted(departure - step for step in REMINDER_STEPS)
+    awake = [step for step in steps if not is_quiet(step)]
+    if awake:
+        return awake
+    local = steps[0].astimezone(LOCAL_TIME)
     night = local.replace(hour=QUIET_FROM, minute=0, second=0, microsecond=0)
     if local.hour < QUIET_UNTIL:
         night -= timedelta(days=1)
-    if is_quiet(usual):
-        return (night - REMINDER_BEFORE_QUIET).astimezone(UTC)
-    return min(usual, (night - REMINDER_MARGIN).astimezone(UTC))
+    return [(night - REMINDER_BEFORE_QUIET).astimezone(UTC)]
+
+
+def due_reminder(departure: datetime, agreed_at: datetime, now: datetime) -> datetime | None:
+    """The one reminder time that counts now, told or not: the latest that has come. None in the
+    quiet hours, once the ride has left, or if the ride was agreed on after it."""
+    if is_quiet(now) or now >= departure:
+        return None
+    times = reminder_times(departure)
+    if any(now < time <= now + REMINDER_TOLERANCE for time in times):
+        return None  # After an outage: not two within minutes.
+    passed = [time for time in times if agreed_at <= time <= now]
+    return max(passed, default=None)
+
+
+def spoken_step(left: timedelta) -> timedelta | None:
+    """What a text may say is left until the departure."""
+    near = (step for step in REMINDER_STEPS if abs(left - step) <= REMINDER_TOLERANCE)
+    return next(near, None)
 
 
 class Category(StrEnum):
@@ -199,6 +218,8 @@ class Notice:
     inbox_id: uuid.UUID | None = None
     # How many rides a digest stands for.
     matches: int = 1
+    # Of a reminder: when the ride leaves. It is read again before every push.
+    leaves_at: datetime | None = field(default=None, compare=False)
 
     def dedupe_key(self, device_id: uuid.UUID) -> str:
         """One push per source and device. 32 characters: Apple allows 64 bytes."""
