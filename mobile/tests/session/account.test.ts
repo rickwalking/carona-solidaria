@@ -5,9 +5,10 @@ import { http, HttpResponse } from 'msw';
 import { queryClient } from '@/lib/query/client';
 import { deleteAccount, endSession, openSession, restoreAccount } from '@/lib/session/account';
 import { resolveSession } from '@/lib/session/boot';
+import { readCachedMember } from '@/lib/session/member-cache';
 import { signOut } from '@/lib/session/sign-out';
 import { useSessionStore } from '@/lib/session/store';
-import { getTokens, saveTokens } from '@/lib/session/tokens';
+import { clearTokens, getTokens, saveTokens } from '@/lib/session/tokens';
 
 import { bearer, meHandler, memberBody, problem, server, url } from '../support/server';
 import { signedInAs } from '../support/session';
@@ -173,4 +174,37 @@ it('does not say that the account is restored while the status is unknown', asyn
   );
   await expect(restoreAccount({})).rejects.toMatchObject({ name: 'NetworkError' });
   expect(state()).toMatchObject({ status: 'deletion_requested', justRestored: false });
+});
+
+it('does not tell the next person about a restored account', async () => {
+  await signedInAs('deletion_requested');
+  await resolveSession();
+  server.use(
+    http.post(url('/api/v1/me/restore'), async () => {
+      await signOut('user');
+      return HttpResponse.json(memberBody());
+    }),
+  );
+  await restoreAccount({}).catch(() => undefined);
+  expect(state()).toMatchObject({ status: 'anonymous', justRestored: false });
+});
+
+it('never takes the last status of another member for a new session', async () => {
+  // Storage could not be read at the start, so nobody signed the other member out.
+  await clearTokens();
+  await resolveSession();
+  await expect(readCachedMember()).resolves.not.toBeNull();
+  server.use(
+    http.get(url('/api/v1/me'), () => problem(500)),
+    http.post(url('/api/v1/auth/sso'), () =>
+      HttpResponse.json({
+        access_token: 'b',
+        refresh_token: 's',
+        expires_in: 900,
+        needs_onboarding: false,
+      }),
+    ),
+  );
+  await expect(openSession({ provider: 'google', id_token: 'i' })).rejects.toThrow();
+  expect(state()).toMatchObject({ status: 'anonymous', memberId: null });
 });

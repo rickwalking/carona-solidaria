@@ -47,12 +47,14 @@ function GiveConsent({ consent }: { consent: ConsentRead }) {
   const { submit, isPending, error } = useIdempotentMutation((version: string, request) =>
     grantConsent('church_membership', { version }, request),
   );
+  // A newer text: the screen shows it now, and the member decides once more.
+  const outdated = (failure: unknown) =>
+    failure instanceof ApiProblem && failure.slug === 'consent-version-outdated';
   const give = async () => {
     try {
       await submit(consent.current_version);
     } catch (failure) {
-      // A newer text: reading the account again shows it, and the member decides once more.
-      if (!(failure instanceof ApiProblem && failure.slug === 'consent-version-outdated')) return;
+      if (!outdated(failure)) return;
     }
     await resolveSession();
   };
@@ -64,7 +66,7 @@ function GiveConsent({ consent }: { consent: ConsentRead }) {
       <OnlineSignpost
         label={t('suspended.giveConsent')}
         busy={isPending}
-        error={error && t(problemMessageKey(error))}
+        error={error && !outdated(error) ? t(problemMessageKey(error)) : null}
         onPress={() => void give()}
       />
     </>

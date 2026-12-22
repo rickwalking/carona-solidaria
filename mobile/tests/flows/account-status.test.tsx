@@ -1,4 +1,4 @@
-import { act, screen, userEvent } from '@testing-library/react-native';
+import { act, screen, userEvent, waitFor } from '@testing-library/react-native';
 import { onlineManager } from '@tanstack/react-query';
 import { renderRouter } from 'expo-router/testing-library';
 import { http, HttpResponse } from 'msw';
@@ -147,6 +147,8 @@ describe('S-22, suspended', () => {
     expect(screen.getByText(/porque você retirou o consentimento/)).toBeOnTheScreen();
     expect(await screen.findByText(/você informa que participa da Igreja Exemplo/)).toBeVisible();
     await press('Dar consentimento de novo');
+    await waitFor(() => expect(versions).toEqual(['1']));
+    expect(screen.queryByText(/^Algo deu errado/)).toBeNull();
     await press('Dar consentimento de novo');
     expect(await screen.findByText(/^Consentimento registrado/)).toBeOnTheScreen();
     expect(screen.queryByRole('button', { name: 'Dar consentimento de novo' })).toBeNull();
