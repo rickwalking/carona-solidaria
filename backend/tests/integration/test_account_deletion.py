@@ -321,6 +321,36 @@ async def test_restore_after_signing_in_again(world: World) -> None:
     assert problem(response) == (409, "deletion-not-requested")
 
 
+@pytest.mark.parametrize("reason", list(SuspensionReason))
+async def test_a_suspended_member_deletes_and_restores_the_suspension(
+    world: World, reason: SuspensionReason
+) -> None:
+    """The deletion is no way around a suspension (CS-021)."""
+    session, member_id = await world.approved_with_apple()
+    if reason is SuspensionReason.COORDINATOR:
+        coordinator = make_member(world.clock.now(), role=Role.COORDINATOR)
+        world.session.add(coordinator)
+        await world.session.commit()
+        await world.api.service.suspend(member_id, by=coordinator.id)
+    else:
+        path = "/me/consents/church_membership"
+        response = await world.api.call("DELETE", path, session["access_token"])
+        assert response.status_code == NO_CONTENT
+    session = await world.api.apple_sign_in()
+    assert (await world.me(session))["status"] == "suspended"
+    await world.delete(session)
+    await world.tasks().run_due_steps(world.session)
+
+    again = await world.api.apple_sign_in()
+    assert (await world.me(again))["status"] == "deletion_requested"
+    response = await world.api.call("POST", "/me/restore", again["access_token"])
+    assert response.status_code == 200
+    restored = response.json()
+    assert (restored["status"], restored["suspension_reason"]) == ("suspended", reason)
+    assert (await world.member(member_id)).status is MemberStatus.SUSPENDED
+    assert await world.api.gate(again["access_token"]) == (403, "member-not-approved")
+
+
 async def test_a_sign_in_during_the_deletion_is_revoked_unless_restored(world: World) -> None:
     session, member_id = await world.approved_with_apple()
     await world.delete(session)
@@ -966,6 +996,24 @@ async def test_a_reported_member_who_comes_back_is_flagged(
     kept = await world.session.get(MemberReport, filed.id, populate_existing=True)
     assert kept is not None
     assert (kept.reported_id, kept.details) == (member_id, "Relato mantido")
+
+
+async def test_a_suspended_and_reported_member_who_comes_back_is_flagged(world: World) -> None:
+    """Deleting the account from the suspension hides nothing: the new one waits for approval,
+    and coordinators are told who it is (CS-021)."""
+    with_safety(world)
+    session, member_id = await world.approved_with_apple()
+    await report(world, member_id, ReportStatus.ACTIONED)
+    member = await world.member(member_id)
+    member.suspend(SuspensionReason.COORDINATOR)
+    await world.session.commit()
+    await purged(world, session)
+
+    newcomer = await recognize(world)
+    assert newcomer.id != member_id
+    assert (newcomer.status, newcomer.recognized_as) == (MemberStatus.PENDING, member_id)
+    ((seen),) = await recognitions(world)
+    assert (seen["member_id"], seen["tombstone_id"]) == (str(newcomer.id), str(member_id))
 
 
 async def test_a_reviewed_report_does_not_recognize_anybody(world: World) -> None:
