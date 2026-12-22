@@ -108,7 +108,7 @@ stories:
     depends-on: [CS-016, CS-008]
   CS-018:
     title: "Mobile offering and managing a ride (driver)"
-    status: backlog
+    status: review
     tier: T2
     epic: CS-000
     depends-on: [CS-017]
