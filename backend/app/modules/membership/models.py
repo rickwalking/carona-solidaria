@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 from http import HTTPStatus
-from zoneinfo import ZoneInfo
 
 from sqlalchemy import (
     CheckConstraint,
@@ -24,6 +23,9 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.errors import AppError
 from app.core.identity import Provider, VerifiedIdentity
+from app.modules.membership.events import MemberSuspended
+from app.shared.clock import local_date
+from app.shared.events import RecordsEvents
 from app.shared.orm import Base, UUIDPrimaryKey
 
 MINIMUM_AGE = 18
@@ -38,8 +40,6 @@ STEP_RETRY_DELAYS = tuple(timedelta(minutes=m) for m in (5, 30, 120, 300, 600, 8
 MAX_STEP_ATTEMPTS = len(STEP_RETRY_DELAYS) + 1
 # From the request to the last try.
 STEP_WINDOW = sum(STEP_RETRY_DELAYS, timedelta())
-# Ages change at local midnight (plan EC-T1).
-LOCAL_TIME = ZoneInfo("America/Sao_Paulo")
 
 
 class MemberStatus(StrEnum):
@@ -158,7 +158,7 @@ class BirthDate:
     value: date
 
     def age_at(self, now: datetime) -> int:
-        today = now.astimezone(LOCAL_TIME).date()
+        today = local_date(now)
         had_birthday = (today.month, today.day) >= (self.value.month, self.value.day)
         return today.year - self.value.year - (not had_birthday)
 
@@ -223,7 +223,7 @@ class Consent(UUIDPrimaryKey, Base):
     revoked_at: Mapped[datetime | None]
 
 
-class Member(UUIDPrimaryKey, Base):
+class Member(RecordsEvents, UUIDPrimaryKey, Base):
     __tablename__ = "users"
     __table_args__ = (
         # Target of the composite foreign keys that keep the test cohort apart (CS-008).
@@ -296,6 +296,11 @@ class Member(UUIDPrimaryKey, Base):
     def standing(self) -> MemberStatus:
         """The status, or the one that a restore would bring back."""
         return self.status_before_deletion or self.status
+
+    @property
+    def first_name(self) -> str | None:
+        """All that other members see of the name before a ride is agreed (ADR 0005)."""
+        return self.name.split()[0] if self.name else None
 
     @property
     def is_onboarded(self) -> bool:
@@ -393,6 +398,7 @@ class Member(UUIDPrimaryKey, Base):
         else:
             self.status = MemberStatus.SUSPENDED
         self.suspension_reason = reason
+        self.record_event(MemberSuspended(member_id=self.id))
 
     # --- deletion (ADR 0009) ------------------------------------------------------------
 
@@ -442,6 +448,21 @@ class Member(UUIDPrimaryKey, Base):
         self.status_before_deletion = self.purge_due_at = self.suspension_reason = None
         self.role = Role.MEMBER
         self.sso_subject_hashes = subject_hashes
+
+
+class MemberBlock(Base):
+    """One member blocked another. It works in both directions, and the blocked one is never
+    told. The ride guards read it; blocking itself comes with CS-010."""
+
+    __tablename__ = "member_blocks"
+    __table_args__ = (
+        CheckConstraint("blocker_id <> blocked_id", name="self"),
+        Index(None, "blocked_id"),
+    )
+
+    blocker_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    blocked_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    created_at: Mapped[datetime]
 
 
 class RefreshToken(UUIDPrimaryKey, Base):

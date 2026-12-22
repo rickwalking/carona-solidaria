@@ -76,6 +76,15 @@ it('measures again when an opt-in follows a withdrawal that failed', async () =>
   expect(sdk.logEvent).toHaveBeenCalledTimes(1);
 });
 
+it('is not confused by an old failure after three quick changes', async () => {
+  sdk.setConsent.mockRejectedValueOnce(new Error('native'));
+  void setAnalyticsAllowed(true);
+  void setAnalyticsAllowed(false);
+  await setAnalyticsAllowed(true);
+  track('map_toggled', {});
+  expect(sdk.logEvent).toHaveBeenCalledTimes(1);
+});
+
 it('ends off when the consent changes twice quickly', async () => {
   void setAnalyticsAllowed(true);
   await setAnalyticsAllowed(false);

@@ -13,3 +13,4 @@ mobile
 contract
 migrations
 coverage:membership
+coverage:caronas

@@ -17,6 +17,7 @@ const NO_ADS = { ad_storage: false, ad_user_data: false, ad_personalization: fal
 /** Collection is on. Until then events are dropped, never kept for later. */
 let collecting = false;
 let wanted: boolean | null = null;
+let latest = 0;
 /** Changes run one after the other: a withdrawal never overtakes the opt-in before it. */
 let queue: Promise<void> = Promise.resolve();
 
@@ -31,10 +32,12 @@ export function setAnalyticsAllowed(allowed: boolean): Promise<void> {
   if (!allowed) collecting = false;
   if (!isMeasuredBuild() || allowed === wanted) return queue;
   wanted = allowed;
+  latest += 1;
+  const request = latest;
   queue = queue.then(allowed ? start : stop).catch(() => {
     // The SDK did not answer. We record nothing, and the next call tries again.
     collecting = false;
-    if (wanted === allowed) wanted = null;
+    if (request === latest) wanted = null;
   });
   return queue;
 }
