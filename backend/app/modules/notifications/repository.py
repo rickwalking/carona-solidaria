@@ -13,6 +13,7 @@ from app.core.pagination import Cursor
 from app.modules.notifications.models import (
     DISCOVERY_INTERVAL,
     MAX_DEVICES,
+    REMINDERS,
     Category,
     Delivery,
     DeliveryStatus,
@@ -113,6 +114,33 @@ class NotificationsRepository:
             )
             ids |= {(row.source_id, row.user_id): row.id for row in rows}
         return ids
+
+    async def replace_reminders(self, reminders: Sequence[Notice], now: datetime) -> None:
+        """A ride has one reminder in the inbox: the earlier one becomes the new one, unread and
+        at the top. It keeps its id, which pushes that were sent carry."""
+        for notice in reminders:
+            await self._session.execute(
+                update(InboxItem)
+                .where(
+                    InboxItem.user_id == notice.recipient_id,
+                    InboxItem.kind == notice.kind,
+                    InboxItem.ref_id == notice.ref_id,
+                    InboxItem.source_id != notice.source_id,
+                )
+                .values(source_id=notice.source_id, created_at=now, read_at=None),
+                execution_options={"synchronize_session": False},
+            )
+
+    async def last_reminded(
+        self, ref_ids: Collection[uuid.UUID]
+    ) -> dict[tuple[uuid.UUID, uuid.UUID], datetime]:
+        """When each (ride, member) had a reminder. The push was claimed with the item."""
+        rows = await self._session.execute(
+            select(InboxItem.ref_id, InboxItem.user_id, InboxItem.created_at).where(
+                InboxItem.ref_id.in_(ref_ids), InboxItem.kind.in_(REMINDERS)
+            )
+        )
+        return {(row.ref_id, row.user_id): row.created_at for row in rows}
 
     async def list_inbox(
         self, member_id: uuid.UUID, *, since: datetime, after: Cursor | None, limit: int

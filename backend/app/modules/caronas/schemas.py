@@ -99,6 +99,10 @@ class OfferUpdate(BaseModel):
     origin_point: ExactPoint | None = None
 
 
+class OfferRepeat(BaseModel):
+    event_id: uuid.UUID = Field(description="The event to come that the copy is for.")
+
+
 class _Travellers(BaseModel):
     accompanying_minors: Minors = 0
 

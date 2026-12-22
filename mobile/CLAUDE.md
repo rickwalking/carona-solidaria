@@ -95,6 +95,9 @@ Look and rules: `_bmad-output/design/DESIGN.md`; reference pictures next to it.
 - `src/features/rides`: pages of a ride are opened with `routes.ts`, which takes ids only. An exact
   place stays in the state of the form and goes to the API. Changes go through `useRideAction`
   (one at a time, one key, everything about rides read again afterwards).
+- "Repetir oferta" (S-43) says beforehand when the copy leaves: `sameDeparture` counts like the API
+  (`RideOffer.departure_for`), so change both together. A ride both ways shows only the time of the
+  way there: put `WayBack` next to it.
 - The contact of a ride (`/reveal`) uses `REVEAL_POLICY` and lives in memory. `forgetReveals` removes it
   on cancel, at the end of its time, at sign-out and after 5 minutes in the background
   (`lib/query/background.ts`). A new screen that shows it needs the same tests

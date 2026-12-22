@@ -50,6 +50,7 @@ import { toManage } from './routes';
 import { NoShow, ReportAndBlock } from './safety-actions';
 import { SentMessage } from './sent-message';
 import { useYou } from './use-you';
+import { WayBack } from './way-back';
 
 /** S-45. The contact and the meeting point of a passenger are on S-41 only, so a driver goes there. */
 export function BookingScreen() {
@@ -164,6 +165,7 @@ function Booking({ booking, event, query, onBack }: BookingProps) {
                 peopleText(t, peopleOf(booking.seats, booking.accompanying_minors)),
               ].join(' · ')}
             </AppText>
+            <WayBack direction={booking.direction} />
           </View>
           {isDriver ? (
             isOpen && (

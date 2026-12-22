@@ -58,9 +58,10 @@ import {
   waitsForMe,
   warnsLate,
 } from './ride';
-import { toEditOffer, type OfferNews } from './routes';
+import { toEditOffer, toRepeatOffer, type OfferNews } from './routes';
 import { MoreAboutPassenger, NoShow } from './safety-actions';
 import { SentMessage } from './sent-message';
+import { WayBack } from './way-back';
 
 const CAR_LENGTH = 104;
 
@@ -191,6 +192,7 @@ function Offer({ event, offer, query, now, onBack }: OfferProps) {
         <>
           <View>
             <AppText>{facts(offer.direction, departureOf(offer)).join(' · ')}</AppText>
+            <WayBack direction={offer.direction} />
             <AppText variant="strong">
               {offer.status === 'cancelled'
                 ? t('rides:manage.cancelled')
@@ -247,6 +249,10 @@ function Offer({ event, offer, query, now, onBack }: OfferProps) {
               onPress={() => router.push(toEditOffer(offer.id))}
             />
           )}
+          <LineAction
+            label={t('rides:repeat.other')}
+            onPress={() => router.push(toRepeatOffer(offer.id))}
+          />
           {canCancel && (
             <ConfirmAction
               label={t('rides:manage.cancel')}

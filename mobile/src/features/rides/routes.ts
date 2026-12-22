@@ -22,6 +22,10 @@ export const toEditOffer = (id: string): Href => ({
   pathname: '/offer/[id]/edit',
   params: { id },
 });
+export const toRepeatOffer = (id: string): Href => ({
+  pathname: '/offer/[id]/repeat',
+  params: { id },
+});
 export const toInvite = (id: string, event: string): Href => ({
   pathname: '/request/[id]/invite',
   params: { id, event },

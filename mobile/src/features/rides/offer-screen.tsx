@@ -27,6 +27,7 @@ import { useDriverName } from './offer-row';
 import { isId, useLast, useNearbyOffers, useRidesOf } from './queries';
 import { departureOf, directionsFor, isActive, isInvitation } from './ride';
 import { toBook, toBooking } from './routes';
+import { WayBack } from './way-back';
 
 /**
  * The offer of a route. The API has no page for the offer of somebody else, so it comes from the
@@ -131,6 +132,7 @@ function Offer({ offer, event, onBack }: OfferProps) {
                 {fact}
               </AppText>
             ))}
+            <WayBack direction={offer.direction} />
             <AppText variant="strong">{t('ui:free', { count: offer.seats_left })}</AppText>
           </View>
           {offer.notes !== null && offer.notes !== '' && (

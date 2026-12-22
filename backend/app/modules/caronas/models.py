@@ -247,15 +247,19 @@ def _seats(column: str) -> tuple[CheckConstraint, CheckConstraint]:
     )
 
 
+def fits_event(
+    direction: Direction, departure_at: datetime, starts_at: datetime, ends_at: datetime
+) -> bool:
+    """An offer leaves for the event before it ends, or back from it once it has started."""
+    if direction is Direction.FROM_EVENT:
+        return starts_at <= departure_at <= ends_at + TRAVEL_WINDOW
+    return starts_at - TRAVEL_WINDOW <= departure_at < ends_at
+
+
 def check_departure(
     direction: Direction, departure_at: datetime, starts_at: datetime, ends_at: datetime
 ) -> None:
-    """An offer leaves for the event before it ends, or back from it once it has started."""
-    if direction is Direction.FROM_EVENT:
-        in_window = starts_at <= departure_at <= ends_at + TRAVEL_WINDOW
-    else:
-        in_window = starts_at - TRAVEL_WINDOW <= departure_at < ends_at
-    if not in_window:
+    if not fits_event(direction, departure_at, starts_at, ends_at):
         raise InvalidDepartureError
 
 
@@ -405,6 +409,8 @@ class RideOffer(HidableNotes, RecordsEvents, UUIDPrimaryKey, Base):
     origin_area_point: Mapped[GeoPoint | None] = mapped_column(GeoPointType)
     seats_total: Mapped[int]
     departure_at: Mapped[datetime]
+    # When the driver last changed it. A reminder whose time had passed by then is not sent.
+    departure_changed_at: Mapped[datetime | None]
     # Shown to accepted passengers only.
     vehicle_description: Mapped[str]
     status: Mapped[OfferStatus] = mapped_column(_enum(OfferStatus, "offer_status"))
@@ -423,6 +429,26 @@ class RideOffer(HidableNotes, RecordsEvents, UUIDPrimaryKey, Base):
 
     def place_origin(self, origin: GeoPoint) -> None:
         self.origin_point, self.origin_area_point = origin, area_of(origin)
+
+    def copy_origin(self, other: RideOffer) -> None:
+        """Once the exact point of `other` has expired, its area alone: that is all that others
+        ever see, and no exact point is made up."""
+        self.origin_point, self.origin_area_point = other.origin_point, other.origin_area_point
+
+    def departure_for(
+        self, starts_at: datetime, *, other_starts_at: datetime, other_ends_at: datetime
+    ) -> datetime:
+        """When a copy for the other event leaves. This offer is for the event that starts at
+        `starts_at`. The way there keeps its distance to the start. A way back alone has no time
+        of its own: people go home when the event is over, also if this one was moved."""
+        if self.direction is Direction.FROM_EVENT:
+            return other_ends_at
+        return other_starts_at + (self.departure_at - starts_at)
+
+    def leaves_at(self, direction: Direction, event_ends_at: datetime) -> datetime:
+        """When somebody leaves who takes these legs of the offer. `departure_at` is the way
+        there; whoever only comes back leaves when the event is over."""
+        return event_ends_at if direction is Direction.FROM_EVENT else self.departure_at
 
     # --- seats --------------------------------------------------------------------------
 
@@ -655,6 +681,8 @@ class RideOffer(HidableNotes, RecordsEvents, UUIDPrimaryKey, Base):
             raise SeatsBelowAcceptedError
         self._check_future(departure_at, now)
         moved = departure_at != self.departure_at or origin not in (None, self.origin_point)
+        if (direction, departure_at) != (self.direction, self.departure_at):
+            self.departure_changed_at = now
         self.direction, self.departure_at = direction, departure_at
         self.seats_total = seats_total
         if origin is not None:

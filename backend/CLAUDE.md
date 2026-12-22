@@ -223,7 +223,8 @@ To tell members about something new:
 
 1. Add a `NoticeKind`, with its `Category` and `RefType` (`models.py`). Kinds are plain text in
    the database, so there is no migration.
-2. Add its generic text to `app/core/texts/push.pt-BR.json`: no names, places, times or numbers.
+2. Add its generic text to `app/core/texts/push.pt-BR.json`: no names, places, times or numbers
+   (only a reminder says how long is left).
    A test refuses anything else. The app has its own text for the inbox item.
 3. Add a handler to `NotificationTasks` that builds `Notice`s and calls `Courier.tell` (inbox and
    push), and register it in `subscribe_notifications`.
@@ -234,6 +235,10 @@ To tell members about something new:
   task derives. The same source never reaches the same member twice.
 - `Courier.tell` and `send_push` **commit**: the claim must be stored before the push leaves. Do
   everything that belongs to the same transaction before you call them, and nothing after.
+- Ride reminders (CS-012): 2 hours, 1 hour and 30 minutes before (`REMINDER_STEPS` in `models.py`,
+  with the rules next to it). `Courier.due_reminders` derives them every minute and is asked again
+  before every push. Each arrives at most once (`Delivery.may_repeat`), its text says how long is
+  left only if that is true at that moment, and a ride has one row in the inbox.
 - Transactional pushes can arrive twice; the others can be lost. Discovery and announcements go
   through `add_waiting`, never straight to `Courier`.
 - Tests use `FakePush` and `Notices` (`tests/helpers`). Nothing is ever pushed for real.

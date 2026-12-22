@@ -606,6 +606,65 @@ export const getRequestSeatResponseMock = (
   ...overrideResponse,
 });
 
+export const getRepeatOfferResponseMock = (
+  overrideResponse: Partial<Extract<OfferRead, object>> = {},
+): OfferRead => ({
+  bookings: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      accompanying_minors: faker.number.int({ min: 0, max: 7 }),
+      cancelled_at: faker.helpers.arrayElement([
+        faker.date.past().toISOString().slice(0, 19) + 'Z',
+        null,
+      ]),
+      counterpart: {
+        first_name: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          null,
+        ]),
+        tile: faker.number.int({ min: 0, max: 167 }),
+      },
+      created_at: faker.date.past().toISOString().slice(0, 19) + 'Z',
+      decided_at: faker.helpers.arrayElement([
+        faker.date.past().toISOString().slice(0, 19) + 'Z',
+        null,
+      ]),
+      departure_at: faker.date.past().toISOString().slice(0, 19) + 'Z',
+      direction: faker.helpers.arrayElement(Object.values(Direction)),
+      event_id: faker.string.uuid(),
+      id: faker.string.uuid(),
+      initiated_by: faker.helpers.arrayElement(Object.values(Party)),
+      offer_id: faker.string.uuid(),
+      pickup_area_point: faker.helpers.arrayElement([
+        {
+          lat: faker.number.float({ fractionDigits: 2 }),
+          lng: faker.number.float({ fractionDigits: 2 }),
+        },
+        null,
+      ]),
+      request_id: faker.helpers.arrayElement([faker.string.uuid(), null]),
+      role: faker.helpers.arrayElement(Object.values(Party)),
+      seats: faker.number.int({ min: 1, max: 8 }),
+      status: faker.helpers.arrayElement(Object.values(BookingStatus)),
+    }),
+  ),
+  created_at: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  departure_at: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  direction: faker.helpers.arrayElement(Object.values(Direction)),
+  event_id: faker.string.uuid(),
+  id: faker.string.uuid(),
+  notes: faker.helpers.arrayElement([faker.string.alpha({ length: { min: 10, max: 20 } }), null]),
+  notes_hidden: faker.datatype.boolean(),
+  origin_area_point: {
+    lat: faker.number.float({ fractionDigits: 2 }),
+    lng: faker.number.float({ fractionDigits: 2 }),
+  },
+  seats_taken: faker.number.int(),
+  seats_total: faker.number.int(),
+  status: faker.helpers.arrayElement(Object.values(OfferStatus)),
+  vehicle_description: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
 export const getInviteRequestResponseMock = (
   overrideResponse: Partial<Extract<BookingRead, object>> = {},
 ): BookingRead => ({

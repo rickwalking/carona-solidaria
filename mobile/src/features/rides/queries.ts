@@ -28,7 +28,7 @@ import type {
 } from '@/api/generated/model';
 import { ApiProblem, NetworkError } from '@/api/problem';
 import { useIdempotentMutation } from '@/api/use-idempotent-mutation';
-import { useJustEnded, useMyRides } from '@/features/events';
+import { useJustEnded, useMyRides, usePastRides } from '@/features/events';
 import { useMyLocation } from '@/features/home-area';
 import { track } from '@/lib/analytics';
 import {
@@ -113,6 +113,26 @@ export function useMyOffer(id: string) {
         ? { ...query, data: undefined }
         : undefined,
   };
+}
+
+/** What a repeat needs of my offer. The page keeps it, so it must not have the passengers. */
+export type OfferToRepeat = Omit<OfferRead, 'bookings'>;
+
+/** Any offer of mine that the lists still have: to come, or of the last 90 days. */
+export function useOfferToRepeat(id: string) {
+  const rides = useMyRides();
+  const past = usePastRides();
+  const mine = withOffer(rides.data?.items, id) ?? withOffer(past.data?.items, id);
+  const old = useMemo(() => {
+    const found = mine?.offers.find((offer) => offer.id === id);
+    if (!mine || !found) return undefined;
+    const { bookings: _passengers, ...offer } = found;
+    return { event: mine.event, offer: offer satisfies OfferToRepeat };
+  }, [mine, id]);
+  const missing = [rides, past].find((query) => query.data === undefined || query.error !== null);
+  const loading = rides.isFetching ? rides : past.isFetching ? past : undefined;
+  const query = missing ?? loading;
+  return { old, waitsFor: isId(id) && !old && query ? { ...query, data: undefined } : undefined };
 }
 
 export const useBooking = (id: string) =>

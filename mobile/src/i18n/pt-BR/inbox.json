@@ -39,6 +39,8 @@
     "event_rescheduled": "Um evento com carona sua mudou de horário",
     "offers_nearby": "Há novas caronas perto de você para um evento",
     "requests_nearby": "Há novos pedidos de carona perto de você para um evento",
+    "ride_reminder": "Lembrete: você tem uma carona marcada",
+    "drive_reminder": "Lembrete: há passageiros confirmados na sua carona",
     "unknown": "Você tem um novo aviso"
   },
   "named": {

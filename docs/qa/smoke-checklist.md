@@ -145,3 +145,18 @@ worker of the API running.
 | 6 | After the departure, "Não compareceu" appears on both phones; after a mark by one, the other sees no difference | Android, iOS | |
 | 7 | TalkBack and VoiceOver: the reasons read as radio options, the line about 190 is announced, each action on "Minha oferta" says whom it is about, "Bloqueio feito." is heard once after a block | Android, iOS | |
 | 8 | Largest text (200%) on the three screens and on the menu of a passenger, light and dark | Android, iOS | |
+
+## Repeating an offer and reminders (CS-012)
+
+**Not done.** No phone was available. Needs two test members on two phones and two events to come.
+
+| # | Check | Platform | Passed on (build, date) |
+| --- | --- | --- | --- |
+| 1 | "Anteriores": "Repetir esta oferta" under a past offer opens the page, and the new offer opens afterwards | Android, iOS | |
+| 2 | "Repetir em outro evento" on "Minha oferta" does the same for an offer that is still on | Android, iOS | |
+| 3 | The time on the page is the time of the new offer | Android, iOS | |
+| 4 | 2 hours, 1 hour and 30 minutes before the departure both phones get a reminder that says so; tapping it opens the booking (passenger) and "Minha oferta" (driver); "Avisos" has one row for the ride | Android, iOS | |
+| 5 | A ride at 7h: one reminder at 21h of the evening before, which says no time | Android, iOS | |
+| 6 | The reminder on the lock screen has no name, place or address | Android, iOS | |
+| 7 | TalkBack and VoiceOver on "Repetir oferta": each event is one choice with its position, and a time that does not fit is read out | Android, iOS | |
+| 8 | Largest text (200%) on "Repetir oferta", light and dark | Android, iOS | |

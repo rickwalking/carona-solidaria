@@ -10,6 +10,7 @@ import logging
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import timedelta
 from enum import StrEnum
 from http import HTTPStatus
 from typing import Any, Protocol
@@ -29,7 +30,7 @@ TIMEOUT_SECONDS = 15
 # Connecting gives up first, because then it is certain that nothing was sent.
 TIMEOUT = httpx.Timeout(TIMEOUT_SECONDS, connect=5)
 # How long Expo, Apple and Google may keep trying to reach a device that is offline.
-TTL_SECONDS = 24 * 60 * 60
+TTL = timedelta(hours=24)
 
 DEVICE_NOT_REGISTERED = "DeviceNotRegistered"
 MESSAGE_RATE_EXCEEDED = "MessageRateExceeded"
@@ -55,6 +56,7 @@ class PushMessage:
     # Two messages with the same one show up once on the device, where that is supported.
     collapse_id: str
     channel: Channel
+    ttl_seconds: int = int(TTL.total_seconds())
 
     def to_json(self) -> dict[str, Any]:
         return {
@@ -67,7 +69,7 @@ class PushMessage:
             "channelId": self.channel.value,
             "priority": "high" if self.channel is Channel.RIDES else "normal",
             "sound": "default",
-            "ttl": TTL_SECONDS,
+            "ttl": self.ttl_seconds,
         }
 
 
