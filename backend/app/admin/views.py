@@ -1,5 +1,6 @@
 """The pages of the console. They only read forms, call domain services and pick a template."""
 
+import re
 import uuid
 from collections.abc import Mapping
 from datetime import datetime
@@ -21,7 +22,8 @@ from app.shared.queues import Queue
 from app.worker.dead_letters import DeadLetterNotFoundError
 
 PAGE_SIZE = 50
-MAX_MESSAGE_NUMBER = 2**63 - 1  # `bigint`
+# Not `:int` in the route: that would convert any number of digits, before the session check.
+_MESSAGE_NUMBER = re.compile(r"[0-9]{1,18}")
 MEMBER = "/admin/members/{member_id}"
 EVENT = "/admin/events/{event_id}"
 LISTED_STATUSES = [status for status in MemberStatus if status is not MemberStatus.PURGED]
@@ -288,12 +290,12 @@ class DeadLettersView(BaseView):
         _check_real(ctx)
         return await ctx.render("dead_letters", letters=await ctx.dead_letters.list_all())
 
-    @action("/dead-letters/{queue}/{number:int}/replay", back="/admin/dead-letters", fresh=True)
+    @action("/dead-letters/{queue}/{number}/replay", back="/admin/dead-letters", fresh=True)
     async def replay(self, ctx: Context) -> Change:
         _check_real(ctx)
         return await ctx.dead_letters.replay(*_letter(ctx))
 
-    @action("/dead-letters/{queue}/{number:int}/discard", back="/admin/dead-letters", fresh=True)
+    @action("/dead-letters/{queue}/{number}/discard", back="/admin/dead-letters", fresh=True)
     async def discard(self, ctx: Context) -> Change:
         _check_real(ctx)
         return await ctx.dead_letters.discard(*_letter(ctx))
@@ -307,9 +309,9 @@ def _check_real(ctx: Context) -> None:
 
 def _letter(ctx: Context) -> tuple[Queue, int]:
     queue, number = ctx.request.path_params["queue"], ctx.request.path_params["number"]
-    if queue not in Queue or number > MAX_MESSAGE_NUMBER:
+    if queue not in Queue or not _MESSAGE_NUMBER.fullmatch(number):
         raise DeadLetterNotFoundError
-    return Queue(queue), number
+    return Queue(queue), int(number)
 
 
 class AuditView(BaseView):

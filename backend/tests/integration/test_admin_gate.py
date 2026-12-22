@@ -80,7 +80,7 @@ def url_of(path: str) -> str:
         path.replace("{member_id:uuid}", str(new_id()))
         .replace("{event_id:uuid}", str(new_id()))
         .replace("{queue}", "jobs_dlq")
-        .replace("{number:int}", "1")
+        .replace("{number}", "1")
         .replace("{provider}", "google")
     )
 
@@ -335,3 +335,9 @@ async def test_forms_are_small_and_quick(console: Console, monkeypatch: pytest.M
     monkeypatch.setattr("app.admin.session.FORM_SECONDS", 0.2)
     slow = await held_post(console, "/members/search", token, wait)
     assert slow.status_code == 400
+
+
+async def test_a_huge_message_number_does_not_reach_the_logs(console: Console) -> None:
+    """Without a session: an unhandled error here would let anybody flood the alerts."""
+    path = f"/dead-letters/jobs_dlq/{'9' * 5000}/discard"
+    assert (await console.post(path, None)).headers["location"] == "/admin/login"

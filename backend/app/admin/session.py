@@ -12,7 +12,7 @@ from typing import Any
 from urllib.parse import parse_qsl
 
 from sqladmin.authentication import AuthenticationBackend
-from starlette.requests import Request
+from starlette.requests import ClientDisconnect, Request
 from starlette.responses import RedirectResponse, Response
 from starlette.routing import Route
 
@@ -76,7 +76,7 @@ async def _read_form(request: Request) -> dict[str, str]:
                 if len(body) > FORM_BYTES:
                     raise UnreadableFormError
         fields = parse_qsl(body.decode(), keep_blank_values=True, max_num_fields=FORM_FIELDS)
-    except (TimeoutError, ValueError) as exc:
+    except (TimeoutError, ValueError, ClientDisconnect) as exc:
         raise UnreadableFormError from exc
     # PostgreSQL text cannot hold a NUL.
     return {name: value.replace("\0", "") for name, value in fields}
