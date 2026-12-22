@@ -85,6 +85,22 @@ describe('S-60', () => {
     await heading('Perfil');
   });
 
+  it.each([
+    [null, 'granted', 'Perfil, falta sua região'],
+    [null, 'denied', 'Perfil, falta sua região, notificações desligadas'],
+    [{ lat: -10.48, lng: -20.24 }, 'denied', 'Perfil, notificações desligadas'],
+    [{ lat: -10.48, lng: -20.24 }, 'granted', 'Perfil'],
+  ] as const)('marks the tab for what is missing: %j, %s', async (area_point, status, name) => {
+    push.set({ status, canAskAgain: false });
+    server.use(
+      http.get(url('/api/v1/me/location'), () =>
+        HttpResponse.json({ area_point, changes_left_today: 3 }),
+      ),
+    );
+    await open('/');
+    expect(await screen.findByRole('tab', { name })).toBeOnTheScreen();
+  });
+
   it.each(['edit-profile', 'privacy-data', 'delete-account'])(
     'has a way back from %s when a link opened it',
     async (path) => {

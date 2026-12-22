@@ -328,9 +328,9 @@ it('moves between the tabs, and opens the licences without the tab bar', async (
   await signedInAs('approved');
   await open();
   await heading('Eventos');
-  await userEvent.press(screen.getByRole('tab', { name: 'Perfil' }));
+  await userEvent.press(screen.getByRole('tab', { name: /^Perfil/ }));
   expect(await heading('Perfil')).toBeOnTheScreen();
-  expect(screen.getByRole('tab', { name: 'Perfil' })).toBeSelected();
+  expect(screen.getByRole('tab', { name: /^Perfil/ })).toBeSelected();
   await userEvent.press(screen.getByRole('button', { name: 'Licenças' }));
   expect(await heading('Piazzolla')).toBeOnTheScreen();
   await userEvent.press(screen.getByRole('button', { name: 'Voltar' }));

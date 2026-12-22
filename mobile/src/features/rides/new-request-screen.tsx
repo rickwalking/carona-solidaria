@@ -8,6 +8,7 @@ import { NetworkError, problemMessageKey } from '@/api/problem';
 import { DataMessage, NothingYet, useEvent, useMyRides } from '@/features/events';
 import { useMyLocation } from '@/features/home-area';
 import { track } from '@/lib/analytics';
+import { askForNotificationsAfterRide } from '@/lib/notifications';
 import type { Point } from '@/lib/location';
 import type { CachedEvent } from '@/lib/query/persistence';
 import { AppText, ErrorText, Notice, OnlineSignpost, Screen, TextField } from '@/ui';
@@ -78,6 +79,7 @@ function RequestForm({ event, onBack }: { event: CachedEvent; onBack: () => void
     ({ id, direction: asked }) => {
       track('ride_request_created', { direction: asked });
       router.replace(toRequest(id, SENT));
+      void askForNotificationsAfterRide();
     },
   );
   // The answer was lost, and the rides say now that it was done after all. A refusal stays.

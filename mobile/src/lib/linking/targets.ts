@@ -34,16 +34,18 @@ const EVENTS = '/events' satisfies Href;
 export const INBOX = '/inbox' satisfies Href;
 
 /**
- * The screen of a target. The screens of one offer, request or booking come with CS-017 and
- * CS-018; until then "Minhas caronas" says that the ride is not available.
+ * The screen of a target. My own offer gets its screen with CS-018; until then "Minhas caronas" says
+ * that the ride is not available.
  */
 export function hrefFor(to: LinkTarget | null): Href {
   switch (to?.ref_type) {
     case 'event':
       return { pathname: '/event/[id]', params: { id: to.ref_id } };
-    case 'offer':
     case 'request':
+      return { pathname: '/request/[id]', params: { id: to.ref_id } };
     case 'booking':
+      return { pathname: '/booking/[id]', params: { id: to.ref_id } };
+    case 'offer':
       return { pathname: '/my-rides', params: { gone: 'ride' } };
     case 'admin':
       return INBOX;

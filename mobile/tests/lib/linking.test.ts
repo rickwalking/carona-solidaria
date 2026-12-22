@@ -33,11 +33,11 @@ describe('parseLink', () => {
     ],
     [
       { ref_type: 'request', ref_id: ID },
-      { pathname: '/my-rides', params: { gone: 'ride' } },
+      { pathname: '/request/[id]', params: { id: ID } },
     ],
     [
       { ref_type: 'booking', ref_id: ID },
-      { pathname: '/my-rides', params: { gone: 'ride' } },
+      { pathname: '/booking/[id]', params: { id: ID } },
     ],
     [{ ref_type: 'member_status', ref_id: ID }, '/events'],
     [{ ref_type: 'admin', ref_id: ID }, '/inbox'],

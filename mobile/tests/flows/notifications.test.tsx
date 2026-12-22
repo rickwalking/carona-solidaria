@@ -12,6 +12,7 @@ import {
   getGetBookingQueryKey,
   getGetInboxQueryKey,
   getListMyRidesQueryKey,
+  getRevealBookingQueryKey,
 } from '@/api/generated/endpoints';
 import { getEnv } from '@/lib/config/env';
 import { redirectSystemPath, usePendingLink } from '@/lib/linking';
@@ -72,6 +73,7 @@ beforeEach(() => {
     http.get(url('/api/v1/events/:id'), ({ params }) =>
       params.id === WORSHIP.id ? HttpResponse.json(WORSHIP) : problem(404, 'event-not-found'),
     ),
+    http.get(url('/api/v1/bookings/:id'), () => problem(404, 'booking-not-found')),
     http.post(url('/api/v1/me/inbox/read'), async ({ request }) => {
       read.push(await request.json());
       return HttpResponse.json({ unread_count: 0 });
@@ -164,6 +166,8 @@ describe('a tapped push', () => {
   it.each([
     ['an event that is gone', { ref_type: 'event', ref_id: id(8) }, /Este evento não está mais/],
     ['a booking', { ref_type: 'booking', ref_id: id(8) }, /Esta carona não está mais/],
+    ['a request', { ref_type: 'request', ref_id: id(8) }, /Esta carona não está mais/],
+    ['an offer', { ref_type: 'offer', ref_id: id(8) }, /Esta carona não está mais/],
   ])('says that %s is not available', async (_what, data, text) => {
     await signedInAs('approved');
     await open();
@@ -300,17 +304,27 @@ describe('a push while the app is open', () => {
       shouldSetBadge: false,
     });
 
-    queryClient.setQueryData(getGetBookingQueryKey(id(50)), {} as never);
-    queryClient.setQueryData(getGetBookingQueryKey(id(51)), {} as never);
-    const invalidate = jest.spyOn(queryClient, 'invalidateQueries');
-    await act(async () => push.receive({ ref_type: 'booking', ref_id: id(50) }));
-    const keys = invalidate.mock.calls.map(([filters]) => filters?.queryKey);
-    expect(keys).toEqual([
+    const keys = [
       getGetInboxQueryKey(),
       getListMyRidesQueryKey(),
       getGetBookingQueryKey(id(50)),
-    ]);
-    expect(queryClient.getQueryState(getGetBookingQueryKey(id(51)))?.isInvalidated).toBe(false);
+      getRevealBookingQueryKey(id(50)),
+    ];
+    // The tab bar has the inbox already.
+    for (const key of keys.slice(1)) {
+      queryClient.setQueryData(key as readonly unknown[], { items: [], next_cursor: null });
+    }
+    const invalidate = jest.spyOn(queryClient, 'invalidateQueries');
+    await act(async () => push.receive({ ref_type: 'booking', ref_id: id(50) }));
+    const renewed = (key: (typeof keys)[number]) =>
+      invalidate.mock.calls.some(([filters]) =>
+        queryClient
+          .getQueryCache()
+          .findAll(filters)
+          .some(({ queryKey }) => queryKey[0] === key[0]),
+      );
+    // The contact of somebody is never read again because of a push.
+    expect(keys.map(renewed)).toEqual([true, true, true, false]);
     invalidate.mockRestore();
   });
 

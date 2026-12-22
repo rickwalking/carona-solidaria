@@ -2,6 +2,7 @@ import type { Tabs } from 'expo-router';
 import { useMemo, type ComponentProps } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useMyLocation } from '@/features/home-area';
 import { useUnreadCount } from '@/features/inbox';
 import { usePushDenied } from '@/lib/notifications';
 import { useSessionStore } from '@/lib/session/store';
@@ -16,7 +17,11 @@ export function MainTabBar({ state, emitter, navigateToTab, insets }: TabBarProp
   const unread = useUnreadCount() ?? 0;
   const pushDenied = usePushDenied();
   // What is missing in the profile, in words. Each cause is one more entry here.
-  const profileNotes = [pushDenied && t('profile:tabNotes.notifications')]
+  const noRegion = useMyLocation().data?.area_point === null;
+  const profileNotes = [
+    noRegion && t('profile:tabNotes.region'),
+    pushDenied && t('profile:tabNotes.notifications'),
+  ]
     .filter((note) => note !== false)
     .join(', ');
   const items = useMemo<TabItem[]>(

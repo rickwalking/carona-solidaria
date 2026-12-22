@@ -10,6 +10,7 @@ import { NoticeKind, type EventRides, type InboxItemRead } from '@/api/generated
 import { noticeText } from '@/features/inbox/notice-text';
 import { i18n } from '@/i18n';
 import inboxTexts from '@/i18n/pt-BR/inbox.json';
+import { openLink } from '@/lib/linking';
 import { saveAnswers, usePushStore } from '@/lib/notifications';
 import { queryClient } from '@/lib/query/client';
 import { resolveSession } from '@/lib/session/boot';
@@ -69,6 +70,7 @@ function serve(items: InboxItemRead[], rides: EventRides[] = [], pageSize = 50) 
       HttpResponse.json({ items: [WORSHIP], next_cursor: null }),
     ),
     http.get(url('/api/v1/events/:id'), () => HttpResponse.json(WORSHIP)),
+    http.get(url('/api/v1/bookings/:id'), () => problem(404, 'booking-not-found')),
     http.get(url('/api/v1/me/rides'), () => HttpResponse.json({ items: rides, next_cursor: null })),
   );
 }
@@ -180,14 +182,16 @@ it('does not mark a notice twice', async () => {
   serve([notice(1, { read_at: READ_AT })]);
   await open();
   await userEvent.press(await row(/^Novo pedido/));
-  expect(await heading('Minhas caronas')).toBeOnTheScreen();
+  expect(await screen.findByText('Esta carona não está mais disponível.')).toBeOnTheScreen();
   expect(sent).toEqual([]);
 });
 
 it('says that a ride cannot be shown, until the member leaves', async () => {
-  serve([notice(1)]);
+  serve([]);
   await open();
-  await userEvent.press(await row(/Novo pedido/));
+  await heading('Avisos');
+  // Only a link can name an offer, whose screen does not exist yet.
+  await act(async () => openLink({ ref_type: 'offer', ref_id: id(8) }));
   await heading('Minhas caronas');
   expect(screen.getByRole('alert')).toHaveTextContent('Esta carona não está mais disponível.');
   await userEvent.press(screen.getByRole('tab', { name: 'Eventos' }));
@@ -379,7 +383,8 @@ describe('without a connection', () => {
     await row(/^Não lido/);
     await online(false);
     await userEvent.press(await row(/^Não lido/));
-    await heading('Minhas caronas');
+    await userEvent.press(await screen.findByRole('button', { name: 'Voltar' }));
+    await row(/^Não lido/);
     expect(sent).toEqual([]);
     expect(screen.getByRole('tab', { name: 'Avisos, 1 não lido' })).toBeOnTheScreen();
   });

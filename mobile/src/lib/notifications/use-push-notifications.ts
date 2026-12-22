@@ -7,10 +7,6 @@ import { AppState, Platform } from 'react-native';
 import { z } from 'zod';
 
 import {
-  getGetBookingQueryKey,
-  getListMyRidesQueryKey,
-} from '@/api/generated/endpoints/caronas/caronas';
-import {
   getGetEventQueryKey,
   getListEventsQueryKey,
 } from '@/api/generated/endpoints/events/events';
@@ -18,6 +14,7 @@ import { getGetInboxQueryKey } from '@/api/generated/endpoints/notifications/not
 import { i18n } from '@/i18n';
 import { openLink, parseLink } from '@/lib/linking';
 import { queryClient } from '@/lib/query/client';
+import { refreshRides } from '@/lib/query/rides';
 import { requestSessionRevalidation, useSessionStore } from '@/lib/session/store';
 
 import { catchUpDevice, forgetDevice, isLeaving, openDevice, registerDevice } from './device';
@@ -45,12 +42,13 @@ async function createChannels(): Promise<void> {
 function refresh(data: unknown): void {
   if (useSessionStore.getState().status !== 'approved') return;
   const target = parseLink(data);
-  const keys: (readonly unknown[])[] = [getGetInboxQueryKey(), getListMyRidesQueryKey()];
-  if (target?.ref_type === 'booking') keys.push(getGetBookingQueryKey(target.ref_id));
+  const keys: (readonly unknown[])[] = [getGetInboxQueryKey()];
   if (target?.ref_type === 'event') {
     keys.push(getListEventsQueryKey(), getGetEventQueryKey(target.ref_id));
   }
   for (const queryKey of keys) void queryClient.invalidateQueries({ queryKey });
+  // Without the contact of anybody, which is never read again because of a push.
+  void refreshRides(queryClient);
   if (target?.ref_type === 'member_status') requestSessionRevalidation();
 }
 
