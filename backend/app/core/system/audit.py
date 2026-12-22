@@ -42,6 +42,10 @@ class AuditAction(StrEnum):
     EVENT_COHORT_CHANGED = "event_cohort_changed"
     DEAD_LETTER_REPLAYED = "dead_letter_replayed"
     DEAD_LETTER_DISCARDED = "dead_letter_discarded"
+    REPORT_REVIEWED = "report_reviewed"
+    REPORT_ACTIONED = "report_actioned"
+    NOTES_HIDDEN = "notes_hidden"
+    NOTES_SHOWN = "notes_shown"
 
 
 class AuditTarget(StrEnum):
@@ -49,6 +53,9 @@ class AuditTarget(StrEnum):
     EVENT = "event"
     # The id is the message's `event_id`, when it has one.
     MESSAGE = "message"
+    REPORT = "report"
+    OFFER = "offer"
+    REQUEST = "request"
 
 
 class AppleRevocation(StrEnum):

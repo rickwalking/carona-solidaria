@@ -8,6 +8,7 @@ check that whatever happened is consistent.
 import asyncio
 import itertools
 from collections.abc import Awaitable, Callable, Coroutine
+from datetime import timedelta
 from typing import Any
 
 import httpx
@@ -17,13 +18,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.modules.caronas.models import Booking, RideOffer
 from app.modules.caronas.repository import CaronasRepository
 from app.modules.caronas.service import (
+    complete_bookings,
     expire_pending_bookings,
     on_event_cancelled,
     on_member_suspended,
 )
 from app.modules.events.service import EventCancelled
 from app.modules.membership.models import Member
-from app.modules.membership.service import MemberSuspended
+from app.modules.membership.service import MemberSuspended, SafetyService
+from tests.helpers.clock import FakeClock
 from tests.helpers.rides import HOUR, Rides, problem
 
 ROUNDS = 5
@@ -185,20 +188,9 @@ async def test_new_ride_then_member_leaves(rides: Rides, monkeypatch: pytest.Mon
 
 
 async def block(rides: Rides, blocker: Member, blocked: Member) -> None:
-    """As CS-010 must do it: both members locked, by id, before the row is written."""
-    assert rides.database is not None
+    """As the app does it: both members locked, by id, before the row is written."""
     async with rides.sessions() as session:
-        connection = await session.connection()
-        for member_id in sorted([blocker.id, blocked.id]):
-            await connection.exec_driver_sql(
-                "SELECT 1 FROM users WHERE id = $1 FOR NO KEY UPDATE", (member_id,)
-            )
-        # The application may not write blocks before CS-010, so the owner does, meanwhile.
-        await rides.execute_as_owner(
-            "INSERT INTO member_blocks VALUES (:blocker, :blocked, now())",
-            blocker=blocker.id,
-            blocked=blocked.id,
-        )
+        await SafetyService.on(session, rides.clock).block(blocker.id, blocked.id)
         await session.commit()
 
 
@@ -216,6 +208,104 @@ async def test_block_then_accept(
     )
     assert problem(answer) == (404, "booking-not-found")
     assert await rides.status(Booking, booking_id) == "pending"
+
+
+async def test_blocks_of_each_other_at_once(rides: Rides) -> None:
+    """Locks in id order, `FOR NO KEY UPDATE`: no deadlock, and both blocks are kept."""
+    one, other = await rides.member(), await rides.member()
+    for _ in range(ROUNDS):
+        await asyncio.gather(block(rides, one, other), block(rides, other, one))
+        assert await rides.scalar("SELECT count(*) FROM member_blocks") == 2
+        await rides.execute("DELETE FROM member_blocks")
+
+
+# --- the completion job against a late cancellation (CS-010) --------------------------------
+
+
+async def returning_ride(rides: Rides) -> tuple[Member, str]:
+    driver, passenger = await rides.member("Rui Dias"), await rides.member("Bia Reis")
+    offer_id = await rides.offer(driver)
+    return passenger, await rides.accepted(driver, passenger, offer_id, direction="from_event")
+
+
+def worker_clock(rides: Rides, monkeypatch: pytest.MonkeyPatch) -> FakeClock:
+    """The worker's own clock, just after the no-show window, while the API's is just before."""
+    clock = FakeClock(rides.event.ends_at + timedelta(hours=24, seconds=1))
+    monkeypatch.setattr("app.modules.caronas.service._CLOCK", clock)
+    return clock
+
+
+async def test_late_cancellation_then_completion(
+    rides: Rides, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    passenger, booking_id = await returning_ride(rides)
+    rides.clock.advance(rides.event.ends_at + timedelta(hours=24, seconds=-1) - rides.clock.now())
+    worker_clock(rides, monkeypatch)
+    answer, _ = await first_wins(
+        rides,
+        monkeypatch,
+        lambda: rides.answer(passenger, booking_id, "cancel"),
+        lambda: rides.work(complete_bookings),
+    )
+    assert answer.status_code == 200
+    assert await rides.status(Booking, booking_id) == "cancelled_by_passenger"
+    assert await rides.scalar("SELECT late_cancellation FROM bookings") is True
+
+
+async def test_completion_then_late_cancellation(
+    rides: Rides, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`completed` is terminal: the cancellation that waited for it is refused."""
+    passenger, booking_id = await returning_ride(rides)
+    rides.clock.advance(rides.event.ends_at + timedelta(hours=24, seconds=-1) - rides.clock.now())
+    worker_clock(rides, monkeypatch)
+    _, answer = await first_wins(
+        rides,
+        monkeypatch,
+        lambda: rides.work(complete_bookings),
+        lambda: rides.answer(passenger, booking_id, "cancel"),
+    )
+    assert problem(answer) == (409, "invalid-booking-transition")
+    assert await rides.status(Booking, booking_id) == "completed"
+    assert await rides.scalar("SELECT late_cancellation FROM bookings") is False
+
+
+async def test_no_show_then_completion(rides: Rides, monkeypatch: pytest.MonkeyPatch) -> None:
+    passenger, booking_id = await returning_ride(rides)
+    rides.clock.advance(rides.event.ends_at + timedelta(hours=24, seconds=-1) - rides.clock.now())
+    worker_clock(rides, monkeypatch)
+    answer, _ = await first_wins(
+        rides,
+        monkeypatch,
+        lambda: rides.no_show(passenger, booking_id),
+        lambda: rides.work(complete_bookings),
+    )
+    assert answer.status_code == 204
+    assert await rides.status(Booking, booking_id) == "completed"
+    assert await rides.scalar("SELECT no_show_by::text FROM bookings") == "passenger"
+
+
+async def test_two_no_show_marks_of_one_member_at_once(
+    rides: Rides, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The member marked as missing is locked too, so the second mark counts the first."""
+    passenger = await rides.member("Nao Veio")
+    marks = []
+    for direction in ("to_event", "from_event"):
+        driver = await rides.member()
+        offer_id = await rides.offer(driver, direction=direction)
+        marks.append(
+            (driver, await rides.accepted(driver, passenger, offer_id, direction=direction))
+        )
+    rides.clock.advance(rides.event.starts_at + HOUR - rides.clock.now())
+    first, second = await first_wins(
+        rides,
+        monkeypatch,
+        lambda: rides.no_show(*marks[0]),
+        lambda: rides.no_show(*marks[1]),
+    )
+    assert (first.status_code, second.status_code) == (204, 204)
+    assert (await rides.published())[-1] == "NoShowReported"
 
 
 # --- seats and commitments ------------------------------------------------------------------

@@ -1,0 +1,22 @@
+{% extends "console/layout.html" %}
+{% import "console/macros.html" as ui with context %}
+{% block heading %}{{ t("report.title") }}{% if report.is_test %} <span class="badge">{{ t("test_badge") }}</span>{% endif %}{% endblock %}
+{% block content %}
+{% set path = "/admin/reports/" ~ report.id %}
+<dl class="card card-body">
+  <dt>{{ t("reports.reason") }}</dt><dd>{{ t("reason." ~ report.reason) }}</dd>
+  <dt>{{ t("reports.reported") }}</dt><dd>{{ ui.person(report.reported_id, report.reported_name) }}</dd>
+  <dt>{{ t("reports.reporter") }}</dt><dd>{{ ui.person(report.reporter_id, report.reporter_name) }}</dd>
+  <dt>{{ t("reports.created_at") }}</dt><dd>{{ local(report.created_at) }}</dd>
+  <dt>{{ t("report.details") }}</dt><dd class="text-pre-wrap">{{ report.details or "—" }}</dd>
+  <dt>{{ t("reports.status") }}</dt><dd>{{ t("report_status." ~ report.status) }}{% if report.reviewed_at %} · {{ report.reviewer_name or t("members.unnamed") }}, {{ local(report.reviewed_at) }}{% endif %}</dd>
+  {% if rides %}
+  <dt>{{ t("report.ride") }}</dt>
+  <dd><a href="/admin/offers/{{ rides[0] }}">{{ t("report.offer_notes") }}</a>{% if rides[1] %} · <a href="/admin/requests/{{ rides[1] }}">{{ t("report.request_notes") }}</a>{% endif %}</dd>
+  {% endif %}
+</dl>
+<h2 class="mt-4">{{ t("member.actions") }}</h2>
+<p>{{ t("report.help") }}</p>
+{% if report.status == "open" %}{{ ui.post(path ~ "/review", csrf, t("report.review")) }}{% endif %}
+{% if report.status != "actioned" %}{{ ui.post(path ~ "/action", csrf, t("report.action"), "outline-danger") }}{% endif %}
+{% endblock %}

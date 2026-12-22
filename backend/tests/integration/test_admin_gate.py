@@ -39,6 +39,12 @@ WITHOUT_FRESH_SIGN_IN = {
     "/members/{member_id:uuid}/revoke-sessions",
     "/events/new",
     "/events/{event_id:uuid}",
+    # CS-010: acting on a report needs one, looking at it does not.
+    "/reports/{report_id:uuid}/review",
+    "/offers/{offer_id:uuid}/notes/hide",
+    "/offers/{offer_id:uuid}/notes/show",
+    "/requests/{request_id:uuid}/notes/hide",
+    "/requests/{request_id:uuid}/notes/show",
 }
 ADMINS_ONLY = {
     ("POST", "/members/{member_id:uuid}/role"),
@@ -79,6 +85,9 @@ def url_of(path: str) -> str:
     return (
         path.replace("{member_id:uuid}", str(new_id()))
         .replace("{event_id:uuid}", str(new_id()))
+        .replace("{report_id:uuid}", str(new_id()))
+        .replace("{offer_id:uuid}", str(new_id()))
+        .replace("{request_id:uuid}", str(new_id()))
         .replace("{queue}", "jobs_dlq")
         .replace("{number}", "1")
         .replace("{provider}", "google")

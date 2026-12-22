@@ -17,6 +17,7 @@ from app.modules.membership.service import (
     MemberDirectory,
     MemberNotApprovedError,
     MembershipService,
+    SafetyService,
 )
 
 
@@ -39,6 +40,15 @@ async def get_member_directory(
 
 
 Directory = Annotated[MemberDirectory, Depends(get_member_directory)]
+
+
+async def get_safety_service(
+    request: Request, session: Annotated[AsyncSession, Depends(get_session)]
+) -> SafetyService:
+    return SafetyService.on(session, request.app.state.auth.clock)
+
+
+Safety = Annotated[SafetyService, Depends(get_safety_service)]
 
 
 async def get_account_service(

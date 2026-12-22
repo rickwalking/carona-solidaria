@@ -23,6 +23,8 @@ export interface RequestRead {
   event_id: string;
   id: string;
   notes: string | null;
+  /** A coordinator hid the notes from other members. */
+  notes_hidden: boolean;
   pickup_area_point: AreaPoint;
   /**
    * Everybody who travels, children included.

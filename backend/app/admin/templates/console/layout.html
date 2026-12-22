@@ -13,7 +13,7 @@
   <header class="navbar navbar-expand d-print-none">
     <div class="container-xl">
       <nav class="navbar-nav flex-row flex-wrap" aria-label="{{ t('title') }}">
-        {% for name in ["members", "events"] + ([] if me.is_test else ["dead-letters"]) + (["audit"] if me.is_admin else []) %}
+        {% for name in ["members", "reports", "events"] + ([] if me.is_test else ["dead-letters"]) + (["audit"] if me.is_admin else []) %}
         <a class="nav-link px-2" href="/admin/{{ name }}">{{ t("nav." ~ name) }}</a>
         {% endfor %}
       </nav>

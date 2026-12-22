@@ -3,7 +3,7 @@
 import uuid
 from collections.abc import AsyncIterator, Awaitable
 from contextlib import asynccontextmanager
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 import httpx
@@ -17,7 +17,7 @@ from app.modules.events.repository import EventsRepository
 from app.modules.events.service import EventsService
 from app.modules.membership.models import Member, Role
 from app.modules.membership.repository import MembershipRepository
-from app.modules.membership.service import AccountService, MembershipService
+from app.modules.membership.service import AccountService, MembershipService, SafetyService
 from app.shared.geo import GeoPoint
 from tests.helpers.clock import FakeClock
 from tests.helpers.database import Database
@@ -164,12 +164,25 @@ class Rides(Server):
         )
 
     async def block(self, blocker: Member, blocked: Member) -> None:
-        """The application may not write blocks before CS-010, so the owner does."""
-        await self.execute_as_owner(
-            "INSERT INTO member_blocks VALUES (:blocker, :blocked, now())",
-            blocker=blocker.id,
-            blocked=blocked.id,
-        )
+        """As the app does it (CS-010), without a booking between the two."""
+        async with self.sessions() as session:
+            await SafetyService.on(session, self.clock).block(blocker.id, blocked.id)
+            await session.commit()
+
+    # --- safety (CS-010) ----------------------------------------------------------------
+
+    async def block_from(self, member: Member, booking_id: str, **options: Any) -> httpx.Response:
+        return await self.send("POST", f"/bookings/{booking_id}/block", member, **options)
+
+    async def report(
+        self, member: Member, booking_id: str, *, key: str | None = None, **body: Any
+    ) -> httpx.Response:
+        body = {"reason": "harassment"} | body
+        path = f"/bookings/{booking_id}/reports"
+        return await self.send("POST", path, member, body, key=key)
+
+    async def no_show(self, member: Member, booking_id: str) -> httpx.Response:
+        return await self.send("POST", f"/bookings/{booking_id}/no-show", member)
 
     # --- state --------------------------------------------------------------------------
 
@@ -179,6 +192,20 @@ class Rides(Server):
             status = await session.scalar(query)
             assert status is not None
             return status.value
+
+    async def offer_of(self, booking_id: str) -> str:
+        return str(
+            await self.scalar(
+                "SELECT offer_id FROM bookings WHERE id = :id", id=uuid.UUID(booking_id)
+            )
+        )
+
+    async def offer_departure(self, offer_id: str) -> datetime:
+        async with self.sessions() as session:
+            query = select(RideOffer.departure_at).where(RideOffer.id == uuid.UUID(offer_id))
+            departure = await session.scalar(query)
+            assert departure is not None
+            return departure
 
     async def commitments(self) -> int:
         return int(await self.scalar("SELECT count(*) FROM event_commitments"))

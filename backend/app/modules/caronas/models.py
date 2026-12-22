@@ -1,7 +1,7 @@
 """Caronas aggregates: RideOffer (with its bookings), RideRequest and MemberLocation."""
 
 import uuid
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from datetime import date, datetime, timedelta
 from enum import StrEnum
 from http import HTTPStatus
@@ -14,6 +14,7 @@ from sqlalchemy import (
     ForeignKeyConstraint,
     Index,
     UniqueConstraint,
+    false,
     text,
 )
 from sqlalchemy.dialects.postgresql import INT4RANGE, ExcludeConstraint, Range
@@ -45,6 +46,11 @@ LOCATION_CHANGES_PER_DAY = 3
 NEARBY_CALLS_PER_DAY = 200
 # How long before the event people may leave for it, and how long after it they may return.
 TRAVEL_WINDOW = timedelta(hours=24)
+# Leaving an accepted ride less than this before its departure, or after it, is late (EC-B8).
+LATE_CANCELLATION_WINDOW = timedelta(hours=2)
+# Coordinators hear of a member marked as missing this many times within the period (EC-B8).
+NO_SHOW_ALERT = 2
+NO_SHOW_PERIOD = timedelta(days=90)
 
 
 class OfferFullError(AppError):
@@ -110,6 +116,13 @@ class DirectionMismatchError(AppError):
 class InvalidDepartureError(AppError):
     status = HTTPStatus.UNPROCESSABLE_CONTENT
     code = "invalid-departure"
+
+
+class NoShowTooEarlyError(AppError):
+    """Nobody can be missing before the departure."""
+
+    status = HTTPStatus.CONFLICT
+    code = "no-show-too-early"
 
 
 class LocationRequiredError(AppError):
@@ -246,6 +259,45 @@ def check_departure(
         raise InvalidDepartureError
 
 
+class HidableNotes:
+    """Notes that other members read, which a coordinator may hide (moderation). Hidden notes
+    stay hidden when their author edits them, until a coordinator shows them again."""
+
+    notes: Mapped[str | None]
+    notes_hidden_at: Mapped[datetime | None]
+
+    # The coordinator who hid them.
+    hidden_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+
+    @property
+    def notes_hidden(self) -> bool:
+        return self.notes_hidden_at is not None
+
+    @property
+    def public_notes(self) -> str | None:
+        """What other members may read."""
+        return None if self.notes_hidden else self.notes
+
+    def hide_notes(self, by: uuid.UUID, now: datetime) -> bool:
+        """False if they were hidden already."""
+        if self.notes_hidden:
+            return False
+        self.notes_hidden_at, self.hidden_by = now, by
+        return True
+
+    def show_notes(self) -> bool:
+        """False if they were not hidden."""
+        if not self.notes_hidden:
+            return False
+        self.notes_hidden_at = self.hidden_by = None
+        return True
+
+
+def _hidden() -> CheckConstraint:
+    """One per table: a shared object would get the name of the first table."""
+    return CheckConstraint("num_nonnulls(notes_hidden_at, hidden_by) IN (0, 2)", name="hidden")
+
+
 class Booking(UUIDPrimaryKey, Base):
     """The match between an offer and a passenger. Only its `RideOffer` changes it."""
 
@@ -291,12 +343,25 @@ class Booking(UUIDPrimaryKey, Base):
     created_at: Mapped[datetime]
     decided_at: Mapped[datetime | None]
     cancelled_at: Mapped[datetime | None]
+    # For coordinators only, like the no-shows: members never see either (EC-B8).
+    late_cancellation: Mapped[bool] = mapped_column(default=False, server_default=false())
+    # The party that marked the other one as missing.
+    no_show_by: Mapped[Party | None] = mapped_column(_enum(Party, "booking_party"))
+    no_show_at: Mapped[datetime | None]
+    # What was agreed at the acceptance. A late cancellation is measured against it, so moving
+    # the departure or the event afterwards neither dodges nor causes one (EC-B5, EC-B8).
+    agreed_departure_at: Mapped[datetime | None]
+    agreed_event_starts_at: Mapped[datetime | None]
 
     @property
     def is_active(self) -> bool:
         return self.status in ACTIVE
 
-    def cancel(self, by: Party, now: datetime) -> None:
+    def cancel(self, by: Party, now: datetime, *, late: bool = False) -> None:
+        """`late` flags an accepted booking that its party left late."""
+        self.late_cancellation = self.late_cancellation or (
+            late and self.status is BookingStatus.ACCEPTED
+        )
         self.status = (
             BookingStatus.CANCELLED_BY_DRIVER
             if by is Party.DRIVER
@@ -304,8 +369,15 @@ class Booking(UUIDPrimaryKey, Base):
         )
         self.cancelled_at = now
 
+    @property
+    def missing_party(self) -> Party | None:
+        """Who was marked as a no-show."""
+        if self.no_show_by is None:
+            return None
+        return Party.PASSENGER if self.no_show_by is Party.DRIVER else Party.DRIVER
 
-class RideOffer(RecordsEvents, UUIDPrimaryKey, Base):
+
+class RideOffer(HidableNotes, RecordsEvents, UUIDPrimaryKey, Base):
     """A member drives to an event. Load it with `FOR UPDATE` before changing it."""
 
     __tablename__ = "ride_offers"
@@ -314,6 +386,7 @@ class RideOffer(RecordsEvents, UUIDPrimaryKey, Base):
         UniqueConstraint("id", "event_id"),
         *_party("driver_id"),
         CheckConstraint(f"seats_total BETWEEN 1 AND {MAX_SEATS}", name="seats"),
+        _hidden(),
         Index(None, "event_id"),
         Index(None, "driver_id"),
         Index(None, "origin_area_point", postgresql_using="gist"),
@@ -331,7 +404,6 @@ class RideOffer(RecordsEvents, UUIDPrimaryKey, Base):
     departure_at: Mapped[datetime]
     # Shown to accepted passengers only.
     vehicle_description: Mapped[str]
-    notes: Mapped[str | None]
     status: Mapped[OfferStatus] = mapped_column(_enum(OfferStatus, "offer_status"))
     created_at: Mapped[datetime]
     cancelled_at: Mapped[datetime | None]
@@ -435,14 +507,18 @@ class RideOffer(RecordsEvents, UUIDPrimaryKey, Base):
         self._check_room(booking.seats)
         booking.id, booking.created_at = new_id(), now
         booking.offer_id, booking.event_id, booking.is_test = self.id, self.event_id, self.is_test
-        booking.status = BookingStatus.PENDING
+        booking.status, booking.late_cancellation = BookingStatus.PENDING, False
         self.bookings.append(booking)
 
-    def accept(self, booking: Booking, by: Party, now: datetime) -> None:
+    def accept(
+        self, booking: Booking, by: Party, now: datetime, *, event_starts_at: datetime | None = None
+    ) -> None:
         self._check_answer(booking, by)
         self._check_running(now)
         self._check_room(booking.seats)
         booking.status, booking.decided_at = BookingStatus.ACCEPTED, now
+        booking.agreed_departure_at = self.departure_at
+        booking.agreed_event_starts_at = event_starts_at
         self._update_status()
         self.record_event(BookingAccepted(booking_id=booking.id))
 
@@ -451,13 +527,82 @@ class RideOffer(RecordsEvents, UUIDPrimaryKey, Base):
         booking.status, booking.decided_at = BookingStatus.DECLINED, now
         self.record_event(BookingDeclined(booking_id=booking.id))
 
-    def cancel_booking(self, booking: Booking, by: Party, now: datetime) -> None:
-        """Either party leaves, before or after the acceptance."""
+    def cancel_booking(
+        self,
+        booking: Booking,
+        by: Party,
+        now: datetime,
+        *,
+        counts: bool = True,
+        excused: bool = False,
+        event_starts_at: datetime | None = None,
+    ) -> None:
+        """Either party leaves, before or after the acceptance. Unless it does not `count`
+        (the member was suspended or left the app), leaving an accepted ride late is flagged.
+        `excused` (a block between the two) spares only a cancellation before the departure.
+        `event_starts_at` is the event's start now."""
         if not booking.is_active:
             raise InvalidBookingTransitionError
-        booking.cancel(by, now)
+        late = self.is_late(booking, by, now, event_starts_at, excused=excused)
+        booking.cancel(by, now, late=counts and late)
         self._update_status()
         self.record_event(BookingCancelled(booking_id=booking.id))
+
+    def is_late(
+        self,
+        booking: Booking,
+        by: Party,
+        now: datetime,
+        event_starts_at: datetime | None,
+        *,
+        excused: bool = False,
+    ) -> bool:
+        """Leaving an accepted ride close to its departure, or after it, so that cancelling
+        cannot dodge a no-show (EC-B8). The departure is the earlier of the agreed and the
+        current one. Once it has passed, leaving is always late. Before it, a passenger whose
+        driver moved the departure, anybody whose event moved (EC-B5), and an `excused` member
+        leave without a flag."""
+        if booking.status is not BookingStatus.ACCEPTED:
+            return False
+        agreed = booking.agreed_departure_at or self.departure_at
+        departure = self.departure_of(booking)
+        if now >= departure:
+            return True
+        agreed_start = booking.agreed_event_starts_at
+        moved_event = (
+            None not in (agreed_start, event_starts_at) and agreed_start != event_starts_at
+        )
+        moved_departure = by is Party.PASSENGER and agreed != self.departure_at
+        if excused or moved_event or moved_departure:
+            return False
+        return now > departure - LATE_CANCELLATION_WINDOW
+
+    def departure_of(self, booking: Booking) -> datetime:
+        """The earlier of the departure agreed at the acceptance and the current one: moving it
+        later cannot postpone a no-show or a late cancellation."""
+        return min(booking.agreed_departure_at or self.departure_at, self.departure_at)
+
+    def mark_no_show(self, booking: Booking, by: Party, now: datetime, ends_at: datetime) -> bool:
+        """`by` says that the other party of an accepted booking did not come, from the
+        departure until `TRAVEL_WINDOW` after the event's end. One mark per booking: False if
+        there is one already, from either party, and nothing changes."""
+        if booking.status is not BookingStatus.ACCEPTED or now > ends_at + TRAVEL_WINDOW:
+            raise InvalidBookingTransitionError
+        if now < self.departure_of(booking):
+            raise NoShowTooEarlyError
+        if booking.no_show_by is not None:
+            return False
+        booking.no_show_by, booking.no_show_at = by, now
+        return True
+
+    def complete(self) -> None:
+        """The no-show window is over (EC-B8): its accepted bookings are done, whatever the
+        offer's status, and a running offer with them. `completed` is terminal."""
+        for booking in self.bookings:
+            if booking.status is BookingStatus.ACCEPTED:
+                booking.status = BookingStatus.COMPLETED
+        if self.status in RUNNING:
+            self.status = OfferStatus.COMPLETED
 
     def withdraw(self, passenger_id: uuid.UUID, direction: Direction, now: datetime) -> None:
         """The passenger found another ride for these legs (EC-B2)."""
@@ -511,12 +656,31 @@ class RideOffer(RecordsEvents, UUIDPrimaryKey, Base):
         if moved and self.seats_taken:
             self.record_event(RideOfferChanged(offer_id=self.id))
 
-    def cancel(self, now: datetime, *, only_way_back: bool = False) -> None:
+    def cancel(
+        self,
+        now: datetime,
+        *,
+        only_way_back: bool = False,
+        counts: bool = True,
+        event_starts_at: datetime | None = None,
+    ) -> None:
+        """The driver's accepted bookings that end late are flagged, unless it does not
+        `count` (see `cancel_booking`)."""
         self._check_not_closed()
-        self.close(now, only_way_back=only_way_back)
+
+        def late(booking: Booking) -> bool:
+            return counts and self.is_late(booking, Party.DRIVER, now, event_starts_at)
+
+        self.close(now, only_way_back=only_way_back, late=late)
         self.record_event(RideOfferCancelled(offer_id=self.id))
 
-    def close(self, now: datetime, *, only_way_back: bool = False) -> None:
+    def close(
+        self,
+        now: datetime,
+        *,
+        only_way_back: bool = False,
+        late: Callable[[Booking], bool] | None = None,
+    ) -> None:
         """End the offer and its active bookings, without an event of its own. With
         `only_way_back`, the accepted rides to the event have happened, and stay."""
         for booking in self.bookings:
@@ -524,7 +688,7 @@ class RideOffer(RecordsEvents, UUIDPrimaryKey, Base):
                 only_way_back and booking.direction is Direction.TO_EVENT
             )
             if booking.is_active and not happened:
-                booking.cancel(Party.DRIVER, now)
+                booking.cancel(Party.DRIVER, now, late=late is not None and late(booking))
         self.status, self.cancelled_at = OfferStatus.CANCELLED, now
 
     def _check_not_closed(self) -> None:
@@ -542,7 +706,7 @@ class RideOffer(RecordsEvents, UUIDPrimaryKey, Base):
             raise InvalidDepartureError
 
 
-class RideRequest(RecordsEvents, UUIDPrimaryKey, Base):
+class RideRequest(HidableNotes, RecordsEvents, UUIDPrimaryKey, Base):
     """A member needs a ride to an event."""
 
     __tablename__ = "ride_requests"
@@ -552,6 +716,7 @@ class RideRequest(RecordsEvents, UUIDPrimaryKey, Base):
         *_party("passenger_id"),
         *_seats("seats_needed"),
         CheckConstraint("legs = ride_direction_legs(direction)", name="legs"),
+        _hidden(),
         ExcludeConstraint(
             ("event_id", "="),
             ("passenger_id", "="),
@@ -576,7 +741,6 @@ class RideRequest(RecordsEvents, UUIDPrimaryKey, Base):
     # Everybody who travels, children included.
     seats_needed: Mapped[int]
     accompanying_minors: Mapped[int]
-    notes: Mapped[str | None]
     status: Mapped[RequestStatus] = mapped_column(_enum(RequestStatus, "request_status"))
     created_at: Mapped[datetime]
 

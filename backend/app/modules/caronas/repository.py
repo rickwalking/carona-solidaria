@@ -19,6 +19,7 @@ from sqlalchemy import (
     select,
     text,
     union,
+    union_all,
     update,
 )
 from sqlalchemy.dialects.postgresql import insert
@@ -40,6 +41,7 @@ from app.modules.caronas.models import (
     MemberLocation,
     NearbyExposure,
     OfferStatus,
+    Party,
     RequestStatus,
     RideOffer,
     RideRequest,
@@ -152,6 +154,12 @@ class CaronasRepository:
     async def publish(self, messages: Iterable[Message]) -> None:
         await publish(self._session, messages)
 
+    async def flush(self) -> None:
+        await self._session.flush()
+
+    async def commit(self) -> None:
+        await self._session.commit()
+
     def add(self, ride: RideOffer | RideRequest) -> None:
         self._session.add(ride)
 
@@ -189,6 +197,29 @@ class CaronasRepository:
         )
         row = result.one_or_none()
         return None if row is None else BookingRef(*row)
+
+    async def cohort_of(
+        self, ride: type[RideOffer | RideRequest], ride_id: uuid.UUID
+    ) -> bool | None:
+        """Whether the ride belongs to the test cohort; None if it does not exist."""
+        return await self._session.scalar(select(ride.is_test).where(ride.id == ride_id))
+
+    async def find_ride(
+        self, ride: type[RideOffer | RideRequest], ride_id: uuid.UUID
+    ) -> RideOffer | RideRequest | None:
+        return await self._session.get(ride, ride_id, populate_existing=True)
+
+    async def rides_of_booking(
+        self, booking_id: uuid.UUID, cohorts: Collection[bool]
+    ) -> tuple[uuid.UUID, uuid.UUID | None] | None:
+        row = (
+            await self._session.execute(
+                select(Booking.offer_id, Booking.request_id).where(
+                    Booking.id == booking_id, Booking.is_test.in_(cohorts)
+                )
+            )
+        ).one_or_none()
+        return None if row is None else (row.offer_id, row.request_id)
 
     async def open_request_ids(
         self, passenger_id: uuid.UUID, event_id: uuid.UUID, direction: Direction
@@ -288,6 +319,100 @@ class CaronasRepository:
             )
         )
         return offers.all(), requests.all()
+
+    async def offers_between(
+        self,
+        one: uuid.UUID,
+        other: uuid.UUID,
+        event_ids: Collection[uuid.UUID],
+        *,
+        returning: Collection[uuid.UUID],
+    ) -> Sequence[uuid.UUID]:
+        """Offers with an active booking where one drives the other: all of `event_ids`, and
+        the ones with a way back of `returning`."""
+        pair = or_(
+            (RideOffer.driver_id == one) & (Booking.passenger_id == other),
+            (RideOffer.driver_id == other) & (Booking.passenger_id == one),
+        )
+        ids = await self._session.scalars(
+            select(Booking.offer_id)
+            .join(RideOffer, RideOffer.id == Booking.offer_id)
+            .where(
+                pair,
+                Booking.status.in_(ACTIVE),
+                Booking.event_id.in_(event_ids)
+                | (
+                    Booking.event_id.in_(returning)
+                    & _overlaps(Booking.direction, Direction.FROM_EVENT)
+                ),
+            )
+            .distinct()
+        )
+        return ids.all()
+
+    async def events_to_complete(self) -> Sequence[uuid.UUID]:
+        """Events with accepted bookings or running offers, whatever the offers' status."""
+        ids = await self._session.execute(
+            union(
+                select(Booking.event_id).where(Booking.status == BookingStatus.ACCEPTED),
+                select(RideOffer.event_id).where(RideOffer.status.in_(RUNNING)),
+            )
+        )
+        return ids.scalars().all()
+
+    async def offers_to_complete(
+        self, event_ids: Collection[uuid.UUID], limit: int
+    ) -> Sequence[uuid.UUID]:
+        """Their running offers, and every offer with an accepted booking: an offer cancelled
+        after its event keeps the accepted rides to it (CS-008)."""
+        accepted = select(Booking.offer_id).where(
+            Booking.event_id.in_(event_ids), Booking.status == BookingStatus.ACCEPTED
+        )
+        ids = await self._session.scalars(
+            select(RideOffer.id)
+            .where(
+                RideOffer.event_id.in_(event_ids),
+                RideOffer.status.in_(RUNNING) | RideOffer.id.in_(accepted),
+            )
+            .order_by(RideOffer.id)
+            .limit(limit)
+        )
+        return ids.all()
+
+    async def people_of(self, offer_id: uuid.UUID) -> set[uuid.UUID]:
+        """The driver and the accepted passengers."""
+        rows = await self._session.execute(
+            select(RideOffer.driver_id, Booking.passenger_id)
+            .outerjoin(
+                Booking,
+                and_(Booking.offer_id == RideOffer.id, Booking.status == BookingStatus.ACCEPTED),
+            )
+            .where(RideOffer.id == offer_id)
+        )
+        return {member for row in rows for member in row if member is not None}
+
+    async def no_shows(
+        self, member_ids: Collection[uuid.UUID], since: datetime, *, is_test: bool
+    ) -> dict[uuid.UUID, int]:
+        """On how many rides each was marked as missing since then, as a driver or a passenger,
+        in rides of that cohort. A driver missed by three passengers missed one ride."""
+        marked = (Booking.no_show_at > since) & (Booking.is_test == is_test)
+        missing = union_all(
+            select(Booking.passenger_id.label("member_id"), Booking.offer_id).where(
+                marked, Booking.no_show_by == Party.DRIVER, Booking.passenger_id.in_(member_ids)
+            ),
+            select(RideOffer.driver_id.label("member_id"), Booking.offer_id)
+            .join(Booking, Booking.offer_id == RideOffer.id)
+            .where(
+                marked, Booking.no_show_by == Party.PASSENGER, RideOffer.driver_id.in_(member_ids)
+            ),
+        ).subquery()
+        rows = await self._session.execute(
+            select(missing.c.member_id, func.count(missing.c.offer_id.distinct())).group_by(
+                missing.c.member_id
+            )
+        )
+        return dict(rows.tuples().all())
 
     # --- locks: requests first, then offers -----------------------------------------------
 

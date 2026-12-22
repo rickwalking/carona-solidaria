@@ -165,7 +165,8 @@ async def test_concurrent_requests_start_one_deletion(server: Server) -> None:
     session = await server.sign_in()
     current = await server.run("authenticate", session.access_token)
     await asyncio.gather(*(server.account("request_deletion", current.id) for _ in range(5)))
-    assert await server.scalar("SELECT count(*) FROM pgmq.q_jobs") == 1
+    continued = "SELECT count(*) FROM pgmq.q_jobs WHERE message->>'type' = 'ContinueDeletion'"
+    assert await server.scalar(continued) == 1
     assert await server.scalar("SELECT count(*) FROM deletion_steps") == 2
 
 

@@ -25,20 +25,29 @@ from app.modules.membership.models import (
     DeletionStep,
     Identity,
     Member,
+    MemberBlock,
+    MemberReport,
     MemberStatus,
+    ReportReason,
+    ReportStatus,
+    Role,
     StepStatus,
     SuspensionReason,
 )
 from app.modules.membership.service import (
     APPLE_STEP,
+    SAFETY_DATA,
     SESSIONS_STEP,
+    CheckReturningMember,
     ContinueDeletion,
     DeletionTasks,
     PersonalData,
     PurgeFailedError,
+    forget_old_reports,
     hash_subject,
 )
 from tests.helpers.api import NO_CONTENT, ONBOARDING, Api, problem
+from tests.helpers.membership import make_member
 from tests.helpers.personal_data import RecordingHolder
 from tests.helpers.providers import apple_notification, unreachable
 
@@ -147,8 +156,9 @@ async def test_delete_account_from_the_request_to_the_purge(world: World) -> Non
     assert me["status"] == "deletion_requested"
     assert me["purge_due_at"].startswith((requested_at + 30 * DAY).date().isoformat())
     messages = list(await world.session.scalars(text("SELECT message FROM pgmq.q_jobs")))
-    (message,) = messages
-    assert message["type"] == "ContinueDeletion"
+    # The first is the comparison with reported purged members, from the first sign-in.
+    assert [m["type"] for m in messages] == ["CheckReturningMember", "ContinueDeletion"]
+    message = messages[1]
 
     # The worker handles the job.
     job = ContinueDeletion.model_validate(message["data"])
@@ -200,7 +210,10 @@ async def test_repeating_the_request_changes_nothing(world: World) -> None:
     world.clock.advance(timedelta(minutes=5))
     await world.delete(session)
     assert (await world.member(member_id)).purge_due_at == due
-    assert await world.count("pgmq.q_jobs") == 1
+    jobs = await world.session.scalar(
+        text("SELECT count(*) FROM pgmq.q_jobs WHERE message->>'type' = 'ContinueDeletion'")
+    )
+    assert jobs == 1
 
 
 async def test_only_the_caller_is_deleted(world: World) -> None:
@@ -263,7 +276,7 @@ async def test_every_own_account_mutation_is_limited_per_member(world: World, st
     mutations = [
         (method.upper(), path.removeprefix("/api/v1").replace("{kind}", "terms"))
         for path, methods in paths.items()
-        if path.startswith("/api/v1/me")
+        if path == "/api/v1/me" or path.startswith("/api/v1/me/")
         for method in methods
         if method != "get"
     ]
@@ -862,3 +875,162 @@ async def test_consents_can_be_changed_during_the_deletion(world: World) -> None
     assert (await world.api.call("DELETE", path, token)).status_code == NO_CONTENT
     restored = (await world.api.call("POST", "/me/restore", token)).json()
     assert (restored["status"], restored["suspension_reason"]) == ("suspended", "consent_withdrawn")
+
+
+# --- blocks and reports (CS-010) --------------------------------------------------------
+
+
+async def report(
+    world: World, reported_id: uuid.UUID, status: ReportStatus = ReportStatus.OPEN, **values: Any
+) -> MemberReport:
+    reporter = values.pop("reporter", None) or make_member(world.clock.now())
+    reported = await world.member(reported_id)
+    world.session.add(reporter)
+    await world.session.flush()
+    filed = MemberReport.file(
+        reporter,
+        reported,
+        booking_id=None,
+        reason=ReportReason.SAFETY,
+        details="Relato mantido",
+        filed_today=0,
+        now=world.clock.now(),
+    )
+    filed.status = status
+    if status is not ReportStatus.OPEN:
+        coordinator = make_member(world.clock.now(), role=Role.COORDINATOR)
+        world.session.add(coordinator)
+        await world.session.flush()
+        filed.reviewed_by, filed.reviewed_at = coordinator.id, world.clock.now()
+    world.session.add(filed)
+    await world.session.commit()
+    await world.session.refresh(filed)
+    return filed
+
+
+def with_safety(world: World) -> None:
+    world.holders = (world.holder.data, SAFETY_DATA)
+    world.api.app.state.personal_data = world.holders
+
+
+async def purged(world: World, session: dict[str, Any]) -> None:
+    await world.delete(session)
+    world.clock.advance(30 * DAY)
+    await world.tasks().purge_due_accounts(world.session)
+
+
+async def recognize(world: World) -> Member:
+    """A new sign-in with the same Apple account, and the worker's check of it."""
+    again = await world.api.apple_sign_in()
+    newcomer = await world.api.member(again)
+    jobs = await world.session.scalars(
+        text("SELECT message FROM pgmq.q_jobs WHERE message->>'type' = 'CheckReturningMember'")
+    )
+    (job,) = [j for j in jobs if j["data"]["member_id"] == str(newcomer.id)]
+    for _ in range(2):  # Delivered twice.
+        await world.tasks().check_returning_member(
+            world.session, CheckReturningMember.model_validate(job["data"])
+        )
+        await world.session.commit()
+    return await world.member(newcomer.id)
+
+
+async def recognitions(world: World) -> list[dict[str, str]]:
+    rows = await world.session.scalars(
+        text(
+            "SELECT message->'data' FROM pgmq.q_domain_events"
+            " WHERE message->>'type' = 'ReturningMemberRecognized'"
+        )
+    )
+    return list(rows)
+
+
+@pytest.mark.parametrize("status", [ReportStatus.OPEN, ReportStatus.ACTIONED])
+async def test_a_reported_member_who_comes_back_is_flagged(
+    world: World, status: ReportStatus
+) -> None:
+    with_safety(world)
+    session, member_id = await world.approved_with_apple()
+    filed = await report(world, member_id, status)
+    await purged(world, session)
+    tombstone = await world.member(member_id)
+    assert tombstone.status is MemberStatus.PURGED
+    assert tombstone.sso_subject_hashes == [hash_subject(PEPPER, Provider.APPLE, "subject-1")]
+
+    newcomer = await recognize(world)
+    assert newcomer.id != member_id
+    assert newcomer.recognized_as == member_id
+    ((seen),) = await recognitions(world)
+    assert (seen["member_id"], seen["tombstone_id"]) == (str(newcomer.id), str(member_id))
+    # The report stays with the tombstone, details and all (ADR 0009).
+    kept = await world.session.get(MemberReport, filed.id, populate_existing=True)
+    assert kept is not None
+    assert (kept.reported_id, kept.details) == (member_id, "Relato mantido")
+
+
+async def test_a_reviewed_report_does_not_recognize_anybody(world: World) -> None:
+    with_safety(world)
+    session, member_id = await world.approved_with_apple()
+    await report(world, member_id, ReportStatus.REVIEWED)
+    await purged(world, session)
+    assert (await world.member(member_id)).sso_subject_hashes is None
+    newcomer = await recognize(world)
+    assert newcomer.recognized_as is None
+    assert await recognitions(world) == []
+
+
+async def test_without_the_pepper_nobody_is_compared(world: World) -> None:
+    session = await world.api.sign_in(sub="subject-new")
+    member = await world.api.member(session)
+    tasks = DeletionTasks(world.holders, None, world.ledger, None, world.clock)
+    await tasks.check_returning_member(world.session, CheckReturningMember(member_id=member.id))
+    assert (await world.member(member.id)).recognized_as is None
+
+
+async def test_blocks_and_reports_in_the_export_and_the_purge(world: World) -> None:
+    with_safety(world)
+    session, member_id = await world.approved_with_apple()
+    other = make_member(world.clock.now())
+    world.session.add(other)
+    await world.session.flush()
+    other_id = other.id
+    for blocker, blocked in ((member_id, other_id), (other_id, member_id)):
+        world.session.add(
+            MemberBlock(blocker_id=blocker, blocked_id=blocked, created_at=world.clock.now())
+        )
+    await world.session.commit()
+    mine = (await report(world, other_id, reporter=await world.member(member_id))).id
+    about_me = (await report(world, member_id)).id
+
+    exported = (await world.api.call("GET", "/me/export", session["access_token"])).json()
+    safety = exported["other"]["safety"]
+    assert [b["member_id"] for b in safety["blocks"]] == [str(other_id)]
+    (filed,) = safety["reports"]
+    assert (filed["id"], filed["details"]) == (str(mine), "Relato mantido")
+    assert "status" not in filed
+    assert str(about_me) not in json.dumps(exported), "reports about them stay private"
+
+    await purged(world, session)
+    blocks = await world.session.scalar(
+        text("SELECT count(*) FROM member_blocks WHERE :id IN (blocker_id, blocked_id)"),
+        {"id": member_id},
+    )
+    assert blocks == 0
+    reports = await world.session.scalar(text("SELECT count(*) FROM member_reports"))
+    assert reports == 2, "both reports stay, linked to the tombstone"
+
+
+async def test_reports_are_deleted_after_a_year(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, member_id = await world.approved_with_apple()
+    old = await report(world, member_id)
+    world.clock.advance(200 * DAY)
+    recent = await report(world, member_id)
+    monkeypatch.setattr("app.modules.membership.service._CLOCK", world.clock)
+    world.clock.advance(166 * DAY)
+    await forget_old_reports(world.session)
+    await world.session.commit()
+    left = await world.session.scalars(text("SELECT id FROM member_reports"))
+    assert list(left) == [recent.id]
+    assert old.id != recent.id

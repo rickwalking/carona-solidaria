@@ -10,16 +10,19 @@ import uuid
 from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from enum import StrEnum
 from http import HTTPStatus
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
+from app.core.system.audit import AuditAction, AuditTarget, Change
 from app.modules.caronas.events import (
     BookingAccepted,
     BookingCancelled,
     BookingDeclined,
+    NoShowReported,
     RideInvited,
     RideOfferCancelled,
     RideOfferChanged,
@@ -29,6 +32,8 @@ from app.modules.caronas.events import (
     SeatRequested,
 )
 from app.modules.caronas.models import (
+    NO_SHOW_ALERT,
+    NO_SHOW_PERIOD,
     RUNNING,
     TRAVEL_WINDOW,
     AlreadyRequestedError,
@@ -80,6 +85,7 @@ from app.modules.caronas.schemas import (
     OfferExport,
     OfferRead,
     OfferUpdate,
+    ReportCreate,
     RequestCreate,
     RequestExport,
     RequestRead,
@@ -99,10 +105,12 @@ from app.modules.events.service import (
 )
 from app.modules.membership.service import (
     CurrentMember,
+    MemberBlockedMember,
     MemberCard,
     MemberDirectory,
     MemberSuspended,
     PersonalData,
+    SafetyService,
 )
 from app.shared.clock import Clock, SystemClock, local_date
 from app.shared.geo import GeoPoint
@@ -115,11 +123,15 @@ __all__ = [
     "BookingDeclined",
     "BookingParties",
     "BookingStatus",
+    "CaronasModeration",
     "CaronasService",
     "Matches",
+    "NoShowReported",
     "Party",
     "RideDirectory",
     "RideInvited",
+    "RideKind",
+    "RideNotes",
     "RideOfferCancelled",
     "RideOfferChanged",
     "RideOfferCreated",
@@ -128,10 +140,12 @@ __all__ = [
     "SeatRequested",
     "check_commitments",
     "check_exact_points",
+    "complete_bookings",
     "delete_nearby_records",
     "expire_exact_points",
     "expire_pending_bookings",
     "on_event_cancelled",
+    "on_member_blocked",
     "on_member_suspended",
 ]
 
@@ -210,11 +224,12 @@ class CaronasService:
         events: EventsService,
         catalog: EventCatalog,
         members: MemberDirectory,
+        safety: SafetyService,
         clock: Clock,
         max_pickup_distance_m: float,
     ) -> None:
         self._repository, self._events, self._catalog = repository, events, catalog
-        self._members, self._clock = members, clock
+        self._members, self._safety, self._clock = members, safety, clock
         self._max_pickup_distance_m = max_pickup_distance_m
 
     # --- guards -------------------------------------------------------------------------
@@ -225,6 +240,7 @@ class CaronasService:
         event_id: uuid.UUID,
         *,
         counterpart_id: uuid.UUID | None = None,
+        bystander_id: uuid.UUID | None = None,
         unavailable: type[AppError] = OfferNotFoundError,
         find_requests: Callable[[], Awaitable[Collection[uuid.UUID]]] | None = None,
         find_offers: Callable[[], Awaitable[Collection[uuid.UUID]]] | None = None,
@@ -235,7 +251,8 @@ class CaronasService:
 
         With a `counterpart_id`, the change needs the other person too: `unavailable` is
         raised if they cannot ride, or if the two are blocked. It looks as if the ride did
-        not exist, so nobody learns of a block (EC-M1).
+        not exist, so nobody learns of a block (EC-M1). A `bystander_id` is locked with the
+        members, and nothing about them is checked.
 
         The changes of one member run one after the other. So `find_requests` and
         `find_offers`, which run after that lock, miss nothing that another change is adding.
@@ -245,7 +262,7 @@ class CaronasService:
             event = await self._events.require_open(event_id, is_test=actor.is_test, grace=grace)
         except EventClosedError as closed:
             event = closed  # Raised below: before that, a hidden ride must look missing.
-        ids = {actor.id} if counterpart_id is None else {actor.id, counterpart_id}
+        ids = {actor.id} | {other for other in (counterpart_id, bystander_id) if other}
         members = await self._members.lock_for_rides(ids)
         members[actor.id].check_can_ride()
         if members[actor.id].is_test != actor.is_test:
@@ -405,7 +422,11 @@ class CaronasService:
             )
             offer = guarded.offers[offer_id]
             only_way_back = self._check_can_end(guarded.event, offer.direction)
-            offer.cancel(self._clock.now(), only_way_back=only_way_back)
+            offer.cancel(
+                self._clock.now(),
+                only_way_back=only_way_back,
+                event_starts_at=guarded.event.starts_at,
+            )
             await self._publish([offer])
 
         await self._repository.run(change)
@@ -575,7 +596,7 @@ class CaronasService:
             booking = find_booking(offer.bookings, booking_id)
             if booking.initiated_by is not by and booking.status in UNANSWERED:
                 await self._check_can_ride(*ride)
-            offer.accept(booking, by, now)
+            offer.accept(booking, by, now, event_starts_at=guarded.event.starts_at)
             for request in guarded.requests.values():
                 request.mark_matched()
             for other in guarded.offers.values():
@@ -586,32 +607,102 @@ class CaronasService:
         return await self._repository.run(change)
 
     async def decline(self, member: CurrentMember, booking_id: uuid.UUID) -> BookingRead:
-        return await self._end_booking(member, booking_id, RideOffer.decline)
+        return await self._end_booking(member, booking_id, cancel=False)
 
     async def cancel_booking(self, member: CurrentMember, booking_id: uuid.UUID) -> BookingRead:
-        return await self._end_booking(member, booking_id, RideOffer.cancel_booking)
+        return await self._end_booking(member, booking_id, cancel=True)
 
     async def _end_booking(
-        self,
-        member: CurrentMember,
-        booking_id: uuid.UUID,
-        end: Callable[[RideOffer, Booking, Party, datetime], None],
+        self, member: CurrentMember, booking_id: uuid.UUID, *, cancel: bool
     ) -> BookingRead:
-        """It does not need the other party, who may be suspended or blocked by now."""
+        """It does not need the other party, who may be suspended or blocked by now. Leaving
+        somebody of a block, either way, before the departure is no late cancellation: the
+        other party is locked to read it, and no answer depends on it."""
 
         async def change() -> BookingRead:
             ref, by = await self._own_booking(member, booking_id)
+            other = _other(ref, by)
             guarded = await self.acquire_ride_guards(
-                member, ref.event_id, find_offers=_ids(ref.offer_id), grace=TRAVEL_WINDOW
+                member,
+                ref.event_id,
+                bystander_id=other,
+                find_offers=_ids(ref.offer_id),
+                grace=TRAVEL_WINDOW,
             )
             self._check_can_end(guarded.event, ref.direction)
-            offer = guarded.offers[ref.offer_id]
+            offer, now = guarded.offers[ref.offer_id], self._clock.now()
             booking = find_booking(offer.bookings, booking_id)
-            end(offer, booking, by, self._clock.now())
+            if not cancel:
+                offer.decline(booking, by, now)
+            else:
+                blocked = await self._members.are_blocked(member.id, other)
+                offer.cancel_booking(
+                    booking, by, now, excused=blocked, event_starts_at=guarded.event.starts_at
+                )
             await self._publish([offer])
             return await self._booking_to_read(offer, booking, by)
 
         return await self._repository.run(change)
+
+    async def mark_no_show(self, member: CurrentMember, booking_id: uuid.UUID) -> None:
+        """The member says that the other party of an accepted booking did not come. The
+        answer is the same whether this mark counted or one was there already, and nobody but
+        coordinators learns of it (EC-B8)."""
+
+        async def change() -> None:
+            ref, by = await self._own_booking(member, booking_id)
+            # The other party need not be able to ride: a block or a suspension does not undo a
+            # ride. They are locked, so that two marks of them on other rides count each other.
+            guarded = await self.acquire_ride_guards(
+                member,
+                ref.event_id,
+                bystander_id=_other(ref, by),
+                find_offers=_ids(ref.offer_id),
+                grace=TRAVEL_WINDOW,
+            )
+            offer, now = guarded.offers[ref.offer_id], self._clock.now()
+            booking = find_booking(offer.bookings, booking_id)
+            if offer.mark_no_show(booking, by, now, guarded.event.ends_at):
+                await self._repository.flush()
+                missing = _other(ref, by)
+                counts = await self._repository.no_shows(
+                    [missing], now - NO_SHOW_PERIOD, is_test=booking.is_test
+                )
+                count = counts.get(missing, 0)
+                if count >= NO_SHOW_ALERT:
+                    alert = NoShowReported(member_id=missing, booking_id=booking_id)
+                    await self._repository.publish([alert])
+
+        await self._repository.run(change)
+
+    # --- safety: from a booking, because another member is never an id (CS-010) ------------
+
+    async def block_counterpart(self, member: CurrentMember, booking_id: uuid.UUID) -> None:
+        """Block the other party of any booking of the member's, whatever its status and
+        whoever blocked whom before. Blocking again changes nothing and answers the same."""
+
+        async def change() -> None:
+            ref, by = await self._own_booking(member, booking_id)
+            await self._safety.block(member.id, _other(ref, by))
+
+        await self._repository.run(change)
+
+    async def report_counterpart(
+        self, member: CurrentMember, booking_id: uuid.UUID, data: ReportCreate
+    ) -> None:
+        """Report the other party of any booking of the member's to the coordinators."""
+
+        async def change() -> None:
+            ref, by = await self._own_booking(member, booking_id)
+            await self._safety.report(
+                member.id,
+                _other(ref, by),
+                booking_id=booking_id,
+                reason=data.reason,
+                details=data.details,
+            )
+
+        await self._repository.run(change)
 
     async def _own_booking(
         self, member: CurrentMember, booking_id: uuid.UUID
@@ -814,6 +905,10 @@ class CaronasService:
             await self._repository.publish(ride.pull_events())
 
 
+def _other(ref: BookingRef, by: Party) -> uuid.UUID:
+    return ref.passenger_id if by is Party.DRIVER else ref.driver_id
+
+
 def _ids(*ids: uuid.UUID) -> Callable[[], Awaitable[Collection[uuid.UUID]]]:
     async def known() -> Collection[uuid.UUID]:
         return ids
@@ -897,6 +992,7 @@ def _offer_to_read(
         seats_taken=offer.seats_taken,
         vehicle_description=offer.vehicle_description,
         notes=offer.notes,
+        notes_hidden=offer.notes_hidden,
         status=offer.status,
         created_at=offer.created_at,
         bookings=[
@@ -1030,6 +1126,103 @@ def _parties(offer: RideOffer, booking: Booking) -> BookingParties:
     )
 
 
+# --- coordinators (the admin console, CS-006, calls these) --------------------------------
+
+
+class RideKind(StrEnum):
+    OFFER = "offer"
+    REQUEST = "request"
+
+
+_RIDES: dict[RideKind, type[RideOffer | RideRequest]] = {
+    RideKind.OFFER: RideOffer,
+    RideKind.REQUEST: RideRequest,
+}
+
+
+@dataclass(frozen=True, slots=True)
+class RideNotes:
+    """The notes of an offer or a request, for coordinators."""
+
+    kind: RideKind
+    id: uuid.UUID
+    author_id: uuid.UUID
+    is_test: bool
+    notes: str | None
+    notes_hidden: bool
+
+
+class CaronasModeration:
+    """What coordinators do with rides: hide notes, and read the no-show counts that members
+    never see. Every change returns the `Change` that the console audits with it."""
+
+    def __init__(
+        self, repository: CaronasRepository, members: MemberDirectory, clock: Clock
+    ) -> None:
+        self._repository, self._members, self._clock = repository, members, clock
+
+    @classmethod
+    def on(cls, session: AsyncSession, clock: Clock) -> CaronasModeration:
+        return cls(CaronasRepository(session), MemberDirectory.on(session), clock)
+
+    async def set_notes_hidden(
+        self, kind: RideKind, ride_id: uuid.UUID, by: uuid.UUID, *, hidden: bool
+    ) -> Change:
+        """Hide the notes of an offer or a request from other members, or show them again."""
+        model = _RIDES[kind]
+        is_test = await self._repository.cohort_of(model, ride_id)
+        if is_test is None:
+            raise _NOT_FOUND[kind]
+        # Lock order: members, requests, offers (plan section 4).
+        await self._members.lock_coordinator(by, is_test=is_test)
+        if kind is RideKind.OFFER:
+            ride: RideOffer | RideRequest = (await self._repository.lock_offers([ride_id]))[ride_id]
+        else:
+            ride = (await self._repository.lock_requests([ride_id]))[ride_id]
+        changed = ride.hide_notes(by, self._clock.now()) if hidden else ride.show_notes()
+        if not changed:
+            raise NotesUnchangedError
+        await self._repository.commit()
+        action = AuditAction.NOTES_HIDDEN if hidden else AuditAction.NOTES_SHOWN
+        return Change(action, _TARGETS[kind], ride_id)
+
+    async def notes_of(
+        self, kind: RideKind, ride_id: uuid.UUID, cohorts: Collection[bool]
+    ) -> RideNotes:
+        ride = await self._repository.find_ride(_RIDES[kind], ride_id)
+        if ride is None or ride.is_test not in cohorts:
+            raise _NOT_FOUND[kind]
+        author = ride.driver_id if isinstance(ride, RideOffer) else ride.passenger_id
+        return RideNotes(kind, ride.id, author, ride.is_test, ride.notes, ride.notes_hidden)
+
+    async def rides_of_booking(
+        self, booking_id: uuid.UUID, cohorts: Collection[bool]
+    ) -> tuple[uuid.UUID, uuid.UUID | None] | None:
+        """The offer and the request of a booking, if a coordinator of these cohorts may see
+        them."""
+        return await self._repository.rides_of_booking(booking_id, cohorts)
+
+    async def no_show_count(self, member_id: uuid.UUID, *, is_test: bool) -> int:
+        """No-shows of the last `NO_SHOW_PERIOD`. Only the console calls it."""
+        since = self._clock.now() - NO_SHOW_PERIOD
+        counts = await self._repository.no_shows([member_id], since, is_test=is_test)
+        return counts.get(member_id, 0)
+
+
+class NotesUnchangedError(AppError):
+    """They were hidden, or shown, already."""
+
+    status = HTTPStatus.CONFLICT
+    code = "notes-unchanged"
+
+
+_NOT_FOUND: dict[RideKind, type[AppError]] = {
+    RideKind.OFFER: OfferNotFoundError,
+    RideKind.REQUEST: RequestNotFoundError,
+}
+_TARGETS = {RideKind.OFFER: AuditTarget.OFFER, RideKind.REQUEST: AuditTarget.REQUEST}
+
+
 # --- worker: clean-up and periodic tasks -------------------------------------------------
 # No new ride can appear meanwhile: the guards refuse them since the change that is being
 # cleaned up. All of these do nothing the second time.
@@ -1076,12 +1269,67 @@ async def _end_rides_of(session: AsyncSession, member_id: uuid.UUID, now: dateti
     for offer in (await repository.lock_offers(offer_ids)).values():
         if offer.driver_id == member_id:
             if offer.status in RUNNING:
-                offer.cancel(now, only_way_back=offer.event_id not in unfinished)
+                # Suspended or leaving the app: not a late cancellation of theirs.
+                offer.cancel(now, only_way_back=offer.event_id not in unfinished, counts=False)
         else:
             for booking in offer.bookings:
                 if booking.passenger_id == member_id and booking.is_active:
-                    offer.cancel_booking(booking, Party.PASSENGER, now)
+                    offer.cancel_booking(booking, Party.PASSENGER, now, counts=False)
         await repository.publish(offer.pull_events())
+
+
+async def on_member_blocked(session: AsyncSession, event: MemberBlockedMember) -> None:
+    """End the bookings between the two that have not departed, as if the blocker had left
+    them, and never as a late cancellation. Accepted rides that have departed stay."""
+    blocker, blocked = event.blocker_id, event.blocked_id
+    members = MemberDirectory.on(session)
+    await members.lock_for_rides([blocker, blocked])
+    if not await members.are_blocked(blocker, blocked):
+        return  # Unblocked meanwhile.
+    repository, now = CaronasRepository(session), _CLOCK.now()
+    catalog, event_ids = EventCatalog.on(session, _CLOCK), await repository.event_ids_of(blocker)
+    unfinished = await catalog.unfinished(event_ids)
+    offer_ids = await repository.offers_between(
+        blocker,
+        blocked,
+        unfinished,
+        returning=await catalog.unfinished(event_ids, grace=TRAVEL_WINDOW),
+    )
+    for offer in (await repository.lock_offers(offer_ids)).values():
+        # A ride under way or over stays as it was: its no-show can still be marked, and
+        # leaving it is the member's own, flagged choice.
+        for booking in offer.bookings:
+            pair = {offer.driver_id, booking.passenger_id} == {blocker, blocked}
+            departed = offer.departure_of(booking) <= now
+            kept = departed and booking.status is BookingStatus.ACCEPTED
+            if pair and booking.is_active and not kept:
+                by = Party.DRIVER if offer.driver_id == blocker else Party.PASSENGER
+                # Protecting oneself is not a late cancellation.
+                offer.cancel_booking(booking, by, now, counts=False)
+        await repository.publish(offer.pull_events())
+
+
+# Offers per run: a run must end well within the worker's 5 minutes.
+COMPLETION_BATCH = 200
+
+
+async def complete_bookings(session: AsyncSession) -> None:
+    """Periodic task: `TRAVEL_WINDOW` after an event's end the no-show window is over, and its
+    accepted bookings and running offers are completed (EC-B8). Bookings are chosen by their
+    own status, never by their offer's. Takes the ride locks, members first, and commits per
+    offer."""
+    repository = CaronasRepository(session)
+    members, catalog = MemberDirectory.on(session), EventCatalog.on(session, _CLOCK)
+    event_ids = await repository.events_to_complete()
+    going_on = set(await catalog.unfinished(event_ids, grace=TRAVEL_WINDOW))
+    over = [event_id for event_id in event_ids if event_id not in going_on]
+    if not over:
+        return
+    for offer_id in await repository.offers_to_complete(over, COMPLETION_BATCH):
+        await members.lock_for_rides(await repository.people_of(offer_id))
+        for offer in (await repository.lock_offers([offer_id])).values():
+            offer.complete()
+        await repository.commit()
 
 
 async def expire_pending_bookings(session: AsyncSession) -> None:

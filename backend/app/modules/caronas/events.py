@@ -60,3 +60,11 @@ class SearchLimitReached(DomainEvent):
 
     member_id: uuid.UUID
     church_event_id: uuid.UUID
+
+
+class NoShowReported(DomainEvent):
+    """A member was marked as a no-show for the second time or more in `NO_SHOW_PERIOD`.
+    Coordinators are told; nobody else ever learns the count."""
+
+    member_id: uuid.UUID
+    booking_id: uuid.UUID

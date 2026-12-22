@@ -20,7 +20,7 @@ from app.modules.membership.models import (
     SuspensionReason,
 )
 from app.modules.membership.schemas import OnboardingCreate, SessionRead
-from app.modules.membership.service import MembershipService
+from app.modules.membership.service import CheckReturningMember, MembershipService
 from app.shared.clock import local_date
 from tests.helpers.clock import FakeClock
 from tests.helpers.membership import FakeRepository, make_member
@@ -79,6 +79,12 @@ async def test_first_sign_in_creates_a_pending_member() -> None:
     (token,) = world.repository.tokens
     assert session.refresh_token.encode() not in token.token_hash
     assert token.expires_at - token.created_at == timedelta(days=30)
+    # The worker compares the new account with reported purged members (CS-010).
+    (check,) = world.repository.messages
+    assert isinstance(check, CheckReturningMember)
+    assert check.member_id == member.id
+    await world.google()
+    assert len(world.repository.messages) == 1, "only a new account is compared"
 
 
 async def test_same_subject_is_the_same_member_and_email_never_links_accounts() -> None:
@@ -106,6 +112,7 @@ async def test_concurrent_first_sign_ins_end_in_one_member() -> None:
     identity = Identity(provider=Provider.GOOGLE, subject="subject-1")
     world.repository.concurrent_sign_up = (winner, identity)
     assert await world.member_of(await world.google()) is winner
+    assert world.repository.messages == [], "the winner's sign-in publishes the check"
 
 
 async def test_provider_without_credentials_is_unavailable() -> None:
@@ -320,7 +327,7 @@ async def test_withdrawing_church_membership_suspends_and_ends_every_session() -
     member = await world.member_of(first)
     await world.service.onboard(member.id, onboarding())
     member.status = APPROVED
-    world.repository.messages.clear()
+    world.repository.messages.clear()  # The first sign-in's `CheckReturningMember`.
 
     await world.service.withdraw_consent(member.id, ConsentKind.CHURCH_MEMBERSHIP)
     assert (member.status, member.suspension_reason) == (

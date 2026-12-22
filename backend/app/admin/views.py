@@ -16,8 +16,10 @@ from app.admin.routing import Context, action, page
 from app.admin.session import SESSION_COOKIE, FreshAuthNotConfirmedError, redirect, signed_out
 from app.core.errors import AppError
 from app.core.system.audit import AuditAction, AuditTarget, Change, list_entries
+from app.modules.caronas.service import RideKind
 from app.modules.events.schemas import EventCreate, ManagedEvent
 from app.modules.membership.models import MemberStatus, Role
+from app.modules.membership.service import ReportStatus
 from app.shared.clock import LOCAL_TIME
 from app.shared.queues import Queue
 from app.worker.dead_letters import DeadLetterNotFoundError
@@ -82,7 +84,19 @@ class MembersView(BaseView):
     @page("/members/{member_id:uuid}")
     async def show(self, ctx: Context) -> Response:
         member = await ctx.console.review(_member_id(ctx), ctx.operator)
-        return await ctx.render("member", member=member, roles=list(Role))
+        # Reports and no-shows are for coordinators only (CS-010). A returning member's reports
+        # are the ones about the purged account that they signed in as.
+        about = [member.id, *([member.recognized_as] if member.recognized_as else [])]
+        reports, _ = await ctx.safety.list_reports(ctx.operator, None, None, PAGE_SIZE, about=about)
+        # Nobody reads their own: it would tell who marked them.
+        no_shows = (
+            None
+            if member.id == ctx.operator.id
+            else await ctx.moderation.no_show_count(member.id, is_test=member.is_test)
+        )
+        return await ctx.render(
+            "member", member=member, roles=list(Role), reports=reports, no_shows=no_shows
+        )
 
     @page("/members/{member_id:uuid}/deletion", fresh=True)
     async def confirm_deletion(self, ctx: Context) -> Response:
@@ -131,6 +145,102 @@ class MembersView(BaseView):
     @action("/members/{member_id:uuid}/revoke-sessions", back=MEMBER, admin_only=True)
     async def revoke_sessions(self, ctx: Context) -> Change:
         return await ctx.console.revoke_sessions(_member_id(ctx), ctx.operator.id)
+
+
+REPORT = "/admin/reports/{report_id}"
+REPORT_STATUSES = list(ReportStatus)
+
+
+class ReportsView(BaseView):
+    """Reports between members (CS-010). Only coordinators ever read them."""
+
+    name = "reports"
+
+    @page("/reports")
+    async def list(self, ctx: Context) -> Response:
+        asked = ctx.request.query_params.get("status", ReportStatus.OPEN)
+        status = ReportStatus(asked) if asked in ReportStatus else ReportStatus.OPEN
+        reports, cursor = await ctx.safety.list_reports(
+            ctx.operator, status, ctx.request.query_params.get("cursor"), PAGE_SIZE
+        )
+        return await ctx.render(
+            "reports", reports=reports, cursor=cursor, status=status, statuses=REPORT_STATUSES
+        )
+
+    @page("/reports/{report_id:uuid}")
+    async def show(self, ctx: Context) -> Response:
+        report = await ctx.safety.get_report(_report_id(ctx), ctx.operator)
+        rides = None
+        if report.booking_id:
+            rides = await ctx.moderation.rides_of_booking(report.booking_id, ctx.operator.cohorts)
+        return await ctx.render("report", report=report, rides=rides)
+
+    @action("/reports/{report_id:uuid}/review", back=REPORT)
+    async def review(self, ctx: Context) -> Change:
+        return await ctx.safety.review_report(
+            _report_id(ctx), ctx.operator.id, ReportStatus.REVIEWED
+        )
+
+    # A fresh sign-in: acting on a report is high-impact (plan, OPEN-6).
+    @action("/reports/{report_id:uuid}/action", back=REPORT, fresh=True)
+    async def act(self, ctx: Context) -> Change:
+        return await ctx.safety.review_report(
+            _report_id(ctx), ctx.operator.id, ReportStatus.ACTIONED
+        )
+
+
+OFFER = "/admin/offers/{offer_id}"
+REQUEST = "/admin/requests/{request_id}"
+
+
+class RidesView(BaseView):
+    """The notes of an offer or a request, which coordinators may hide (CS-010)."""
+
+    name = "rides"
+
+    @page("/offers/{offer_id:uuid}")
+    async def offer(self, ctx: Context) -> Response:
+        notes = await ctx.moderation.notes_of(RideKind.OFFER, _ride_id(ctx), ctx.operator.cohorts)
+        return await ctx.render("ride_notes", ride=notes, path=OFFER.format(offer_id=notes.id))
+
+    @page("/requests/{request_id:uuid}")
+    async def request(self, ctx: Context) -> Response:
+        notes = await ctx.moderation.notes_of(RideKind.REQUEST, _ride_id(ctx), ctx.operator.cohorts)
+        path = REQUEST.format(request_id=notes.id)
+        return await ctx.render("ride_notes", ride=notes, path=path)
+
+    @action("/offers/{offer_id:uuid}/notes/hide", back=OFFER)
+    async def hide_offer_notes(self, ctx: Context) -> Change:
+        return await self._notes(ctx, RideKind.OFFER, hidden=True)
+
+    @action("/offers/{offer_id:uuid}/notes/show", back=OFFER)
+    async def show_offer_notes(self, ctx: Context) -> Change:
+        return await self._notes(ctx, RideKind.OFFER, hidden=False)
+
+    @action("/requests/{request_id:uuid}/notes/hide", back=REQUEST)
+    async def hide_request_notes(self, ctx: Context) -> Change:
+        return await self._notes(ctx, RideKind.REQUEST, hidden=True)
+
+    @action("/requests/{request_id:uuid}/notes/show", back=REQUEST)
+    async def show_request_notes(self, ctx: Context) -> Change:
+        return await self._notes(ctx, RideKind.REQUEST, hidden=False)
+
+    @staticmethod
+    async def _notes(ctx: Context, kind: RideKind, *, hidden: bool) -> Change:
+        return await ctx.moderation.set_notes_hidden(
+            kind, _ride_id(ctx), ctx.operator.id, hidden=hidden
+        )
+
+
+def _report_id(ctx: Context) -> uuid.UUID:
+    report_id: uuid.UUID = ctx.request.path_params["report_id"]
+    return report_id
+
+
+def _ride_id(ctx: Context) -> uuid.UUID:
+    params = ctx.request.path_params
+    ride_id: uuid.UUID = params.get("offer_id") or params["request_id"]
+    return ride_id
 
 
 class InvalidFormError(AppError):
@@ -332,4 +442,4 @@ class AuditView(BaseView):
         return await ctx.render("audit", entries=entries, cursor=cursor)
 
 
-VIEWS = (HomeView, MembersView, EventsView, DeadLettersView, AuditView)
+VIEWS = (HomeView, MembersView, ReportsView, RidesView, EventsView, DeadLettersView, AuditView)

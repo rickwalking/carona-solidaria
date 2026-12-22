@@ -7,11 +7,14 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from app.core.identity import Provider
+from app.core.pagination import Page
 from app.core.settings import ConsentVersion
 from app.modules.membership.models import (
     ConsentKind,
     MemberStatus,
     PhoneNumber,
+    ReportReason,
+    ReportStatus,
     Role,
     SuspensionReason,
 )
@@ -215,3 +218,61 @@ class MemberReview(BaseModel):
     email: str | None
     providers: list[Provider]
     same_phone: list[MemberRow]
+    recognized_as: uuid.UUID | None = Field(
+        description="The purged account of a reported member that this one signed in as."
+    )
+
+
+class ReportRow(BaseModel):
+    """A report, for coordinators. A name is null once its account was purged."""
+
+    id: uuid.UUID
+    created_at: datetime
+    reason: ReportReason
+    status: ReportStatus
+    is_test: bool
+    reporter_id: uuid.UUID
+    reporter_name: str | None
+    reported_id: uuid.UUID
+    reported_name: str | None
+
+
+class ReportReview(ReportRow):
+    """One report, with what the reporter wrote and the booking it is about."""
+
+    details: str | None
+    booking_id: uuid.UUID | None
+    reviewed_at: datetime | None
+    reviewer_name: str | None
+
+
+class BlockRead(BaseModel):
+    """A member that the caller blocked."""
+
+    member_id: uuid.UUID = Field(description="For `DELETE /members/{member_id}/block`.")
+    first_name: str | None = Field(description="Null once the account was deleted.")
+    blocked_at: datetime
+
+
+class BlockPage(Page[BlockRead]):
+    """Newest first."""
+
+
+class BlockExport(BaseModel):
+    member_id: uuid.UUID
+    blocked_at: datetime
+
+
+class ReportExport(_FromRow):
+    """A report that the member filed. What coordinators did with it is not part of it."""
+
+    id: uuid.UUID
+    booking_id: uuid.UUID | None
+    reason: ReportReason
+    details: str | None
+    created_at: datetime
+
+
+class SafetyExport(BaseModel):
+    blocks: list[BlockExport]
+    reports: list[ReportExport]

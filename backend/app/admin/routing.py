@@ -21,11 +21,17 @@ from app.admin.session import SESSION_COOKIE, actor, read_form, redirect, to_log
 from app.core.db import session_scope
 from app.core.errors import AppError
 from app.core.system.audit import AuditAction, Change, record
+from app.modules.caronas.service import CaronasModeration
 from app.modules.events.deps import get_events_service
 from app.modules.events.service import EventsService
 from app.modules.membership.deps import get_console_service, get_membership_service
 from app.modules.membership.models import NotAnAdminError
-from app.modules.membership.service import ConsoleService, MembershipService, Operator
+from app.modules.membership.service import (
+    ConsoleService,
+    MembershipService,
+    Operator,
+    SafetyService,
+)
 from app.worker.dead_letters import DeadLetterService
 
 
@@ -58,6 +64,8 @@ class Context:
     console: ConsoleService
     events: EventsService
     dead_letters: DeadLetterService
+    safety: SafetyService
+    moderation: CaronasModeration
     session: Any  # Only to hand it on: the console runs no queries of its own.
 
     async def render(
@@ -102,6 +110,8 @@ async def _context(request: Request, session: Any) -> Context:
         get_console_service(request, session),
         await get_events_service(request, session, membership),
         DeadLetterService(session),
+        SafetyService.on(session, request.app.state.auth.clock),
+        CaronasModeration.on(session, request.app.state.auth.clock),
         session,
     )
 

@@ -259,6 +259,7 @@ export const getCreateOfferResponseMock = (
   event_id: faker.string.uuid(),
   id: faker.string.uuid(),
   notes: faker.helpers.arrayElement([faker.string.alpha({ length: { min: 10, max: 20 } }), null]),
+  notes_hidden: faker.datatype.boolean(),
   origin_area_point: {
     lat: faker.number.float({ fractionDigits: 2 }),
     lng: faker.number.float({ fractionDigits: 2 }),
@@ -304,6 +305,7 @@ export const getCreateRequestResponseMock = (
   event_id: faker.string.uuid(),
   id: faker.string.uuid(),
   notes: faker.helpers.arrayElement([faker.string.alpha({ length: { min: 10, max: 20 } }), null]),
+  notes_hidden: faker.datatype.boolean(),
   pickup_area_point: {
     lat: faker.number.float({ fractionDigits: 2 }),
     lng: faker.number.float({ fractionDigits: 2 }),
@@ -466,6 +468,7 @@ export const getListMyRidesResponseMock = (
           faker.string.alpha({ length: { min: 10, max: 20 } }),
           null,
         ]),
+        notes_hidden: faker.datatype.boolean(),
         origin_area_point: {
           lat: faker.number.float({ fractionDigits: 2 }),
           lng: faker.number.float({ fractionDigits: 2 }),
@@ -487,6 +490,7 @@ export const getListMyRidesResponseMock = (
           faker.string.alpha({ length: { min: 10, max: 20 } }),
           null,
         ]),
+        notes_hidden: faker.datatype.boolean(),
         pickup_area_point: {
           lat: faker.number.float({ fractionDigits: 2 }),
           lng: faker.number.float({ fractionDigits: 2 }),
@@ -550,6 +554,7 @@ export const getUpdateOfferResponseMock = (
   event_id: faker.string.uuid(),
   id: faker.string.uuid(),
   notes: faker.helpers.arrayElement([faker.string.alpha({ length: { min: 10, max: 20 } }), null]),
+  notes_hidden: faker.datatype.boolean(),
   origin_area_point: {
     lat: faker.number.float({ fractionDigits: 2 }),
     lng: faker.number.float({ fractionDigits: 2 }),

@@ -8,7 +8,7 @@ from app.core.system.audit import export_actor_entries, forget_actor
 from app.core.system.idempotency import export_member_answers, purge_member_answers
 from app.modules.caronas import service as caronas
 from app.modules.events import service as events
-from app.modules.membership.service import ADMIN_SESSIONS, PersonalData
+from app.modules.membership.service import ADMIN_SESSIONS, SAFETY_DATA, PersonalData
 from app.modules.notifications import service as notifications
 
 # The stored answers of `Idempotency-Key` requests. They live for 24 hours.
@@ -24,6 +24,7 @@ def build_holders() -> tuple[PersonalData, ...]:
     return (
         RECENT_REQUESTS,
         ADMIN_SESSIONS,
+        SAFETY_DATA,
         AUDIT_LOG,
         events.PERSONAL_DATA,
         caronas.PERSONAL_DATA,

@@ -24,6 +24,7 @@ from app.modules.caronas.schemas import (
     OfferCreate,
     OfferRead,
     OfferUpdate,
+    ReportCreate,
     RequestCreate,
     RequestRead,
     RevealRead,
@@ -336,6 +337,56 @@ async def cancel_booking(
 
     Possible until 24 h after the event has ended if there is a way back."""
     return await caronas.cancel_booking(member, booking_id)
+
+
+@router.post(
+    "/bookings/{booking_id}/no-show",
+    operation_id="markNoShow",
+    status_code=HTTPStatus.NO_CONTENT,
+    dependencies=MUTATION,
+    responses=_errors(
+        "`booking-not-found`",
+        "`event-closed`, `no-show-too-early` or `invalid-booking-transition`",
+    ),
+)
+async def mark_no_show(booking_id: uuid.UUID, member: ApprovedUser, caronas: Caronas) -> None:
+    """Say that the other party of an accepted booking did not come: from its departure until
+    24 h after the event ends. One mark per booking, by either party; the answer is the same
+    when there is one already. Only coordinators see the marks."""
+    await caronas.mark_no_show(member, booking_id)
+
+
+# --- safety: from a booking, because another member is never an id ------------------------
+
+
+@router.post(
+    "/bookings/{booking_id}/block",
+    operation_id="blockCounterpart",
+    status_code=HTTPStatus.NO_CONTENT,
+    dependencies=MUTATION,
+    responses=_errors("`booking-not-found`"),
+)
+async def block_counterpart(booking_id: uuid.UUID, member: ApprovedUser, caronas: Caronas) -> None:
+    """Block the other party of any booking of the caller's, whatever its status. The two then
+    never see each other's rides, and their bookings that are not over end. The other person
+    is not told. Blocking again answers the same."""
+    await caronas.block_counterpart(member, booking_id)
+
+
+@router.post(
+    "/bookings/{booking_id}/reports",
+    operation_id="reportCounterpart",
+    status_code=HTTPStatus.NO_CONTENT,
+    dependencies=MUTATION,
+    responses=_errors("`booking-not-found`")
+    | {429: problem_doc("`report-limit` (10 reports a day) or `rate-limited`")},
+)
+async def report_counterpart(
+    booking_id: uuid.UUID, body: ReportCreate, member: ApprovedUser, caronas: Caronas
+) -> None:
+    """Report the other party of any booking of the caller's to the coordinators. Only they
+    read it; the other person is not told."""
+    await caronas.report_counterpart(member, booking_id, body)
 
 
 # --- the member's rides -----------------------------------------------------------------

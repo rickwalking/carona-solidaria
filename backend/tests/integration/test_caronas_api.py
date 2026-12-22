@@ -818,6 +818,11 @@ def test_contract_has_an_exact_point_in_the_reveal_to_the_driver_only() -> None:
                 found |= names(child, seen)
         return found
 
+    # The member's own blocks name the members that the member chose (CS-010).
+    own_blocks = {"BlockRead", "BlockExport"}
+    assert {"member_id"} <= set(schemas["BlockRead"]["properties"])
+    for name in own_blocks:
+        schemas[name] = {"properties": {}}
     in_answers: set[str] = set()
     for path, operations in schema["paths"].items():
         for operation in operations.values():
