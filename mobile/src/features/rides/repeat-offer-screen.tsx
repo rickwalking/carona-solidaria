@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 
 import { repeatOffer } from '@/api/generated/endpoints';
-import type { EventRides, OfferRead } from '@/api/generated/model';
+import type { EventRides } from '@/api/generated/model';
 import {
   closedState,
   DataMessage,
@@ -33,7 +33,13 @@ import { fitsEvent, sameDeparture } from './departure';
 import { useLeaves, useWhen } from './facts';
 import { NoOfferOfMine } from './manage-offer-screen';
 import { useOfferError } from './new-offer-screen';
-import { useKeepOffer, useLast, useOfferToRepeat, useRideAction } from './queries';
+import {
+  useKeepOffer,
+  useLast,
+  useOfferToRepeat,
+  useRideAction,
+  type OfferToRepeat,
+} from './queries';
 import { departureOf, directionsToDrive } from './ride';
 import { toManage, toNewOffer } from './routes';
 import { WayBack } from './way-back';
@@ -45,19 +51,18 @@ export function RepeatOfferScreen() {
   const { t } = useTranslation(['rides', 'events']);
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { mine, waitsFor } = useOfferToRepeat(id);
+  const { old: found, waitsFor } = useOfferToRepeat(id);
   // It can leave the lists while the page is open: they are read again after every try.
-  const old = useLast(mine);
+  const old = useLast(found);
   const events = useEvents();
   const rides = useMyRides();
   const onBack = () => (router.canGoBack() ? router.back() : router.replace('/events'));
-  const offer = old?.offers.find((one) => one.id === id);
-  if (!old || !offer) return <NoOfferOfMine waitsFor={waitsFor} onBack={onBack} />;
+  if (!old) return <NoOfferOfMine waitsFor={waitsFor} onBack={onBack} />;
   if (events.data && rides.data) {
     return (
       <Repeat
         key={id}
-        offer={offer}
+        offer={old.offer}
         from={old.event}
         events={events.data.items}
         rides={rides.data.items}
@@ -82,7 +87,7 @@ export function RepeatOfferScreen() {
 }
 
 interface RepeatProps {
-  offer: OfferRead;
+  offer: OfferToRepeat;
   from: EventRides['event'];
   events: readonly CachedEvent[];
   rides: readonly EventRides[];
@@ -232,7 +237,7 @@ function EventChoice({ events, value, onChange }: EventChoiceProps) {
 }
 
 interface CopiedProps {
-  offer: OfferRead;
+  offer: OfferToRepeat;
   /** The chosen one, and when the copy leaves for it. */
   event: CachedEvent | undefined;
   departure: Date | undefined;

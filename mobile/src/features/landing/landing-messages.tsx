@@ -66,6 +66,11 @@ function AtLanding() {
   useEffect(() => {
     if (isArriving) arrive?.(key);
   }, [isArriving, arrive, key]);
+  // The page stays open below the next one, and must not say it again at the return.
+  const isLeft = isShown && !isFocused;
+  useEffect(() => {
+    if (isLeft) clear?.();
+  }, [isLeft, clear]);
   useEffect(() => {
     if (isShown) toTop();
   }, [isShown, toTop]);
