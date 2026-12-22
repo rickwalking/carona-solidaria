@@ -8,6 +8,8 @@ export interface RawResponse {
   ok: boolean;
   status: number;
   body: string;
+  /** Version of the answer, for a conditional request later. */
+  etag: string | null;
 }
 
 /**
@@ -35,7 +37,8 @@ export async function requestWithTimeout(path: string, init: RequestInit): Promi
       signal: controller.signal,
     });
     const body = await response.text();
-    return { ok: response.ok, status: response.status, body };
+    const etag = response.headers.get('ETag');
+    return { ok: response.ok, status: response.status, body, etag };
   } catch (error) {
     if (timedOut) throw new NetworkError('timeout');
     if (caller?.aborted) throw error;

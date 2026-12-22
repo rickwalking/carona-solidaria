@@ -139,7 +139,7 @@ type = "protected"
 protected_modules = ["app.modules.*.repository"]
 allowed_importers = ["app.modules.*.service", "app.modules.*.deps"]
 
-# The privileged surface (ADR 0012): only `main` mounts it, and it changes data through
+# The privileged surface (ADR 0013): only `main` mounts it, and it changes data through
 # services. The contracts above keep it out of the contexts' repositories.
 [[tool.importlinter.contracts]]
 name = "only main imports the admin console"

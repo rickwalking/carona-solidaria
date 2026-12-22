@@ -11,5 +11,11 @@
   "role-conflict": "Você já está combinado para este trajeto (oferecendo ou indo de carona).",
   "direction-mismatch": "Os trajetos não combinam. Escolha ida, volta ou ida e volta de acordo com a oferta.",
   "location-required": "Diga de onde você costuma sair para ver as caronas perto.",
-  "location-change-limit": "Você já mudou sua região 3 vezes hoje. Tente de novo amanhã."
+  "location-change-limit": "Você já mudou sua região 3 vezes hoje. Tente de novo amanhã.",
+  "ride-gone": "Esta carona não está mais disponível.",
+  "nearby-limit": "Você fez muitas buscas hoje. A lista volta a atualizar amanhã.",
+  "driver": {
+    "offer-full": "Sua carona já está cheia. Para aceitar, cancele outra reserva antes.",
+    "already-booked": "Essa pessoa já conseguiu outra carona para este trajeto."
+  }
 }

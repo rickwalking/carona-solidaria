@@ -1,1 +1,8 @@
-{ "tab": "Perfil", "title": "Perfil" }
+{
+  "tab": "Perfil",
+  "title": "Perfil",
+  "licenses": {
+    "title": "Licenças",
+    "body": "As fontes deste app são livres e seguem a licença abaixo."
+  }
+}

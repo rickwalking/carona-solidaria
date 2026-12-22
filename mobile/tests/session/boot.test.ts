@@ -6,11 +6,11 @@ import { getEnv } from '@/lib/config/env';
 import { queryClient } from '@/lib/query/client';
 import { resolveSession } from '@/lib/session/boot';
 import { signOut } from '@/lib/session/sign-out';
-import { useSessionStore } from '@/lib/session/store';
+import { initialSessionState, useSessionStore } from '@/lib/session/store';
 import { getTokens, resetTokenMemory, saveTokens } from '@/lib/session/tokens';
 
 import { setMockSession } from '../support/env';
-import { meHandler, problem, server, url } from '../support/server';
+import { MEMBER_ID, meHandler, problem, server, url } from '../support/server';
 
 const ME = url('/api/v1/me');
 const state = () => useSessionStore.getState();
@@ -69,12 +69,105 @@ it('starts offline from the last status, and keeps the session', async () => {
   useSessionStore.setState({ status: 'booting' });
   offline();
   await resolveSession();
-  expect(state()).toMatchObject({ status: 'approved', offline: true, tokensPresent: true });
+  expect(state()).toMatchObject({
+    status: 'approved',
+    memberId: MEMBER_ID,
+    offline: true,
+    tokensPresent: true,
+  });
+});
+
+describe('when /me takes long', () => {
+  /** `/me` answers only when the test says so, however slow the machine is. */
+  function holdAnswer(status: string) {
+    let release = () => undefined as void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.get(ME, async () => {
+        await held;
+        return HttpResponse.json({ id: MEMBER_ID, status });
+      }),
+    );
+    return release;
+  }
+
+  it('goes on with the last status after two seconds, and is corrected by the answer', async () => {
+    await signIn();
+    server.use(meHandler('approved'));
+    await resolveSession();
+    useSessionStore.setState(initialSessionState, true);
+    const release = holdAnswer('suspended');
+    const startedAt = Date.now();
+    const running = resolveSession();
+    const seen = new Promise<number>((resolve) => {
+      const stop = useSessionStore.subscribe(() => {
+        stop();
+        resolve(Date.now() - startedAt);
+      });
+    });
+    expect(await seen).toBeGreaterThanOrEqual(1_990);
+    expect(state()).toMatchObject({ status: 'approved', memberId: MEMBER_ID, offline: false });
+    release();
+    await running;
+    expect(state().status).toBe('suspended');
+  }, 30_000);
+
+  it.each([
+    ['a sign-out', 'anonymous'],
+    ['the answer', 'suspended'],
+  ])(
+    'does not put the last status over %s that came meanwhile',
+    async (what, status) => {
+      await signIn();
+      server.use(meHandler('approved'));
+      await resolveSession();
+      useSessionStore.setState(initialSessionState, true);
+      const release = holdAnswer('suspended');
+      let readStorage = (_stored: string) => undefined as void;
+      const stored = (await AsyncStorage.getItem('session.member.v1')) ?? '';
+      const reading = new Promise<void>((started) => {
+        jest.mocked(AsyncStorage.getItem).mockImplementationOnce(() => {
+          started();
+          return new Promise<string>((resolve) => {
+            readStorage = resolve;
+          });
+        });
+      });
+      const running = resolveSession();
+      await reading;
+      if (what === 'a sign-out') {
+        await signOut('user');
+      } else {
+        release();
+        await running;
+      }
+      readStorage(stored);
+      await delay(20);
+      expect(state().status).toBe(status);
+      release();
+      await running;
+      expect(state().status).toBe(status);
+    },
+    30_000,
+  );
+
+  it('keeps waiting when no status is known', async () => {
+    await signIn();
+    const release = holdAnswer('approved');
+    const running = resolveSession();
+    await delay(2_200);
+    expect(state().status).toBe('booting');
+    release();
+    await running;
+    expect(state().status).toBe('approved');
+  }, 30_000);
 });
 
 it('shows sign-in when offline with no known status', async () => {
   await signIn();
-  await AsyncStorage.setItem('session.status.v1', 'nonsense');
+  await AsyncStorage.setItem('session.member.v1', 'nonsense');
   offline();
   await resolveSession();
   expect(state()).toMatchObject({ status: 'anonymous', offline: true, tokensPresent: true });
@@ -93,7 +186,7 @@ it('ignores an answer that arrives after signing out', async () => {
   server.use(
     http.get(ME, async () => {
       await delay(30);
-      return HttpResponse.json({ status: 'approved' });
+      return HttpResponse.json({ id: MEMBER_ID, status: 'approved' });
     }),
   );
   const running = resolveSession();
@@ -110,7 +203,7 @@ it('reads /me again when asked while a read is running', async () => {
     http.get(ME, async () => {
       const status = answers.shift();
       await delay(20);
-      return HttpResponse.json({ status });
+      return HttpResponse.json({ id: MEMBER_ID, status });
     }),
   );
   await Promise.all([resolveSession(), resolveSession(), resolveSession()]);
@@ -158,6 +251,33 @@ it.each([1, 2])('does not come back after a sign-out whose delete failed %i time
   await expect(SecureStore.getItemAsync('session.v1')).resolves.toBe(n === 1 ? null : '');
   resetTokenMemory();
   await expect(getTokens()).resolves.toBeNull();
+});
+
+it.each([
+  [true, false, true],
+  [true, true, false],
+  // The API does not say who is a test member yet, so nobody is measured.
+  [true, undefined, false],
+  [false, false, false],
+])('with consent %s and is_test %s allows analytics: %s', async (active, isTest, allowed) => {
+  await signIn();
+  server.use(
+    http.get(ME, () =>
+      HttpResponse.json({
+        id: MEMBER_ID,
+        status: 'approved',
+        consents: [
+          { kind: 'terms', active: true },
+          { kind: 'analytics', active },
+        ],
+        is_test: isTest,
+      }),
+    ),
+  );
+  await resolveSession();
+  expect(state().analyticsAllowed).toBe(allowed);
+  await signOut('user');
+  expect(state()).toMatchObject({ analyticsAllowed: false, memberId: null });
 });
 
 describe('mocked session (until CS-015)', () => {

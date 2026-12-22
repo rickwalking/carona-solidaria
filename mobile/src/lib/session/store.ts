@@ -6,6 +6,10 @@ export type SignOutReason = 'user' | 'expired';
 
 export interface SessionState {
   status: SessionStatus;
+  /** Only with a real session. Draws your own figure and separates the caches of members. */
+  memberId: string | null;
+  /** The member agreed to product analytics. Null until the API said so or not. */
+  analyticsAllowed: boolean | null;
   tokensPresent: boolean;
   /** The status came from the device cache, or could not be read, because the API was unreachable. */
   offline: boolean;
@@ -14,9 +18,11 @@ export interface SessionState {
   revalidations: number;
 }
 
-/** Holds no token and no personal data, so it is safe in a state snapshot. */
+/** Holds no token, name or contact, so it is safe in a state snapshot. */
 export const initialSessionState: SessionState = {
   status: 'booting',
+  memberId: null,
+  analyticsAllowed: null,
   tokensPresent: false,
   offline: false,
   signOutReason: null,

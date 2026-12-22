@@ -80,6 +80,13 @@ const GLOBAL_FETCH = ban(
   'MemberExpression[object.name=/^(globalThis|global|window)$/][property.value=/^(fetch|XMLHttpRequest|WebSocket)$/]',
 );
 SOURCE_SYNTAX.push(...GLOBAL_FETCH);
+SOURCE_SYNTAX.push(
+  ...ban(
+    'Write the event name at the call: only names of the catalogue may be sent.',
+    "CallExpression[callee.name='track']:not([arguments.0.type='Literal'])",
+    "ImportSpecifier[imported.name='track']:not([local.name='track'])",
+  ),
+);
 
 const TOKEN_EXPORTS = ban(
   'Tokens stay inside src/lib/session and src/api/client.ts.',
@@ -105,6 +112,35 @@ const LITERAL_TEXT = ban(
   `TemplateElement[value.raw=${PROSE}]`,
   "Property[key.name='defaultValue'] > Literal",
 );
+
+/**
+ * Props of the design system and of React Native that take one of a fixed set of words, a seed
+ * or a drawing value, never text (CS-014, approved by the owner on 2026-12-21). Exact names
+ * only: a prop that can carry text stays checked.
+ */
+const DESIGN_SYSTEM_PROPS = [
+  'variant',
+  'side',
+  'kind',
+  'shape',
+  'direction',
+  'carve',
+  'on',
+  'situation',
+  'figure',
+  'icon',
+  'involvement',
+  'departure',
+  'what',
+  'seed',
+  'importantForAccessibility',
+  'pointerEvents',
+  'keyboardShouldPersistTaps',
+  'barStyle',
+  'fill',
+  'fillRule',
+  'strokeLinejoin',
+].map((name) => `^${name}$`);
 
 const NOT_RUN = '/^(only|skip|todo|failing)$/';
 const TEST_SYNTAX = ban(
@@ -200,6 +236,7 @@ module.exports = defineConfig([
             exclude: [
               '^(testID|key|id|name|style|href|type|source|size|color|edges|mode)$',
               'accessibilityRole|role',
+              ...DESIGN_SYSTEM_PROPS,
             ],
           },
         },

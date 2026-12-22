@@ -16,6 +16,18 @@ const VARIANTS = {
 
 type Variant = keyof typeof VARIANTS;
 
+/** `page` of `src/ui/tokens.json`, light and dark. */
+const LIGHT_PAGE = '#FDFDFD';
+const DARK_PAGE = '#161616';
+
+/** DESIGN.md section 3: exactly these four, one family each. `src/ui/theme/font-files.json` names them. */
+const FONTS = [
+  './assets/fonts/Piazzolla-ExtraBold.ttf',
+  './assets/fonts/Piazzolla-Black.ttf',
+  './assets/fonts/AlegreyaSans-Medium.ttf',
+  './assets/fonts/AlegreyaSans-ExtraBold.ttf',
+];
+
 const LOCAL_API = 'http://localhost:8420';
 const LOCATION_PURPOSE =
   'Usamos sua localização só quando você pede, para marcar de onde você costuma sair e mostrar caronas perto.';
@@ -123,7 +135,7 @@ export default function appConfig(): ExpoConfig {
     android: {
       package: appId,
       ...firebaseFile('GOOGLE_SERVICES_JSON', './google-services.json'),
-      adaptiveIcon: { foregroundImage: icon, backgroundColor: '#FAF6F1' },
+      adaptiveIcon: { foregroundImage: icon, backgroundColor: LIGHT_PAGE },
       allowBackup: false,
       blockedPermissions: [
         'android.permission.ACCESS_BACKGROUND_LOCATION',
@@ -132,13 +144,14 @@ export default function appConfig(): ExpoConfig {
     },
     plugins: [
       'expo-router',
+      ['expo-font', { fonts: FONTS }],
       [
         'expo-splash-screen',
         {
           image: splash,
           imageWidth: 160,
-          backgroundColor: '#FAF6F1',
-          dark: { image: splash, backgroundColor: '#16120E' },
+          backgroundColor: LIGHT_PAGE,
+          dark: { image: splash, backgroundColor: DARK_PAGE },
         },
       ],
       'expo-system-ui',

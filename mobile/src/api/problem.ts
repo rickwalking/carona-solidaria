@@ -16,6 +16,26 @@ export const KNOWN_PROBLEM_TYPES = [
 
 export type KnownProblemType = (typeof KNOWN_PROBLEM_TYPES)[number];
 
+/**
+ * Types without a message of their own: the status, or the flow that made the call, already
+ * says what to do. They are expected, so they are not reported.
+ */
+const HANDLED_BY_STATUS = new Set([
+  'about:blank',
+  'not-authenticated',
+  'invalid-refresh-token',
+  'rate-limited',
+  'validation-error',
+  'event-not-found',
+  'member-not-found',
+  'offer-not-found',
+  'request-not-found',
+  'booking-not-found',
+  'internal-error',
+  'database-unavailable',
+  'request-in-progress',
+]);
+
 const problemSchema = z.object({
   type: z.string().optional().catch(undefined),
   title: z.string().optional().catch(undefined),
@@ -29,13 +49,18 @@ export class ApiProblem extends Error {
   constructor(
     readonly status: number,
     readonly type: KnownProblemType | 'unknown',
-    /** The type as sent. CS-014 reports unknown ones to Sentry. Not for display. */
+    /** The type as sent. Not for display. */
     readonly rawType: string | undefined,
     readonly title: string | undefined,
     readonly errors: readonly unknown[],
   ) {
     // Only the status and type: a title or field error could carry personal data to Sentry.
     super(`API problem ${status} (${type})`);
+  }
+
+  /** The type without the URI around it. */
+  get slug(): string | undefined {
+    return slugOf(this.rawType);
   }
 }
 
@@ -56,17 +81,38 @@ export function parseProblem(status: number, body: string): ApiProblem {
     json = null;
   }
   const { type: rawType, title, errors } = problemSchema.safeParse(json).data ?? {};
-  // `type` is a URI reference: accept a bare slug or the last segment of a URL.
-  const slug = rawType?.split(/[?#]/)[0]?.split(/[/:]/).filter(Boolean).at(-1);
+  const slug = slugOf(rawType);
   const type = KNOWN_PROBLEM_TYPES.find((known) => known === slug) ?? 'unknown';
   return new ApiProblem(status, type, rawType, title, errors ?? []);
 }
 
+/** `type` is a URI reference: accept a bare slug or the last segment of a URL. */
+function slugOf(rawType: string | undefined): string | undefined {
+  if (rawType === 'about:blank') return rawType;
+  return rawType?.split(/[?#]/)[0]?.split(/[/:]/).filter(Boolean).at(-1);
+}
+
+export function isExpectedProblem(problem: ApiProblem): boolean {
+  return problem.type !== 'unknown' || HANDLED_BY_STATUS.has(problem.slug ?? '');
+}
+
+/**
+ * Where the call was made, when the same answer needs other words (ux-spec section 11):
+ * `ride` a page of one ride or booking, `driver` a driver who answers a request, `nearby` the
+ * search around the member.
+ */
+export type ProblemContext = 'ride' | 'driver' | 'nearby';
+
 /** i18n key of the message for an error (namespace `errors`). */
-export function problemMessageKey(error: unknown) {
+export function problemMessageKey(error: unknown, context?: ProblemContext) {
   if (error instanceof NetworkError) return 'errors:network' as const;
   if (error instanceof ApiProblem) {
+    if (context === 'driver' && (error.type === 'offer-full' || error.type === 'already-booked')) {
+      return `errors:driver.${error.type}` as const;
+    }
     if (error.type !== 'unknown') return `errors:${error.type}` as const;
+    if (context === 'ride' && error.status === 404) return 'errors:ride-gone' as const;
+    if (context === 'nearby' && error.status === 429) return 'errors:nearby-limit' as const;
     if (error.status === 429) return 'errors:too-many-requests' as const;
   }
   return 'errors:server' as const;

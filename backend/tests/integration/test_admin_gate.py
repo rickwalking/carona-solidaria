@@ -1,4 +1,4 @@
-"""Default deny for the admin console (ADR 0012).
+"""Default deny for the admin console (ADR 0013).
 
 `/admin` is one entry in the allowlist of the approval gate, so this file is what protects the
 routes inside the mount: each one, with each of its methods, needs a live admin session.

@@ -1,4 +1,4 @@
-# 0012 — Admin console: one allowlist entry for `/admin`, with its own default-deny session gate inside the mount
+# 0013 — Admin console: one allowlist entry for `/admin`, with its own default-deny session gate inside the mount
 
 - Status: Accepted
 - Date: 2026-12-21

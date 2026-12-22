@@ -1,7 +1,7 @@
 # Backend rules (FastAPI, Python 3.14)
 
 Adds to the root `CLAUDE.md` (the 13 rules apply here unchanged). Plan: sections 4, 4b, 5,
-6 and 7 of `_bmad-output/arch/CS-000.arch-plan.md`; ADRs 0002, 0004–0009, 0011, 0012.
+6 and 7 of `_bmad-output/arch/CS-000.arch-plan.md`; ADRs 0002, 0004–0009, 0011, 0013.
 
 ## Tooling
 
@@ -178,7 +178,7 @@ router = APIRouter(prefix="/offers", route_class=IdempotentRoute)
   `_check_can_end`).
 - Seats have one rule, `RideOffer._check_room`. Never count seats anywhere else.
 
-## Admin console (`app/admin`; ADR 0012)
+## Admin console (`app/admin`; ADR 0013)
 
 ```python
 class MembersView(BaseView):

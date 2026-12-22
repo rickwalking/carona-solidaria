@@ -3,9 +3,33 @@ import { setupServer } from 'msw/node';
 
 import { API } from './env';
 
-export const server = setupServer();
-
 export const url = (path: string) => `${API}${path}`;
+
+export const MEMBER_ID = '00000000-0000-4000-8000-000000000001';
+
+export const CONFIG = {
+  accent_color: '#BCD1E4',
+  approval_time_text: null,
+  church_name: 'Igreja Exemplo',
+  devotional: [
+    { placement: 'empty_state', reference: 'R1', text: 'Texto 1' },
+    { placement: 'empty_state', reference: 'R2', text: 'Texto 2' },
+    { placement: 'confirmation', reference: 'R3', text: 'Texto 3' },
+  ],
+  logo_url: 'https://example.org/logo.png',
+  min_supported_version: { android: '0.1.0', ios: '0.1.0' },
+  store_urls: { android: 'https://example.org/a', ios: 'https://example.org/i' },
+  support_contact: 'contato@example.org',
+};
+
+export const configHandler = (changes: object = {}, etag = '"1"') =>
+  http.get(url('/api/v1/config'), ({ request }) =>
+    request.headers.get('If-None-Match') === etag
+      ? new HttpResponse(null, { status: 304 })
+      : HttpResponse.json({ ...CONFIG, ...changes }, { headers: { ETag: etag } }),
+  );
+
+export const server = setupServer(configHandler());
 
 export function problem(status: number, type?: string) {
   return HttpResponse.json(
@@ -25,6 +49,6 @@ export function meHandler(status: string, accepted?: string[], needsOnboarding =
   return http.get(url('/api/v1/me'), ({ request }) =>
     accepted && !accepted.includes(bearer(request) ?? '')
       ? unauthorized()
-      : HttpResponse.json({ status, needs_onboarding: needsOnboarding }),
+      : HttpResponse.json({ id: MEMBER_ID, status, needs_onboarding: needsOnboarding }),
   );
 }
