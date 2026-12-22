@@ -55,24 +55,33 @@ function refresh(data: unknown): void {
 }
 
 /** A cold start hands the same tap over twice: as the last one, and to the listener. */
-let handled: string | null = null;
-/** An opaque id of the notification. It outlives the session, so nobody else gets the old tap. */
+const handled = new Set<string>();
+/**
+ * Opaque ids of the last notifications. They outlive the session, so nobody else gets an old tap:
+ * Android can start the app again with one from days ago (from the list of recent apps).
+ */
 const HANDLED = 'push-handled.v1';
+const HANDLED_KEPT = 30;
+
+async function handledBefore(): Promise<string[]> {
+  try {
+    return z.array(z.string()).parse(JSON.parse((await AsyncStorage.getItem(HANDLED)) ?? '[]'));
+  } catch {
+    return [];
+  }
+}
 
 const idOfTap = ({ notification }: Notifications.NotificationResponse) =>
   `${notification.request.identifier}:${notification.date}`;
 
-/** Android can start the app again with a tap from days ago (from the list of recent apps). */
-async function openStartingTap(response: Notifications.NotificationResponse): Promise<void> {
-  const before = await AsyncStorage.getItem(HANDLED).catch(() => null);
-  if (before !== idOfTap(response)) openTapped(response);
-}
-
-function openTapped(response: Notifications.NotificationResponse): void {
+async function openTapped(response: Notifications.NotificationResponse): Promise<void> {
   const tap = idOfTap(response);
-  if (tap === handled) return;
-  handled = tap;
-  void AsyncStorage.setItem(HANDLED, tap).catch(() => undefined);
+  if (handled.has(tap)) return;
+  handled.add(tap);
+  const before = await handledBefore();
+  if (before.includes(tap)) return;
+  const kept = [...new Set([...before, ...handled])].slice(-HANDLED_KEPT);
+  void AsyncStorage.setItem(HANDLED, JSON.stringify(kept)).catch(() => undefined);
   const data: unknown = response.notification.request.content.data;
   refresh(data);
   openLink(parseLink(data), noticeSchema.safeParse(data).data?.inbox_id ?? null);
@@ -105,7 +114,9 @@ export function usePushNotifications(): void {
     void readPushPermission();
     const subscriptions = [
       Notifications.addNotificationReceivedListener(({ request }) => refresh(request.content.data)),
-      Notifications.addNotificationResponseReceivedListener(openTapped),
+      Notifications.addNotificationResponseReceivedListener(
+        (response) => void openTapped(response),
+      ),
       Notifications.addPushTokenListener((token) => void registerDevice(token)),
       AppState.addEventListener('change', (next) => {
         // The permission may have been given in the settings.
@@ -113,7 +124,7 @@ export function usePushNotifications(): void {
       }),
     ];
     const last = Notifications.getLastNotificationResponse();
-    if (last) void openStartingTap(last);
+    if (last) void openTapped(last);
     const unsubscribe = onlineManager.subscribe((online) => {
       if (online) void catchUpDevice();
     });

@@ -123,6 +123,53 @@ describe('the push token', () => {
     listener.remove();
   });
 
+  it('is tried again when the phone got another one and that failed', async () => {
+    push.set({ status: 'granted' });
+    const listener = Notifications.addPushTokenListener((token) => void registerDevice(token));
+    await openDevice();
+    server.use(http.post(DEVICES, () => problem(503)));
+    push.roll('native-2');
+    await registerDevice();
+    server.use(http.post(DEVICES, record()));
+    await catchUpDevice();
+    expect(calls).toEqual([added(), added('native-2')]);
+    listener.remove();
+  });
+
+  it('is not kept by the SDK when Expo answers too late', async () => {
+    push.set({ status: 'granted' });
+    let answer: () => void = () => undefined;
+    sdk.getExpoPushTokenAsync.mockImplementationOnce(
+      () => new Promise((done) => (answer = () => done({ type: 'expo', data: 'late' }))),
+    );
+    jest.useFakeTimers();
+    const waiting = openDevice();
+    await jest.advanceTimersByTimeAsync(15_000);
+    jest.useRealTimers();
+    await waiting;
+    const before = sdk.setAutoServerRegistrationEnabledAsync.mock.calls.length;
+    answer();
+    await new Promise((next) => setImmediate(next));
+    expect(sdk.setAutoServerRegistrationEnabledAsync).toHaveBeenCalledTimes(before + 1);
+    expect(calls).toEqual([]);
+  });
+
+  it('of somebody who left goes to the next approved member, without their notifications', async () => {
+    push.set({ status: 'granted' });
+    await openDevice();
+    sdk.unregisterForNotificationsAsync.mockRejectedValueOnce(new Error('offline'));
+    await forgetDevice();
+    sdk.dismissAllNotificationsAsync.mockClear();
+    server.use(http.post(DEVICES, () => problem(503)));
+    await openDevice();
+    expect(sdk.dismissAllNotificationsAsync).toHaveBeenCalled();
+    // The API still has the phone on the old account.
+    await expect(isLeaving()).resolves.toBe(true);
+    server.use(http.post(DEVICES, record()));
+    await catchUpDevice();
+    await expect(isLeaving()).resolves.toBe(false);
+  });
+
   it('is not kept by the SDK either, whether Expo answers or not', async () => {
     push.set({ status: 'granted' });
     const off = sdk.setAutoServerRegistrationEnabledAsync;
@@ -148,7 +195,9 @@ describe('the push token', () => {
     await forgetDevice();
     await expect(isLeaving()).resolves.toBe(true);
     useSessionStore.setState({ status: 'pending' });
+    sdk.dismissAllNotificationsAsync.mockClear();
     await catchUpDevice();
+    expect(sdk.dismissAllNotificationsAsync).toHaveBeenCalledTimes(1);
     expect(sdk.unregisterForNotificationsAsync).toHaveBeenCalledTimes(2);
     await expect(isLeaving()).resolves.toBe(false);
     await catchUpDevice();

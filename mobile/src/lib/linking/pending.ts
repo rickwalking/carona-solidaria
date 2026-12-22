@@ -43,13 +43,25 @@ export function openLink(target: LinkTarget | null, noticeId: string | null = nu
     // The session decides where the member belongs, whatever the link says.
     requestSessionRevalidation();
     const { status } = useSessionStore.getState();
-    if (status !== 'approved' && status !== 'booting') return;
+    if (status === 'booting') void keepIfFree({ target, noticeId });
+    if (status !== 'approved') return;
   }
   generation += 1;
   const link: PendingLink = { target, noticeId };
   usePendingLink.setState({ link });
   if (useSessionStore.getState().status === 'approved') return;
   void enqueue(() => AsyncStorage.setItem(STORAGE_NAME, JSON.stringify(link)));
+}
+
+/** Nobody knows yet who is here. A link that already waits matters more than a marked notice. */
+function keepIfFree(link: PendingLink): Promise<void> {
+  const startedAt = generation;
+  return enqueue(async () => {
+    const stored = await AsyncStorage.getItem(STORAGE_NAME);
+    if (stored !== null || generation !== startedAt) return;
+    usePendingLink.setState({ link });
+    await AsyncStorage.setItem(STORAGE_NAME, JSON.stringify(link));
+  });
 }
 
 /** After a restart: the link that was still waiting. */

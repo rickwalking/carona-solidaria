@@ -31,6 +31,9 @@ async function atMost(ms: number, work: Promise<unknown>): Promise<void> {
   clearTimeout(timer);
 }
 
+/** Grows with every goodbye: one that failed must not register the phone during the next. */
+let goodbyes = 0;
+
 /** Trades what Google or Apple gave for a session of ours. `/me` then says where it starts. */
 export async function openSession(credentials: SsoCredentials): Promise<void> {
   const session = SignInWithSsoResponse.parse(await signInWithSso(credentials));
@@ -50,6 +53,7 @@ export async function openSession(credentials: SsoCredentials): Promise<void> {
  * anyway, and turns its pushes off by itself (`forgetDevice`).
  */
 export async function endSession(): Promise<void> {
+  goodbyes += 1;
   const startedAt = sessionEpoch();
   await atMost(
     SERVER_PATIENCE_MS,
@@ -69,12 +73,13 @@ async function leave(reason: SignOutReason, startedAt: number): Promise<void> {
  * goes first. If the account stays, so do its pushes.
  */
 export async function deleteAccount(request: RequestInit): Promise<void> {
+  const mine = ++goodbyes;
   const startedAt = sessionEpoch();
   await atMost(DEVICE_PATIENCE_MS, removeDevice());
   try {
     await deleteMe(request);
   } catch (error) {
-    if (sessionEpoch() === startedAt) void openDevice();
+    if (sessionEpoch() === startedAt && mine === goodbyes) void openDevice();
     throw error;
   }
   await leave('deleted', startedAt);
@@ -85,12 +90,15 @@ export async function deleteAccount(request: RequestInit): Promise<void> {
  * but keeps the push token, so that goes first. If the account stays, so do its pushes.
  */
 export async function withdrawMembership(request: RequestInit): Promise<void> {
+  const mine = ++goodbyes;
   await atMost(DEVICE_PATIENCE_MS, removeDevice());
   try {
     await withdrawConsent('church_membership', request);
   } catch (error) {
     // Perhaps only the answer was lost: `/me` knows, and only an approved member registers.
-    void resolveSession().then(openDevice);
+    void resolveSession().then(() => {
+      if (mine === goodbyes) return openDevice();
+    });
     throw error;
   }
 }

@@ -14,12 +14,14 @@ import { saveAnswers } from '@/lib/notifications';
 import { queryClient } from '@/lib/query/client';
 import { resolveSession } from '@/lib/session/boot';
 import { signOut } from '@/lib/session/sign-out';
+import { useSessionStore } from '@/lib/session/store';
 import { ICON_MAX_SCALE } from '@/ui/theme/theme';
 
 import { push } from '../support/push';
 import { booking, event, id, offer, ridesFor } from '../support/rides';
 import { problem, server, url } from '../support/server';
 import { signedInAs } from '../support/session';
+import { settle } from '../support/time';
 import { cutTexts, loadUiFirst, setFontScale, smallTargets, topScreen } from '../support/ui';
 
 // Whole flows, measured for coverage on a busy machine.
@@ -216,6 +218,38 @@ it('takes it back and says so when the API did not get it', async () => {
     await screen.findByText('Algo deu errado do nosso lado. Tente de novo em alguns minutos.'),
   ).toBeOnTheScreen();
   expect(await row(/^Não lido/)).toBeOnTheScreen();
+});
+
+it('takes it back also when the list cannot be loaded again', async () => {
+  serve([notice(1), notice(2)]);
+  await open();
+  await waitFor(() => expect(screen.getAllByRole('button', { name: /^Não lido/ })).toHaveLength(2));
+  server.use(
+    http.post(READ, () => problem(500)),
+    http.get(INBOX, () => problem(500)),
+  );
+  await userEvent.press(screen.getByRole('button', { name: 'Marcar todos como lidos' }));
+  await waitFor(() => expect(screen.getAllByRole('button', { name: /^Não lido/ })).toHaveLength(2));
+  expect(screen.getByRole('tab', { name: 'Avisos, 2 não lidos' })).toBeOnTheScreen();
+});
+
+it('does not touch the list of the next member with a late answer', async () => {
+  serve([notice(1)]);
+  await open();
+  await row(/^Não lido/);
+  let answer: () => void = () => undefined;
+  server.use(
+    http.post(READ, async () => {
+      await new Promise<void>((next) => (answer = next));
+      return HttpResponse.json({ unread_count: 7 });
+    }),
+  );
+  await userEvent.press(screen.getByRole('button', { name: 'Marcar todos como lidos' }));
+  await settle();
+  await act(async () => useSessionStore.setState({ memberId: 'somebody-else' }));
+  await act(async () => answer());
+  await settle();
+  expect(screen.queryByRole('tab', { name: 'Avisos, 7 não lidos' })).toBeNull();
 });
 
 describe('more pages', () => {

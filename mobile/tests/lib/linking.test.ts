@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { waitFor } from '@testing-library/react-native';
 import * as WebBrowser from 'expo-web-browser';
 
 import { getEnv } from '@/lib/config/env';
@@ -139,9 +140,23 @@ describe('a link that waits', () => {
     },
   );
 
-  it('keeps a change of the account at a cold start, with its notice', () => {
+  it('keeps a change of the account at a cold start, with its notice', async () => {
+    useSessionStore.setState({ status: 'booting' });
     openLink({ ref_type: 'member_status' }, ID);
-    expect(waiting()).toEqual({ target: { ref_type: 'member_status' }, noticeId: ID });
+    await waitFor(() =>
+      expect(waiting()).toEqual({ target: { ref_type: 'member_status' }, noticeId: ID }),
+    );
+  });
+
+  it('does not lose the link that waits to a change of the account at a cold start', async () => {
+    useSessionStore.setState({ status: 'pending' });
+    openLink({ ref_type: 'event', ref_id: ID });
+    await restorePendingLink();
+    usePendingLink.setState({ link: null });
+    useSessionStore.setState({ status: 'booting' });
+    openLink({ ref_type: 'member_status' }, ID);
+    await restorePendingLink();
+    expect(waiting()?.target).toEqual({ ref_type: 'event', ref_id: ID });
   });
 
   it('lets the session decide about a change of the account', () => {

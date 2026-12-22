@@ -49,6 +49,15 @@ function withRead(inbox: Inbox, { all, ids }: InboxRead, now: string): Inbox {
   return withCount({ ...inbox, pages }, (count) => (all ? 0 : Math.max(0, count - marked)));
 }
 
+/** Undoes `withRead` of that moment. */
+function withUnread(inbox: Inbox, now: string, count: number): Inbox {
+  const pages = inbox.pages.map((page) => ({
+    ...page,
+    items: page.items.map((item) => (item.read_at === now ? { ...item, read_at: null } : item)),
+  }));
+  return withCount({ ...inbox, pages }, () => count);
+}
+
 const withCount = (inbox: Inbox, count: (old: number) => number): Inbox => ({
   ...inbox,
   pages: inbox.pages.map((page) => ({ ...page, unread_count: count(page.unread_count) })),
@@ -66,10 +75,10 @@ export function useMarkRead(): (what: InboxRead) => Promise<void> {
       if (!onlineManager.isOnline()) return;
       const { memberId } = useSessionStore.getState();
       const now = new Date().toISOString();
-      const known = client.getQueryData<Inbox>(KEY) !== undefined;
+      const before = client.getQueryData<Inbox>(KEY)?.pages[0]?.unread_count;
       // An answer that is on its way does not know about this yet.
       const loading = client.isFetching({ queryKey: KEY }) > 0;
-      if (known && loading) await client.cancelQueries({ queryKey: KEY });
+      if (before !== undefined && loading) await client.cancelQueries({ queryKey: KEY });
       const update = (change: (inbox: Inbox) => Inbox) =>
         client.setQueryData<Inbox>(KEY, (old) => old && change(old));
       update((inbox) => withRead(inbox, what, now));
@@ -82,6 +91,9 @@ export function useMarkRead(): (what: InboxRead) => Promise<void> {
         // "All" is everything the API had, which can be more or less than what is shown.
         if (loading || what.all) void client.invalidateQueries({ queryKey: KEY });
       } catch (error) {
+        if (useSessionStore.getState().memberId === memberId && before !== undefined) {
+          update((inbox) => withUnread(inbox, now, before));
+        }
         void client.invalidateQueries({ queryKey: KEY });
         throw error;
       }

@@ -5,7 +5,7 @@ import { http, HttpResponse } from 'msw';
 
 import { getEnv } from '@/lib/config/env';
 import { openLink, usePendingLink } from '@/lib/linking';
-import { forgetDevice, openDevice } from '@/lib/notifications/device';
+import { forgetDevice, openDevice, removeDevice } from '@/lib/notifications/device';
 import { queryClient } from '@/lib/query/client';
 import {
   deleteAccount,
@@ -23,6 +23,7 @@ import { clearTokens, getTokens, saveTokens } from '@/lib/session/tokens';
 import { push, tokenFor } from '../support/push';
 import { bearer, MEMBER_ID, meHandler, memberBody, problem, server, url } from '../support/server';
 import { signedInAs } from '../support/session';
+import { settle } from '../support/time';
 
 const LOGOUT = url('/api/v1/auth/logout');
 const state = () => useSessionStore.getState();
@@ -313,7 +314,35 @@ describe('the push token of this phone', () => {
     await expect(withdrawMembership({})).rejects.toThrow();
     await resolveSession();
     await waitFor(() => expect(state().status).toBe(status));
-    await waitFor(() => expect(registered).toBe(times));
+    await settle();
+    // Behind everything that was waiting.
+    await removeDevice().catch(() => undefined);
+    expect(registered).toBe(times);
+  });
+
+  it('stays away when the member signs out after a withdrawal that failed', async () => {
+    let registered = 0;
+    let answer: () => void = () => undefined;
+    server.use(
+      http.delete(url('/api/v1/me/consents/church_membership'), () => problem(500)),
+      http.post(DEVICES, () => {
+        registered += 1;
+        return done();
+      }),
+      http.get(url('/api/v1/me'), async () => {
+        await new Promise<void>((next) => (answer = next));
+        return HttpResponse.json(memberBody());
+      }),
+      http.post(LOGOUT, () => new Promise<never>(() => undefined)),
+    );
+    await expect(withdrawMembership({})).rejects.toThrow();
+    await settle();
+    void endSession();
+    answer();
+    await settle();
+    expect(state().status).toBe('approved');
+    expect(registered).toBe(0);
+    await signOut('user');
   });
 
   it('comes back when the account was not deleted', async () => {

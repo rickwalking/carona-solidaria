@@ -118,12 +118,15 @@ describe('a tapped push', () => {
     const tap = push.last();
     await AsyncStorage.setItem(
       'push-handled.v1',
-      `${tap?.notification.request.identifier}:${tap?.notification.date}`,
+      JSON.stringify([
+        `${tap?.notification.request.identifier}:${tap?.notification.date}`,
+        'a later one:1',
+      ]),
     );
     await signedInAs('approved');
     await open();
     await heading('Eventos');
-    await act(async () => undefined);
+    await settle();
     expect(screen.queryByRole('header', { name: 'Culto de Domingo' })).toBeNull();
     expect(read).toEqual([]);
   });
@@ -308,6 +311,20 @@ describe('a push while the app is open', () => {
     ]);
     expect(queryClient.getQueryState(getGetBookingQueryKey(id(51)))?.isInvalidated).toBe(false);
     invalidate.mockRestore();
+  });
+
+  it('shows nothing that is still for somebody who left', async () => {
+    await signedInAs('pending');
+    await open();
+    await heading('Cadastro enviado');
+    jest.mocked(Notifications.unregisterForNotificationsAsync).mockRejectedValue(new Error('off'));
+    await AsyncStorage.setItem('push-registered.v1', 'leaving');
+    const handler = jest.mocked(Notifications.setNotificationHandler).mock.calls[0]?.[0];
+    const show = () => handler?.handleNotification({} as Notifications.Notification);
+    await expect(show()).resolves.toMatchObject({ shouldShowBanner: false, shouldShowList: false });
+    await AsyncStorage.removeItem('push-registered.v1');
+    await expect(show()).resolves.toMatchObject({ shouldShowBanner: true });
+    jest.mocked(Notifications.unregisterForNotificationsAsync).mockResolvedValue(undefined);
   });
 
   it('shows nothing once nobody is signed in', async () => {
