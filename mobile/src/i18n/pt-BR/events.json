@@ -1,0 +1,50 @@
+{
+  "tab": "Eventos",
+  "title": "Eventos",
+  "weeks": {
+    "this": "Esta semana",
+    "next": "Próxima semana",
+    "later": "Mais adiante"
+  },
+  "empty": "Nenhum evento marcado por enquanto. Quando a igreja publicar um encontro, ele aparece aqui.",
+  "shownFrom": "Mostrando informações de {{time}}.",
+  "offline": {
+    "empty": "Sem conexão. Assim que a internet voltar, os eventos aparecem aqui.",
+    "rides": "Conecte-se para ver suas caronas.",
+    "directions": "Conecte-se para ver como chegar."
+  },
+  "detail": {
+    "title": "Evento",
+    "hours": "{{start}} às {{end}}",
+    "spokenHours": "{{date}}, das {{start}} às {{end}}",
+    "starts": "{{date}} · {{time}}",
+    "until": "até {{date}} · {{time}}",
+    "spokenDays": "{{startDate}}, {{startTime}}, até {{endDate}}, {{endTime}}",
+    "gone": "Este evento não está mais disponível."
+  },
+  "directions": {
+    "open": "Como chegar",
+    "failed": "Não conseguimos abrir o mapa. Tente de novo."
+  },
+  "closed": {
+    "cancelled": "Cancelado",
+    "ended": "Encerrado"
+  },
+  "closedHelp": {
+    "cancelled": "Este evento foi cancelado. As caronas combinadas para ele foram canceladas e as pessoas foram avisadas.",
+    "ended": "Este evento já terminou. Não dá mais para combinar caronas para ele."
+  },
+  "leg": {
+    "line": "{{leg}}: {{status}}",
+    "driving": "você oferece carona",
+    "riding": "você vai com {{name}} (confirmada)",
+    "invited": "convite de {{name}}",
+    "waiting": "aguardando motorista",
+    "requested": "você pediu carona, ainda sem motorista",
+    "none": "ainda sem carona"
+  },
+  "legUnnamed": {
+    "riding": "você vai de carona (confirmada)",
+    "invited": "você recebeu um convite"
+  }
+}

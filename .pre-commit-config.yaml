@@ -1,0 +1,55 @@
+# Install with `make hooks`. Commit-time: hygiene, ruff, prettier, gitleaks on staged
+# files. Push-time: scripts/ci/gates.sh fast (plan section 8).
+default_install_hook_types: [pre-commit, pre-push]
+default_stages: [pre-commit]
+minimum_pre_commit_version: "4.0.0"
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-added-large-files
+        # npm ci needs the lockfile (CS-003); the 500 KB limit holds for everything else.
+        exclude: ^mobile/package-lock\.json$
+      - id: check-merge-conflict
+      - id: check-yaml
+      - id: check-toml
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+      - id: detect-private-key
+
+  # Keep rev equal to the ruff version locked in backend/uv.lock.
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.8
+    hooks:
+      - id: ruff-check
+        args: [--fix]
+        files: ^backend/
+      - id: ruff-format
+        files: ^backend/
+
+  - repo: local
+    hooks:
+      # Keep the version equal to the prettier devDependency in mobile/package.json (CS-003).
+      - id: prettier
+        name: prettier (mobile)
+        language: node
+        additional_dependencies: ["prettier@3.10.3"]
+        entry: prettier --write --ignore-unknown
+        files: ^mobile/
+        types: [text]
+
+      - id: gitleaks
+        name: gitleaks (staged changes)
+        language: system
+        entry: scripts/ci/gitleaks.sh staged
+        pass_filenames: false
+        always_run: true
+
+      - id: gates-fast
+        name: gates fast (scripts/ci/gates.sh)
+        language: system
+        entry: scripts/ci/gates.sh fast all
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]

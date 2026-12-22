@@ -1,0 +1,241 @@
+# Harness snapshot for carona-solidaria (CS-001). Read by /ipm:dev-story, /ipm:qa, /ipm:kaizen.
+# Composed from the shipped `_base` engine profile plus the project stack facts below
+# (no shipped profile matches a Python + Expo monorepo, so the stack layer is hand-authored).
+# Gates, tiers and high_risk_areas follow _bmad-output/arch/CS-000.arch-plan.md section 8.
+# Every gate calls scripts/ci/gates.sh, the single source of truth shared with CI.
+# Changes to this file are reviewed like code; the ratchet only allows tightening.
+extends: python-expo        # provenance: stack layer authored in place, composed with _base
+profile_snapshot_version: 1
+# --- COMPOSED snapshot (_base + stack, stack wins) follows (edit via overrides) ---
+overrides: {}               # deep-merged over the snapshot; tightenings only
+profile: python-expo
+version: 1
+tiers:
+  T0:
+    loop: false
+    gates:
+    - fast
+  T1:
+    loop: true
+    gates:
+    - fast
+    qa: lite
+  T2:
+    loop: true
+    gates:
+    - fast
+    - full
+  T3:
+    loop: true
+    gates:
+    - fast
+    - full
+route:
+  T0:
+    chain: []
+    note: skip ceremony — implement directly
+  T1:
+    chain:
+    - bugfix
+    bugfix_when: root_cause_unclear
+    note: bugfix only if root cause unclear; else straight to dev
+  T2:
+    chain:
+    - plan
+    - grill
+    - research
+    - validate
+    optional:
+    - research
+    note: plan → grill → optional research → validate
+  T3:
+    chain:
+    - plan
+    - grill
+    - research
+    - validate
+    - skeptical
+    skeptical_when: high_risk
+    note: plan → grill → research → validate → skeptical if high-risk
+dimensions:
+- ac_coverage
+- orphan
+- integrity
+integrity_patterns:
+- nosonar
+- istanbul ignore|c8 ignore|coverage:ignore
+- (?i)pragma[:\s]*no\s*cover
+- '(?i)type:\s*ignore'
+- '(?i)mypy:\s*(ignore|disable|allow)'
+- (?i)nosec
+- pytest_runtest_|pytest_ignore_collect|pytest_pycollect|pytest_plugins
+- \.outcome\s*=
+- extend-per-file-ignores|^\s*extend\s*=
+- (?i)noqa
+- eslint-disable
+- '@ts-ignore|@ts-nocheck|@ts-expect-error'
+- pytest\.mark\.skip|pytest\.skip\(|pytest\.mark\.xfail
+- \.skip\(|\.only\(|xit\(|xdescribe\(
+- --cov-fail-under|fail_under|coverageThreshold
+- gitleaks:allow
+- --no-cov
+- omit\s*=
+- exclude_(also|lines)
+- (?i)ignore[-_]errors
+- (?i)disable[-_]error[-_]code
+- per-file-ignores
+- coveragePathIgnorePatterns|collectCoverageFrom
+- --deselect|--ignore=
+- \.gitleaksignore
+- allowlist
+- disabledRules
+- collect_ignore|pytest_collection_modifyitems|importorskip
+- extend-exclude|disable_error_code|follow_imports|ignore_imports
+ratchet:
+  direction: up-or-hold-only
+  reject_if:
+  - threshold_decrease
+  - new_suppression
+  - gate_removed
+  - ignore_added
+quality_gates:
+  enabled: false
+  catalog: assets/quality-tool-catalog.yaml
+  baseline: _bmad/quality-baseline.json
+  rebaseline_log: _bmad/rebaseline-log.md
+  extension: _bmad/quality-tools.yaml
+  scratch_dir: _bmad-output/quality
+  denominator_tolerance: 0.1
+  down_waiver_decay_days: 90
+  # No catalog tool fits this stack yet (the shipped list is node-nest and shell only).
+  # Ruff, mypy --strict and import-linter already run as gates in scripts/ci/gates.sh.
+  # Adding ratchet tools here is a kaizen decision.
+  stack_tools:
+    python-expo: []
+  lanes:
+    fast: []
+    full: []
+loop:
+  min_iterations: 2
+  max_iterations: 5
+  pause_on_first_fail: true
+  escalate_on_repeat_finding: true
+  escalate_on_plateau: true
+external_review:
+  enabled: false
+  use_in:
+  - qa_final
+  - kaizen
+  mode: single
+  reviewers: inherit
+  opencode_model_env: EXT_OPENCODE_MODEL
+  timeout_ms: 600000
+  fallback: blind_subagent
+  consensus:
+    panel:
+    - reviewer: external
+      stance: against
+    - reviewer: external
+      stance: neutral
+    - reviewer: subagent
+      stance: for
+    quorum: majority
+    tie_break: fail_safe
+    trigger:
+    - high_risk
+    - T3
+    - on_demand
+orchestration:
+  autonomy_level: supervised
+  target_model: inherit
+  qa_attempts_max: 5
+  qa_strictness: normal
+  checkpoint_every_stories: 3
+  checkpoint_every_minutes: 45
+  handoff_on_blocker: true
+  external_review_on:
+  - T3
+  - high_risk
+  - qa_final
+  pause_on_first_fail: true
+kitchen:
+  parallel: 2
+  isolation: none
+  preset: supervised
+  qa_on_pr_path: true
+  review_rounds: 1
+  memory:
+    checkpoint_every_tickets: 3
+    checkpoint_every_minutes: 45
+    recall_limit: 5
+    recall_timeout_seconds: 30
+    publish: true
+  gardener:
+    idle_sweeps: false
+    max_prs_per_sweep: 3
+    max_sweeps_per_run: 1
+  verification:
+    skill: null
+    maintain_every_hours: 24
+  watch:
+    enabled: false
+    poll_every_seconds: 300
+    sources: []
+    governor_ja:
+      env_file: null
+      severities:
+      - sev1
+      - sev2
+      statuses:
+      - drafted
+      - confirmed
+      excerpt_lines: 20
+      links: auto
+    error_window: 15m
+    error_min_count: 5
+    signoz_alert_severities:
+    - critical
+    - error
+    services: {}
+    max_bugfix_workers: 1
+    max_runs_per_day: 4
+    team_max_runs_per_day: 8
+    revocation_contact: null
+    cooldown_hours: 24
+    human_only_services: []
+    ticket_label: kitchen-autofix
+    request_label: kitchen-request
+    kill_switch: _bmad/kitchen.stop
+    isolation: container
+gates:
+  fast:
+    backend:
+      cmd: scripts/ci/gates.sh fast backend
+      required: true
+    mobile:
+      cmd: scripts/ci/gates.sh fast mobile
+      required: true
+  full:
+    backend:
+      cmd: scripts/ci/gates.sh full backend
+      required: true
+    mobile:
+      cmd: scripts/ci/gates.sh full mobile
+      required: true
+    contract:
+      cmd: scripts/ci/gates.sh full contract
+      required: true
+    security:
+      cmd: scripts/ci/gates.sh full security
+      required: true
+high_risk_areas:
+- backend/app/modules/membership/**
+- backend/app/core/security.py
+- backend/app/modules/caronas/**
+- backend/alembic/versions/**
+- backend/app/admin/**
+- mobile/src/lib/session/**
+- mobile/src/api/client.ts
+- scripts/ci/**
+- .github/workflows/**
+- _bmad/harness.yaml

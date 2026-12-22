@@ -1,0 +1,35 @@
+{
+  "cli": { "version": ">=16.0.0", "appVersionSource": "remote" },
+  "build": {
+    "base": { "node": "22.22.0" },
+    "development": {
+      "extends": "base",
+      "developmentClient": true,
+      "distribution": "internal",
+      "environment": "development",
+      "channel": "development",
+      "env": { "APP_VARIANT": "development", "SENTRY_DISABLE_AUTO_UPLOAD": "true" },
+      "android": { "buildType": "apk" }
+    },
+    "preview": {
+      "extends": "base",
+      "distribution": "store",
+      "environment": "preview",
+      "channel": "preview",
+      "autoIncrement": true,
+      "env": { "APP_VARIANT": "preview" }
+    },
+    "production": {
+      "extends": "base",
+      "distribution": "store",
+      "environment": "production",
+      "channel": "production",
+      "autoIncrement": true,
+      "env": { "APP_VARIANT": "production" }
+    }
+  },
+  "submit": {
+    "preview": { "android": { "track": "internal" } },
+    "production": { "android": { "track": "internal" } }
+  }
+}

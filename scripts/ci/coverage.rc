@@ -1,0 +1,13 @@
+# Coverage settings owned by the gates (scripts/ci/gates.sh passes --rcfile here), so
+# the measured set cannot be narrowed from backend/pyproject.toml. Do not add `omit`
+# or `exclude_*` entries without an ADR: they only ever shrink what is measured.
+[run]
+source = app
+branch = true
+
+[report]
+# Count modules in directories without __init__.py too (check_tool_config.py also
+# rejects such directories under app/).
+include_namespace_packages = true
+show_missing = true
+skip_covered = false

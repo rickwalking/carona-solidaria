@@ -1,0 +1,32 @@
+diff --git a/node_modules/@react-native-google-signin/google-signin/ios/RNGoogleSignin.mm b/node_modules/@react-native-google-signin/google-signin/ios/RNGoogleSignin.mm
+index 9ef770e..8ec4421 100644
+--- a/node_modules/@react-native-google-signin/google-signin/ios/RNGoogleSignin.mm
++++ b/node_modules/@react-native-google-signin/google-signin/ios/RNGoogleSignin.mm
+@@ -130,12 +130,13 @@ RCT_EXPORT_METHOD(signIn:(NSDictionary *)options
+       }
+ 
+       NSString* hint = options[@"loginHint"];
++      NSString* nonce = options[@"nonce"];
+       NSArray* scopes = self.scopes;
+ 
+ #if DEBUG
+     @try {
+ #endif
+-      [GIDSignIn.sharedInstance signInWithPresentingViewController:presentingViewController hint:hint additionalScopes:scopes completion:^(GIDSignInResult * _Nullable signInResult, NSError * _Nullable error) {
++      [GIDSignIn.sharedInstance signInWithPresentingViewController:presentingViewController hint:hint additionalScopes:scopes nonce:nonce completion:^(GIDSignInResult * _Nullable signInResult, NSError * _Nullable error) {
+         [self handleCompletion:signInResult withError:error withResolver:resolve withRejector:reject fromCallsite:@"signIn"];
+       }];
+ #if DEBUG
+diff --git a/node_modules/@react-native-google-signin/google-signin/lib/typescript/src/types.d.ts b/node_modules/@react-native-google-signin/google-signin/lib/typescript/src/types.d.ts
+index 693048c..5584db8 100644
+--- a/node_modules/@react-native-google-signin/google-signin/lib/typescript/src/types.d.ts
++++ b/node_modules/@react-native-google-signin/google-signin/lib/typescript/src/types.d.ts
+@@ -7,6 +7,8 @@ export type SignInParams = {
+      * [See docs here](https://developers.google.com/identity/sign-in/ios/reference/Classes/GIDSignIn#-signinwithpresentingviewcontroller:hint:completion:)
+      */
+     loginHint?: string;
++    /** iOS only. Google signs this value into the ID token as it is. */
++    nonce?: string;
+ };
+ /**
+  * @group Original Google sign in

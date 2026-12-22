@@ -1,0 +1,18 @@
+{
+  "display-800": {
+    "file": "Piazzolla-ExtraBold",
+    "postScript": "PiazzollaRoman-ExtraBold"
+  },
+  "display-900": {
+    "file": "Piazzolla-Black",
+    "postScript": "PiazzollaRoman-Black"
+  },
+  "text-500": {
+    "file": "AlegreyaSans-Medium",
+    "postScript": "AlegreyaSans-Medium"
+  },
+  "text-800": {
+    "file": "AlegreyaSans-ExtraBold",
+    "postScript": "AlegreyaSans-ExtraBold"
+  }
+}

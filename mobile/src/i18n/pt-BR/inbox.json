@@ -1,0 +1,52 @@
+{
+  "tab": "Avisos",
+  "title": "Avisos",
+  "unread_zero": "nenhum não lido",
+  "unread_one": "{{count}} não lido",
+  "unread_other": "{{count}} não lidos",
+  "spoken": "{{text}}. {{date}}, {{time}}.",
+  "spokenUnread": "Não lido. {{text}}. {{date}}, {{time}}.",
+  "when": "{{date}} · {{time}}",
+  "markAll": "Marcar todos como lidos",
+  "empty": "Nenhum aviso por enquanto. Quando alguém responder às suas caronas, você fica sabendo aqui.",
+  "end": "Avisos com mais de 90 dias são apagados.",
+  "offlineEmpty": "Sem conexão. Assim que a internet voltar, seus avisos aparecem aqui.",
+  "off": {
+    "text": "As notificações estão desligadas. Você ainda vê tudo aqui.",
+    "turnOn": "Ligar notificações",
+    "close": "Fechar"
+  },
+  "kinds": {
+    "member_onboarded": "Novo cadastro aguardando aprovação. Veja no painel da coordenação",
+    "member_approved": "Seu cadastro foi aprovado",
+    "member_rejected": "Seu cadastro foi analisado",
+    "account_expiring": "Seu cadastro ainda não foi aprovado e será apagado em até 7 dias",
+    "deletion_failed": "Uma etapa da exclusão de uma conta falhou. Veja no painel da coordenação",
+    "role_granted": "Uma pessoa recebeu uma nova função na coordenação. Confira no painel",
+    "search_limit_reached": "Uma pessoa já viu o máximo de participantes permitido em um evento. Confira no painel",
+    "member_reported": "Um membro foi denunciado. Veja no painel da coordenação",
+    "no_show_reported": "Um membro foi marcado como ausente mais de uma vez. Veja no painel da coordenação",
+    "returning_member": "Uma pessoa denunciada voltou com uma conta nova. Veja no painel antes de aprovar",
+    "seat_requested": "Novo pedido de lugar na sua carona",
+    "ride_invited": "Você recebeu um convite de carona",
+    "booking_accepted": "Sua carona foi confirmada",
+    "booking_declined": "Seu pedido ou convite não foi aceito desta vez",
+    "booking_cancelled": "Uma reserva de carona foi cancelada",
+    "offer_changed": "Sua carona mudou. Confira os detalhes",
+    "offer_cancelled": "Uma carona sua foi cancelada",
+    "event_cancelled": "Um evento com carona sua foi cancelado",
+    "event_published": "Há um novo evento",
+    "event_rescheduled": "Um evento com carona sua mudou de horário",
+    "offers_nearby": "Há novas caronas perto de você para um evento",
+    "requests_nearby": "Há novos pedidos de carona perto de você para um evento",
+    "unknown": "Você tem um novo aviso"
+  },
+  "named": {
+    "seat_requested": "{{name}} pediu um lugar na sua carona",
+    "ride_invited": "{{name}} convidou você para uma carona",
+    "request_accepted": "{{name}} aceitou seu pedido de lugar",
+    "invite_accepted": "{{name}} aceitou seu convite",
+    "event_published": "Novo evento: {{title}}",
+    "event_rescheduled": "O evento {{title}} foi remarcado"
+  }
+}

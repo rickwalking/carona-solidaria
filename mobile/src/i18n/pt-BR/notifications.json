@@ -1,0 +1,31 @@
+{
+  "channels": {
+    "caronas": "Caronas",
+    "novidades": "Novidades"
+  },
+  "prompt": {
+    "title": "Quer ser avisado quando alguém responder?",
+    "body": "Mandamos só o que importa para suas caronas.",
+    "yes": "Quero ser avisado",
+    "no": "Agora não"
+  },
+  "settings": {
+    "title": "Notificações",
+    "phone": "Notificações no celular",
+    "granted": "Ligadas",
+    "denied": "Desligadas: ligar nos Ajustes",
+    "askable": "Desligadas: toque para ligar",
+    "news": "Novidades",
+    "discovery": "Novas caronas perto de você",
+    "announcements": "Novos eventos e mudanças",
+    "on": "Ligado",
+    "off": "Desligado",
+    "always": "Avisos sobre suas caronas e sua conta: sempre ligados, porque são importantes para sua segurança.",
+    "quiet": "Entre 22h e 7h, avisos de novidades esperam até de manhã.",
+    "offlineEmpty": "Sem conexão. Assim que a internet voltar, suas escolhas aparecem aqui."
+  },
+  "help": {
+    "discovery": "Ofertas e pedidos de carona na sua região.",
+    "announcements": "Quando a igreja publica um evento ou muda o horário."
+  }
+}

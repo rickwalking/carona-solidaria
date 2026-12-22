@@ -1,0 +1,45 @@
+{
+  "contact": "Falar com a coordenação",
+  "signOut": "Sair",
+  "awaitingApproval": {
+    "title": "Cadastro enviado",
+    "body": "Um coordenador vai confirmar seu cadastro em breve. Você pode fechar o app; quando for aprovado, ele abre direto nos eventos."
+  },
+  "notApproved": {
+    "title": "Cadastro não aprovado",
+    "body": "Seu cadastro não foi aprovado. Se você acha que foi um engano, fale com a coordenação."
+  },
+  "suspended": {
+    "title": "Conta suspensa",
+    "body": "Sua conta está suspensa pela coordenação. Suas caronas foram canceladas. Fale com a coordenação para entender o motivo.",
+    "bodyConsent": "Sua conta está suspensa porque você retirou o consentimento sobre sua participação na igreja. Suas caronas foram canceladas. Para voltar, dê o consentimento de novo e fale com a coordenação.",
+    "giveConsent": "Dar consentimento de novo",
+    "consentGiven": "Consentimento registrado. Agora fale com a coordenação.",
+    "bodyUnknown": "Sua conta está suspensa. Fale com a coordenação para entender o motivo."
+  },
+  "restore": {
+    "title": "Restaurar conta",
+    "body": "Você pediu para excluir sua conta.",
+    "bodyDates": "Você pediu para excluir sua conta em {{requested}} Ela será apagada de vez em {{due}}",
+    "action": "Restaurar minha conta",
+    "keep": "Manter exclusão e sair",
+    "done": "Sua conta foi restaurada."
+  },
+  "erasing": {
+    "title": "Conta sendo apagada",
+    "body": "Seus dados estão sendo apagados e não dá mais para restaurar esta conta. Quando terminar, você pode se cadastrar de novo."
+  },
+  "delete": {
+    "registration": "Excluir meu cadastro",
+    "data": "Excluir meus dados",
+    "consequence": "Sua conta é excluída agora. Você sai do app e ninguém mais vê seu nome. Todos os seus dados são apagados de vez em até 30 dias.",
+    "ridesUnknown": "Suas caronas marcadas serão canceladas e as outras pessoas serão avisadas.",
+    "rides_zero": "Você não tem caronas marcadas.",
+    "rides_one": "Sua carona marcada será cancelada e as outras pessoas serão avisadas.",
+    "rides_other": "Suas {{count}} caronas marcadas serão canceladas e as outras pessoas serão avisadas.",
+    "unanswered": "Seus pedidos ainda sem resposta também serão cancelados.",
+    "restore": "Se mudar de ideia, entre de novo nesse prazo para restaurar a conta.",
+    "cancel": "Cancelar",
+    "action": "Excluir minha conta"
+  }
+}

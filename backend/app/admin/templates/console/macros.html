@@ -1,0 +1,38 @@
+{% macro post(action, csrf, label, style="primary", values={}) %}
+<form method="post" action="{{ action }}" class="d-inline-block me-2 mb-2">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  {% for name, value in values.items() %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+  <button class="btn btn-{{ style }}">{{ label }}</button>
+</form>
+{% endmacro %}
+{% macro sign_in(providers, query="") %}
+{% for provider in providers %}
+<a class="btn btn-primary me-2 mb-2" href="/admin/login/{{ provider }}{{ query }}">{{ t("login." ~ provider) }}</a>
+{% endfor %}
+{% endmacro %}
+{% macro more(cursor, query="") %}
+{% if cursor %}<a class="btn mt-3" href="?cursor={{ cursor | urlencode }}{{ query }}">{{ t("nav.newer_older") }}</a>{% endif %}
+{% endmacro %}
+{% macro person(member_id, name) %}
+{% if name %}<a href="/admin/members/{{ member_id }}">{{ name }}</a>{% else %}{{ t("reports.deleted_account") }}{% endif %}
+{% endmacro %}
+{% macro report_table(reports) %}
+{% if reports %}
+<div class="table-responsive card">
+<table class="table table-vcenter card-table">
+  <thead><tr><th>{{ t("reports.created_at") }}</th><th>{{ t("reports.reason") }}</th><th>{{ t("reports.reported") }}</th><th>{{ t("reports.reporter") }}</th><th>{{ t("reports.status") }}</th></tr></thead>
+  <tbody>
+  {% for report in reports %}
+  <tr>
+    <td><a href="/admin/reports/{{ report.id }}">{{ local(report.created_at) }}</a>{% if report.is_test %} <span class="badge">{{ t("test_badge") }}</span>{% endif %}</td>
+    <td>{{ t("reason." ~ report.reason) }}</td>
+    <td>{{ person(report.reported_id, report.reported_name) }}</td>
+    <td>{{ person(report.reporter_id, report.reporter_name) }}</td>
+    <td>{{ t("report_status." ~ report.status) }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}<p>{{ t("reports.none") }}</p>{% endif %}
+{% endmacro %}

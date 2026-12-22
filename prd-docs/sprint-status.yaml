@@ -1,0 +1,144 @@
+# Sprint status — Carona Solidária
+epics:
+  CS-000:
+    title: "Foundation (arch plan: _bmad-output/arch/CS-000.arch-plan.md)"
+    status: in-progress
+stories:
+  CS-001:
+    title: "Repo harness"
+    status: review
+    tier: T2
+    epic: CS-000
+    depends-on: []
+  CS-002:
+    title: "Backend skeleton and database foundation"
+    status: review
+    tier: T2
+    epic: CS-000
+    depends-on: [CS-001]
+  CS-003:
+    title: "Mobile skeleton"
+    status: in-progress
+    tier: T2
+    epic: CS-000
+    depends-on: [CS-001]
+  CS-004:
+    title: "Membership: SSO, onboarding, tokens, approval gate"
+    status: done
+    tier: T3
+    epic: CS-000
+    depends-on: [CS-002]
+  CS-005:
+    title: "Event delivery: pgmq, worker, DLQ, periodic tasks"
+    status: done
+    tier: T3
+    epic: CS-000
+    depends-on: [CS-002]
+  CS-006:
+    title: "Admin (SQLAdmin) for coordinators"
+    status: review
+    tier: T2
+    epic: CS-000
+    depends-on: [CS-004, CS-005]
+  CS-007:
+    title: "Events context and mobile events tab"
+    status: review
+    tier: T2
+    epic: CS-000
+    depends-on: [CS-004]
+  CS-008:
+    title: "Caronas core: offers, requests, bookings, nearby, privacy"
+    status: review
+    tier: T3
+    epic: CS-000
+    depends-on: [CS-007, CS-005]
+  CS-009:
+    title: "Notifications: devices, push state machine, inbox"
+    status: review
+    tier: T2
+    epic: CS-000
+    depends-on: [CS-005, CS-008]
+  CS-010:
+    title: "Safety: blocks, reports, moderation, no-shows"
+    status: backlog
+    tier: T2
+    epic: CS-000
+    depends-on: [CS-008]
+  CS-011:
+    title: "LGPD: deletion, export, purges, legal pages"
+    status: review
+    tier: T3
+    epic: CS-000
+    depends-on: [CS-004, CS-005]
+  CS-012:
+    title: "Repeat offer, return-trip polish, reminders"
+    status: backlog
+    tier: T1
+    epic: CS-000
+    depends-on: [CS-008, CS-018]
+  CS-013:
+    title: "Deploy to cx43, backups and restore"
+    status: backlog
+    tier: T2
+    epic: CS-000
+    depends-on: [CS-002]
+  CS-014:
+    title: "Mobile design system, config and app shell"
+    status: review
+    tier: T2
+    epic: CS-000
+    depends-on: [CS-003, CS-002]
+  CS-015:
+    title: "Mobile sign-in, onboarding and account status"
+    status: review
+    tier: T3
+    epic: CS-000
+    depends-on: [CS-014, CS-004, CS-011]
+  CS-016:
+    title: "Mobile events tab and event detail"
+    status: review
+    tier: T2
+    epic: CS-000
+    depends-on: [CS-014, CS-007]
+  CS-017:
+    title: "Mobile home area and finding/booking a ride (passenger)"
+    status: review
+    tier: T3
+    epic: CS-000
+    depends-on: [CS-016, CS-008]
+  CS-018:
+    title: "Mobile offering and managing a ride (driver)"
+    status: review
+    tier: T2
+    epic: CS-000
+    depends-on: [CS-017]
+  CS-019:
+    title: "Mobile Minhas caronas tab and next ride"
+    status: review
+    tier: T2
+    epic: CS-000
+    depends-on: [CS-018]
+  CS-020:
+    title: "Mobile push notifications, Avisos inbox and deep links"
+    status: review
+    tier: T2
+    epic: CS-000
+    depends-on: [CS-014, CS-009]
+  CS-021:
+    title: "Mobile Perfil, privacy and account deletion"
+    status: review
+    tier: T2
+    epic: CS-000
+    depends-on: [CS-015, CS-011]
+  CS-022:
+    title: "Mobile safety UI: report, block, no-show"
+    status: backlog
+    tier: T2
+    epic: CS-000
+    depends-on: [CS-018, CS-010]
+  CS-023:
+    title: "Mobile release readiness"
+    status: backlog
+    tier: T2
+    epic: CS-000
+    depends-on: [CS-015, CS-016, CS-017, CS-018, CS-019, CS-020, CS-021, CS-022]

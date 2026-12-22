@@ -1,0 +1,86 @@
+# Secrets and local environment
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.import_linter_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+
+# Node / Expo
+node_modules/
+.expo/
+dist/
+web-build/
+coverage/
+*.tsbuildinfo
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
+
+# ipmedia-skills harness — regenerable scratch (ignored)
+# research packs — rebuilt on demand
+_bmad-output/harness/*.pack.md
+# per-iteration QA verdict JSON — the loop rebuilds it
+_bmad-output/harness/*.qa.json
+# HIQ-Q1 wizard run record — regenerable scratch
+_bmad-output/harness/orchestrator-run-*.yaml
+
+# ipmedia-skills harness — quality-ratchet scratch (ignored); baseline + log committed
+# jscpd/stryker/eslint/knip/shellcheck/ruff outputs — regenerable
+_bmad-output/quality/*.json
+# denominator scope sidecars — regenerable
+_bmad-output/quality/*.scope.json
+# advisory shared-state lock (S6) — transient
+_bmad/.harness.lock
+
+# ipmedia-skills harness — handoff scratch (ignored); learnings feed committed
+# per-session checkpoint — overwritten each handoff
+_bmad/handoff/HANDOFF-latest.*
+# injection dedupe state
+_bmad/handoff/.consumed
+# Stop-hook nudge dedupe state
+_bmad/handoff/.reminder
+# advisory flock sidecars (concurrent hooks)
+_bmad/handoff/*.lock
+
+# ipmedia-skills harness — architect scratch (ignored); plan artifacts committed
+# external cold-critic output — re-run to regenerate
+_bmad-output/arch/*.skeptical-review.md
+# grill interview transcript — regenerable
+_bmad-output/arch/*.grill.md
+
+# ipmedia-skills harness — kaizen emission stubs (ignored); analysis reports committed
+# approved emission stubs — human triages into stories/rules
+_bmad-output/kaizen/
+
+# ipmedia-skills harness — teach scratch (ignored); reference + learning records committed
+# short lessons — regenerable working material
+_bmad-output/teach/**/lessons/
+# grill retrieval-check scratch — regenerable
+_bmad-output/teach/**/*grill*
+# draft reference/lesson docs — regenerable
+_bmad-output/teach/**/*_draft.md
+# ...but never gitignore the committed dirs, even a grill-named file inside them
+# (the *grill* glob above would otherwise swallow e.g. reference/grill-check.md):
+!_bmad-output/teach/**/reference/**
+!_bmad-output/teach/**/learning-records/**
+
+# ipmedia-skills harness — kitchen scratch (ignored); nothing under these is committed
+# briefs, .notes.json, .memory.md, trust-*.json, dispatch log
+_bmad-output/kitchen/
+# evidence manifests and the files they hash
+_bmad-output/evidence/
+# verification-kit pidfiles, ports and logs
+.verify/run/

@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ t("title") }}</title>
+  <link rel="stylesheet" href="/admin/statics/css/tabler.min.css">
+</head>
+<body>
+<div class="page">
+  {% set me = request.state.operator %}
+  {% if me %}
+  <header class="navbar navbar-expand d-print-none">
+    <div class="container-xl">
+      <nav class="navbar-nav flex-row flex-wrap" aria-label="{{ t('title') }}">
+        {% for name in ["members", "reports", "events"] + ([] if me.is_test else ["dead-letters"]) + (["audit"] if me.is_admin else []) %}
+        <a class="nav-link px-2" href="/admin/{{ name }}">{{ t("nav." ~ name) }}</a>
+        {% endfor %}
+      </nav>
+      <form method="post" action="/admin/logout" class="ms-auto">
+        <input type="hidden" name="csrf" value="{{ request.state.csrf }}">
+        <button class="btn btn-ghost-secondary">{{ t("nav.sign_out") }}</button>
+      </form>
+    </div>
+  </header>
+  {% endif %}
+  <main class="page-body container-xl">
+    {% if done %}<div class="alert alert-success" role="status">{{ t("done") }} {{ t("action." ~ done) }}</div>{% endif %}
+    <h1 class="page-title mb-3">{% block heading %}{% endblock %}</h1>
+    {% block content %}{% endblock %}
+  </main>
+</div>
+</body>
+</html>

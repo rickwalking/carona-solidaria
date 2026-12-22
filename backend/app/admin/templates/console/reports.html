@@ -1,0 +1,12 @@
+{% extends "console/layout.html" %}
+{% import "console/macros.html" as ui with context %}
+{% block heading %}{{ t("reports.title") }}{% endblock %}
+{% block content %}
+<nav class="nav nav-tabs mb-3" aria-label="{{ t('reports.status') }}">
+  {% for item in statuses %}
+  <a class="nav-link{% if item == status %} active{% endif %}" {% if item == status %}aria-current="page"{% endif %} href="/admin/reports?status={{ item }}">{{ t("report_status." ~ item) }}</a>
+  {% endfor %}
+</nav>
+{{ ui.report_table(reports) }}
+{{ ui.more(cursor, "&status=" ~ status) }}
+{% endblock %}

@@ -1,0 +1,26 @@
+{% extends "console/layout.html" %}
+{% import "console/macros.html" as ui with context %}
+{% block heading %}{{ t("dead.title") }}{% endblock %}
+{% block content %}
+<p>{{ t("dead.help") }}</p>
+{% if letters %}
+<div class="table-responsive card">
+<table class="table table-vcenter card-table">
+  <thead><tr><th>{{ t("dead.queue") }}</th><th>{{ t("dead.message") }}</th><th>{{ t("dead.error") }}</th><th>{{ t("dead.handler") }}</th><th>{{ t("dead.attempts") }}</th><th>{{ t("dead.failed_at") }}</th></tr></thead>
+  <tbody>
+  {% for letter in letters %}
+  {% set path = "/admin/dead-letters/" ~ letter.queue ~ "/" ~ letter.msg_id %}
+  <tr>
+    <td>{{ letter.queue }} #{{ letter.msg_id }}{{ ui.post(path ~ "/replay", csrf, t("dead.replay")) }}{{ ui.post(path ~ "/discard", csrf, t("dead.discard"), "outline-danger") }}</td>
+    <td><pre>{{ letter.body | pprint }}</pre></td>
+    <td>{{ letter.headers.last_error or "—" }}</td>
+    <td>{{ letter.headers.handler or "—" }}</td>
+    <td>{{ letter.headers.read_ct or "—" }}</td>
+    <td>{{ local(letter.enqueued_at) }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}<p>{{ t("dead.none") }}</p>{% endif %}
+{% endblock %}
