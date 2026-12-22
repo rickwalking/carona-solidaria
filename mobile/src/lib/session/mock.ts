@@ -1,3 +1,4 @@
+import { isDevelopmentBuild } from '@/lib/config/development';
 import { getEnv } from '@/lib/config/env';
 
 import { memberStatusSchema, type SessionStatus } from './status';
@@ -7,8 +8,8 @@ import { memberStatusSchema, type SessionStatus } from './status';
  * session state without an API. Never active in preview or production builds.
  */
 export function mockedStatus(): SessionStatus | null {
-  const { variant, mockSession } = getEnv();
-  if (!__DEV__ || variant !== 'development' || mockSession === undefined) return null;
+  const { mockSession } = getEnv();
+  if (!isDevelopmentBuild() || mockSession === undefined) return null;
   if (mockSession === 'anonymous') return 'anonymous';
   return memberStatusSchema.parse(mockSession);
 }

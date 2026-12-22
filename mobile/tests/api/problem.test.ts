@@ -40,7 +40,23 @@ it('maps every failure to a translated message', () => {
     new NetworkError('timeout'),
     new Error('other'),
   ];
-  const keys = failures.map(problemMessageKey);
+  const keys = failures.map((failure) => problemMessageKey(failure));
   expect(new Set(keys).size).toBe(KNOWN_PROBLEM_TYPES.length + 3);
   for (const key of keys) expect(i18n.exists(key)).toBe(true);
+});
+
+it.each([
+  [404, 'not-found', 'ride', 'Esta carona não está mais disponível.'],
+  [429, 'rate-limited', 'nearby', 'Você fez muitas buscas hoje. A lista volta a atualizar amanhã.'],
+  [
+    409,
+    'offer-full',
+    'driver',
+    'Sua carona já está cheia. Para aceitar, cancele outra reserva antes.',
+  ],
+  [409, 'already-booked', 'driver', 'Essa pessoa já conseguiu outra carona para este trajeto.'],
+] as const)('says %i %s in the words of the %s screens', (status, type, context, text) => {
+  const problem = parseProblem(status, JSON.stringify({ type }));
+  expect(i18n.t(problemMessageKey(problem, context))).toBe(text);
+  expect(i18n.t(problemMessageKey(problem))).not.toBe(text);
 });

@@ -3,6 +3,8 @@ import easConfig from '../../eas.json';
 import firebaseConfig from '../../firebase.json';
 import packageJson from '../../package.json';
 import { parseEnv } from '@/lib/config/env';
+import fontFiles from '@/ui/theme/font-files.json';
+import tokens from '@/ui/tokens.json';
 
 const original = process.env;
 const API_BASE_URL = 'https://api.example.org';
@@ -71,6 +73,21 @@ describe('app.config.ts', () => {
     }
   });
 
+  it('embeds exactly the four fonts, and starts on the colours of the page', () => {
+    const { plugins, android } = configWith({});
+    const options = (name: string) =>
+      plugins?.find(
+        (plugin): plugin is [string, object] => Array.isArray(plugin) && plugin[0] === name,
+      )?.[1];
+    const files = Object.values(fontFiles).map(({ file }) => `./assets/fonts/${file}.ttf`);
+    expect(options('expo-font')).toEqual({ fonts: files });
+    expect(options('expo-splash-screen')).toMatchObject({
+      backgroundColor: tokens.color.light.page.value,
+      dark: { backgroundColor: tokens.color.dark.page.value },
+    });
+    expect(android?.adaptiveIcon?.backgroundColor).toBe(tokens.color.light.page.value);
+  });
+
   it('never puts a build secret in the app', () => {
     const secrets = {
       GOOGLE_MAPS_IOS_KEY: 'maps-ios',
@@ -134,6 +151,7 @@ it('ships every native module of the plan in the first dev client', () => {
       'expo-updates',
       'expo-web-browser',
       'react-native-maps',
+      'react-native-svg',
     ]),
   );
 });
