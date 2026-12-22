@@ -233,7 +233,7 @@ describe('one event', () => {
     expect(screen.getByText('Igreja Exemplo')).toBeOnTheScreen();
     expect(
       screen.getAllByRole('button').map(({ props }) => props.accessibilityLabel as string),
-    ).toEqual(['Voltar', 'Preciso de carona', 'Definir minha região']);
+    ).toEqual(['Voltar', 'Preciso de carona', 'Ofereço carona', 'Definir minha região']);
     expect(screen.queryByText(/^Ida:/)).toBeNull();
     await userEvent.press(screen.getByRole('button', { name: 'Voltar' }));
     expect(await heading('Eventos')).toBeOnTheScreen();
