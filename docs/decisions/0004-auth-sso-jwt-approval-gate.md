@@ -75,6 +75,13 @@ the API stay as they are. Instead:
 
 Not proven until an iOS build runs: see `docs/qa/smoke-checklist.md`, check 1.
 
+### Correction (2026-12-22, seen on an Android emulator)
+
+Signing out of the Google SDK does not empty the token cache of Play Services. A member who signed
+out and came back got a 33 minutes old token, and the API refused it, rightly. The limit of 5
+minutes stays. The app now clears each token on Android as soon as it has it
+(`mobile/src/lib/sign-in/google.ts`), so the next sign-in gets a new one.
+
 ## Consequences
 
 ### Good

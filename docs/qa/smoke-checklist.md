@@ -15,6 +15,7 @@ their checks; CS-023 completes the list and records the run on a preview build.
 | 6 | "Sobre você": the keyboard never hides the field in use; name and phone can be autofilled | Android, iOS | |
 | 7 | Terms and privacy pages open; the contact link works with and without the app it needs | Android, iOS | |
 | 8 | An approval while the app is in the background shows the events when it returns | Android, iOS | |
+| 9 | Google: sign out more than 5 minutes after signing in, then sign in again with the same account, twice in a row | Android, iOS | |
 
 ## Events (CS-016)
 

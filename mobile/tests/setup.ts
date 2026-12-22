@@ -69,6 +69,7 @@ jest.mock('@react-native-google-signin/google-signin', () => {
       hasPlayServices: jest.fn(async () => true),
       signIn: jest.fn(async () => ({ type: 'cancelled', data: null })),
       signOut: jest.fn(async () => null),
+      clearCachedAccessToken: jest.fn(async () => null),
     },
   };
 });
