@@ -23,6 +23,7 @@
     "account_expiring": "Seu cadastro ainda não foi aprovado e será apagado em até 7 dias",
     "deletion_failed": "Uma etapa da exclusão de uma conta falhou. Veja no painel da coordenação",
     "role_granted": "Uma pessoa recebeu uma nova função na coordenação. Confira no painel",
+    "search_limit_reached": "Uma pessoa já viu o máximo de participantes permitido em um evento. Confira no painel",
     "seat_requested": "Novo pedido de lugar na sua carona",
     "ride_invited": "Você recebeu um convite de carona",
     "booking_accepted": "Sua carona foi confirmada",
