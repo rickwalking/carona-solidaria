@@ -171,7 +171,7 @@ class Rides(Server):
 
     async def suspend(self, member: Member) -> None:
         async with self.sessions() as session:
-            await self._membership(session).suspend(member.id)
+            await self._membership(session).suspend(member.id, by=self.coordinator.id)
 
     async def delete_account(self, member: Member) -> None:
         """The request alone: the rides are cancelled by the worker's step."""

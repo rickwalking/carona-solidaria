@@ -1,6 +1,7 @@
 """Async engine and the per-request session."""
 
 from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 from fastapi import Request
 from sqlalchemy.ext.asyncio import (
@@ -64,3 +65,17 @@ async def get_session(request: Request) -> AsyncIterator[AsyncSession]:
         ) as session:
             transaction.hold(session, connection)
             yield session
+
+
+@asynccontextmanager
+async def session_scope(request: Request, *, atomic: bool = False) -> AsyncIterator[AsyncSession]:
+    """`get_session` for code outside FastAPI's dependencies. With `atomic`, everything is
+    committed once, at the end, or nothing is, if the block raises: also not what the services
+    committed."""
+    transaction = SingleTransaction() if atomic else None
+    request.state.transaction = transaction
+    async with asynccontextmanager(get_session)(request) as session:
+        yield session
+        if transaction is not None:
+            await session.commit()
+            await transaction.commit()

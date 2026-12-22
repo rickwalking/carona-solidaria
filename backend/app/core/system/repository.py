@@ -1,15 +1,17 @@
-"""Readiness and idempotency-key queries."""
+"""Readiness, idempotency-key and audit-log queries."""
 
 import uuid
-from datetime import timedelta
+from collections.abc import Sequence
+from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import delete, func, select, text, update
+from sqlalchemy import delete, func, select, text, tuple_, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.system.models import IdempotencyKey, WorkerHeartbeat
+from app.core.pagination import Cursor
+from app.core.system.models import AuditEntry, IdempotencyKey, WorkerHeartbeat
 
 IDEMPOTENCY_KEY_TTL = timedelta(hours=24)
 # How long a repeated request waits for the first one. The app gives up after 15 seconds.
@@ -116,3 +118,48 @@ class IdempotencyRepository:
                 IdempotencyKey.created_at <= func.now() - IDEMPOTENCY_KEY_TTL
             )
         )
+
+
+class AuditRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def add(self, entry: AuditEntry) -> None:
+        self._session.add(entry)
+        await self._session.flush()
+
+    async def newest(self, after: Cursor | None, limit: int) -> Sequence[AuditEntry]:
+        position = tuple_(AuditEntry.created_at, AuditEntry.id)
+        query = select(AuditEntry)
+        if after is not None:
+            query = query.where(position < (after.at, after.id))
+        result = await self._session.scalars(
+            query.order_by(AuditEntry.created_at.desc(), AuditEntry.id.desc()).limit(limit)
+        )
+        return result.all()
+
+    async def by_actor(self, member_id: uuid.UUID) -> Sequence[AuditEntry]:
+        result = await self._session.scalars(
+            select(AuditEntry)
+            .where(AuditEntry.actor_id == member_id)
+            .order_by(AuditEntry.created_at, AuditEntry.id)
+        )
+        return result.all()
+
+    async def by_target(self, member_id: uuid.UUID) -> Sequence[AuditEntry]:
+        result = await self._session.scalars(
+            select(AuditEntry)
+            .where(AuditEntry.target_id == member_id)
+            .order_by(AuditEntry.created_at, AuditEntry.id)
+        )
+        return result.all()
+
+    async def forget_origin(self, member_id: uuid.UUID) -> None:
+        await self._session.execute(
+            update(AuditEntry)
+            .where(AuditEntry.actor_id == member_id)
+            .values(ip=None, user_agent=None)
+        )
+
+    async def delete_before(self, moment: datetime) -> None:
+        await self._session.execute(delete(AuditEntry).where(AuditEntry.created_at < moment))

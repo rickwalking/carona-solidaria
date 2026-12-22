@@ -1,7 +1,7 @@
 """Church events for tests, and an in-memory repository."""
 
 import uuid
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -85,6 +85,14 @@ class FakeEventsRepository:
         self.calls.append("lock event")
         return self.events.get(event_id)
 
+    async def list_managed(
+        self, cohorts: Collection[bool], after: Cursor | None, limit: int
+    ) -> Sequence[ChurchEvent]:
+        raise NotImplementedError("covered on the real database")
+
+    async def change_cohort(self, event: ChurchEvent, *, is_test: bool) -> bool:
+        raise NotImplementedError("covered on the real database")
+
 
 class FakeCoordinators:
     """Everybody is a coordinator, unless `refuse` is set."""
@@ -96,3 +104,6 @@ class FakeCoordinators:
         self.calls.append("lock member")
         if self.refuse:
             raise NotACoordinatorError
+
+    async def require_admin(self, member_id: uuid.UUID) -> None:
+        raise NotImplementedError("covered on the real database")

@@ -1,0 +1,7 @@
+{% extends "console/layout.html" %}
+{% import "console/macros.html" as ui with context %}
+{% block heading %}{{ t("login.title") }}{% endblock %}
+{% block content %}
+<p>{{ t("login.help") }}</p>
+{{ ui.sign_in(providers) }}
+{% endblock %}

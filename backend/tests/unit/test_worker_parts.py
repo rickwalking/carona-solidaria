@@ -44,6 +44,8 @@ async def test_the_application_registry_builds() -> None:
         "forget-subject-hashes": timedelta(days=1),
         "delete-expired-sessions": timedelta(hours=1),
         "purge-idempotency-keys": timedelta(hours=1),
+        "purge-audit-log": timedelta(days=1),
+        "purge-discarded-messages": timedelta(days=1),
         "expire-pending-bookings": timedelta(minutes=1),
     }
     job = ContinueDeletion(member_id=uuid.uuid7())

@@ -15,6 +15,8 @@ from app.core.errors import AppError
 WINDOW_SECONDS = 60
 # Sign-in, per client address.
 SIGN_IN_LIMIT = 10
+# The admin console's sign-in, per client address. Each one takes two requests.
+ADMIN_SIGN_IN_LIMIT = 20
 # Renewals, per device. The app renews about every 15 minutes, so only a loop gets here.
 DEVICE_RENEWAL_LIMIT = 5
 # Renewal, onboarding and sign-out together, per client address: a backstop. A few hundred
@@ -78,6 +80,7 @@ class AuthLimits:
     sign_in: RateLimiter = field(default_factory=lambda: RateLimiter(SIGN_IN_LIMIT))
     session: RateLimiter = field(default_factory=lambda: RateLimiter(CLIENT_SESSION_LIMIT))
     device: RateLimiter = field(default_factory=lambda: RateLimiter(DEVICE_RENEWAL_LIMIT))
+    admin_sign_in: RateLimiter = field(default_factory=lambda: RateLimiter(ADMIN_SIGN_IN_LIMIT))
     mutation: RateLimiter = field(default_factory=lambda: RateLimiter(MEMBER_MUTATION_LIMIT))
 
 
@@ -88,6 +91,11 @@ def _client(request: Request) -> str:
 async def limit_sign_in(request: Request) -> None:
     limits: AuthLimits = request.app.state.auth.limits
     limits.sign_in.check(_client(request))
+
+
+def limit_admin_sign_in(request: Request) -> None:
+    limits: AuthLimits = request.app.state.auth.limits
+    limits.admin_sign_in.check(_client(request))
 
 
 async def limit_session_requests(request: Request) -> None:

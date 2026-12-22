@@ -22,6 +22,7 @@ from app.core.identity import (
     GOOGLE_JWKS_URL,
 )
 from app.core.settings import Settings
+from app.core.web_sign_in import GOOGLE_TOKEN_URL
 from app.shared.clock import Clock
 from tests.helpers.settings import make_settings
 
@@ -102,6 +103,8 @@ class FakeProviders:
         self.token_response: tuple[int, Any] | None = None
         self.apple_subject = "subject-1"
         self.revoke_status = 200
+        # The ID token that the console's code exchange returns, from either provider.
+        self.web_id_token: str | None = None
 
     def http(self) -> httpx.AsyncClient:
         return httpx.AsyncClient(transport=httpx.MockTransport(self._handle))
@@ -120,6 +123,8 @@ class FakeProviders:
             return httpx.Response(200, json={"keys": [self._jwk(name) for name in self.keys]})
         if str(request.url) == APPLE_REVOKE_URL:
             return httpx.Response(self.revoke_status)
+        if self.web_id_token and str(request.url) in (GOOGLE_TOKEN_URL, APPLE_TOKEN_URL):
+            return httpx.Response(200, json={"id_token": self.web_id_token})
         assert str(request.url) == APPLE_TOKEN_URL
         status, body = self.token_response or (
             200,

@@ -152,6 +152,7 @@ class AccountExport(BaseModel):
     profile: MemberRead
     created_at: datetime
     approved_at: datetime | None
+    rejected_at: datetime | None
     identities: list[IdentityExport]
     consents: list[ConsentExport]
     sessions: list[SessionExport]
@@ -160,3 +161,40 @@ class AccountExport(BaseModel):
 
 class AppleNotificationCreate(BaseModel):
     payload: Annotated[str, Field(min_length=1, max_length=16384)]
+
+
+# --- admin console (not part of the API contract) -------------------------------------------
+
+
+class MemberRow(BaseModel):
+    """A row of the member list."""
+
+    id: uuid.UUID
+    name: str | None
+    status: MemberStatus
+    role: Role
+    is_test: bool
+    waiting_since: datetime
+    shares_phone: bool = Field(description="Another account has the same number (EC-M4).")
+
+
+class MemberReview(BaseModel):
+    """What a coordinator sees about one member. The fields that only help to decide who the
+    person is are null once that decision is not on the table."""
+
+    id: uuid.UUID
+    name: str | None
+    phone: str | None
+    status: MemberStatus
+    suspension_reason: SuspensionReason | None
+    role: Role
+    is_test: bool
+    is_onboarded: bool
+    has_current_consents: bool
+    approved_at: datetime | None
+    rejected_at: datetime | None
+    purge_due_at: datetime | None
+    birth_date: date | None
+    email: str | None
+    providers: list[Provider]
+    same_phone: list[MemberRow]

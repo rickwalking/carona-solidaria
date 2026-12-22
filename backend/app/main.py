@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 import httpx
 from fastapi import FastAPI
 
+from app.admin.console import mount_console
 from app.core.auth import build_auth
 from app.core.db import create_engine, create_sessionmaker
 from app.core.errors import register_error_handlers
@@ -56,4 +57,5 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(me, prefix=API_PREFIX)
     app.include_router(events_router, prefix=API_PREFIX)
     app.include_router(caronas_router, prefix=API_PREFIX)
+    mount_console(app)
     return app

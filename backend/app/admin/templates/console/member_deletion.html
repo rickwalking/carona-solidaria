@@ -1,0 +1,19 @@
+{% extends "console/layout.html" %}
+{% block heading %}{{ t("deletion.title") }}{% endblock %}
+{% block content %}
+<p>{{ t("deletion.help") }}</p>
+<p><strong>{{ t("deletion.steps") }}</strong></p>
+<dl class="card card-body">
+  <dt>{{ t("members.name") }}</dt><dd>{{ member.name or t("members.unnamed") }}</dd>
+  <dt>{{ t("member.phone") }}</dt><dd>{{ member.phone or "—" }}</dd>
+  <dt>{{ t("member.birth_date") }}</dt><dd>{{ member.birth_date.strftime("%d/%m/%Y") if member.birth_date else "—" }}</dd>
+  <dt>{{ t("member.email") }}</dt><dd>{{ member.email or "—" }}</dd>
+</dl>
+<p>{{ t("deletion.effect") }}</p>
+<form method="post" action="/admin/members/{{ member.id }}/delete">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label class="form-check"><input class="form-check-input" type="checkbox" name="verified" value="true" required> <span class="form-check-label">{{ t("deletion.verified") }}</span></label>
+  <button class="btn btn-danger">{{ t("deletion.confirm") }}</button>
+  <a class="btn" href="/admin/members/{{ member.id }}">{{ t("back") }}</a>
+</form>
+{% endblock %}

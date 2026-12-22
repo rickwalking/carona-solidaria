@@ -36,7 +36,7 @@ stories:
     depends-on: [CS-002]
   CS-006:
     title: "Admin (SQLAdmin) for coordinators"
-    status: backlog
+    status: review
     tier: T2
     epic: CS-000
     depends-on: [CS-004, CS-005]

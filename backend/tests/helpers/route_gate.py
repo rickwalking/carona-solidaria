@@ -44,6 +44,9 @@ PUBLIC_ROUTES = frozenset(
         ("GET", "/account-deletion"),
         ("GET", "/privacy"),
         ("GET", "/terms"),
+        # CS-006, ADR 0013: the admin console has its own sessions and its own default-deny
+        # test (`tests/integration/test_admin_gate.py`).
+        ("*", "/admin"),
     }
 )
 

@@ -5,7 +5,7 @@ are approved by coordinators, and offer or find rides ("caronas") to church even
 Monorepo: `backend/` (FastAPI, Python 3.14) and `mobile/` (React Native + Expo).
 
 Source of truth for architecture: `_bmad-output/arch/CS-000.arch-plan.md`. Decisions:
-`docs/decisions/` (ADRs 0001–0011). Stories: `docs/stories/`, status in
+`docs/decisions/` (ADRs 0001–0013). Stories: `docs/stories/`, status in
 `prd-docs/sprint-status.yaml`. Harness contract: `_bmad/harness.yaml`.
 Stack-specific rules live in `backend/CLAUDE.md` and `mobile/CLAUDE.md`; they add to these
 rules and never relax them.

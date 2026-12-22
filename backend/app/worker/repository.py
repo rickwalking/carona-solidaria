@@ -1,7 +1,9 @@
 """The worker's queries: pgmq, the single-instance lock and the heartbeat row."""
 
 import dataclasses
+from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 from sqlalchemy import (
@@ -57,6 +59,17 @@ class Failure:
 class QueueStats:
     length: int
     oldest_age_seconds: int
+
+
+@dataclass(frozen=True, slots=True)
+class DeadLetter:
+    """A message in a dead-letter queue. The headers may miss any of the fields."""
+
+    queue: Queue
+    msg_id: int
+    body: Any
+    headers: dict[str, Any]
+    enqueued_at: datetime
 
 
 def queue_table(queue: Queue) -> TableClause:
@@ -158,6 +171,60 @@ class QueueRepository:
             )
         )
         return True
+
+    # --- dead letters, for the admin console --------------------------------------------
+
+    async def list_dead_letters(self, queue: Queue, limit: int) -> Sequence[DeadLetter]:
+        """The newest first. Reading them this way does not hide them."""
+        messages = queue_table(queue)
+        result = await self._session.execute(
+            select(
+                messages.c.msg_id, messages.c.message, messages.c.headers, messages.c.enqueued_at
+            )
+            .order_by(messages.c.msg_id.desc())
+            .limit(limit)
+        )
+        return [
+            DeadLetter(queue, row.msg_id, row.message, row.headers or {}, row.enqueued_at)
+            for row in result
+        ]
+
+    async def take(self, queue: Queue, msg_id: int) -> tuple[Any] | None:
+        """Remove a message and return its body, in a tuple because a body can be null. Of two
+        callers at once, only one gets it."""
+        messages = queue_table(queue)
+        result = await self._session.execute(
+            delete(messages).where(messages.c.msg_id == msg_id).returning(messages.c.message)
+        )
+        row = result.one_or_none()
+        return None if row is None else (row.message,)
+
+    async def send(self, queue: Queue, body: Any) -> None:
+        await self._session.execute(
+            select(func.pgmq.send(queue.value, cast(literal(body, JSONB), JSONB)))
+        )
+
+    async def body(self, queue: Queue, msg_id: int) -> tuple[Any] | None:
+        messages = queue_table(queue)
+        result = await self._session.execute(
+            select(messages.c.message).where(messages.c.msg_id == msg_id)
+        )
+        row = result.one_or_none()
+        return None if row is None else (row.message,)
+
+    async def archive(self, queue: Queue, msg_id: int) -> bool:
+        """Move the message to the queue's archive. False if it is not there any more."""
+        return bool(
+            await self._session.scalar(
+                select(func.pgmq.archive(queue.value, cast(msg_id, BigInteger)))
+            )
+        )
+
+    async def purge_archive(self, queue: Queue, before: datetime) -> None:
+        archive = table(
+            f"a_{queue.value}", column("archived_at", DateTime(timezone=True)), schema="pgmq"
+        )
+        await self._session.execute(delete(archive).where(archive.c.archived_at < before))
 
     async def stats(self, queue: Queue) -> QueueStats:
         result = await self._session.execute(

@@ -26,6 +26,13 @@ class EventAlreadyStartedError(AppError):
     code = "event-already-started"
 
 
+class EventCohortLockedError(AppError):
+    """The event has rides."""
+
+    status = HTTPStatus.CONFLICT
+    code = "cohort-locked"
+
+
 class InvalidEventScheduleError(AppError):
     status = HTTPStatus.UNPROCESSABLE_CONTENT
     code = "invalid-event-schedule"

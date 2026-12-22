@@ -160,6 +160,22 @@ class AppleCredentials:
     token_encryption_keys: tuple[str, ...] = field(repr=False)
 
 
+def apple_client_secret(credentials: AppleCredentials, client_id: str, now: datetime) -> str:
+    """`client_id` is the app's bundle id, or the Services ID of a website."""
+    return jwt.encode(
+        {
+            "iss": credentials.team_id,
+            "sub": client_id,
+            "aud": APPLE_ISSUER,
+            "iat": now - CLOCK_SKEW,
+            "exp": now + APPLE_CLIENT_SECRET_TTL,
+        },
+        credentials.private_key,
+        algorithm="ES256",
+        headers={"kid": credentials.key_id},
+    )
+
+
 class AppleIdentityProvider:
     def __init__(self, http: httpx.AsyncClient, clock: Clock, credentials: AppleCredentials):
         self._http, self._clock, self._credentials = http, clock, credentials
@@ -254,16 +270,6 @@ class AppleIdentityProvider:
         )
 
     def _client_secret(self) -> str:
-        now = self._clock.now()
-        return jwt.encode(
-            {
-                "iss": self._credentials.team_id,
-                "sub": self._credentials.bundle_id,
-                "aud": APPLE_ISSUER,
-                "iat": now - CLOCK_SKEW,
-                "exp": now + APPLE_CLIENT_SECRET_TTL,
-            },
-            self._credentials.private_key,
-            algorithm="ES256",
-            headers={"kid": self._credentials.key_id},
+        return apple_client_secret(
+            self._credentials, self._credentials.bundle_id, self._clock.now()
         )

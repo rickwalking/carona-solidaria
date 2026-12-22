@@ -17,6 +17,7 @@ is `_bmad-output/arch/CS-000.arch-plan.md`.
 | 0010 | [Hosting: Hetzner CX43, Docker Compose, production only, backups](0010-hosting-hetzner-compose.md)                               | Accepted |
 | 0011 | [DB-derived invariants: `event_commitments` maintained only by triggers](0011-db-derived-invariants-event-commitments.md)        | Accepted |
 | 0012 | [Mobile client data and offline: allowlisted cache, `/config`-driven look, version gate](0012-mobile-client-data-and-offline.md) | Accepted |
+| 0013 | [Admin console: one allowlist entry, default deny inside the mount](0013-admin-console-default-deny.md)                          | Accepted |
 
 To add an ADR, copy [template.md](template.md) to `NNNN-short-title.md` using the next free
 number, fill in every MADR section, and add a row to this table. Supersede an accepted ADR with

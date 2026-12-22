@@ -201,6 +201,10 @@ export const getExportMeResponseMock = (
       null,
     ]),
   },
+  rejected_at: faker.helpers.arrayElement([
+    faker.date.past().toISOString().slice(0, 19) + 'Z',
+    null,
+  ]),
   sessions: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
     () => ({
       created_at: faker.date.past().toISOString().slice(0, 19) + 'Z',

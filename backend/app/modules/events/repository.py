@@ -5,6 +5,7 @@ from collections.abc import Collection, Iterable, Sequence
 from datetime import datetime
 
 from sqlalchemy import and_, not_, select, tuple_
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.pagination import Cursor
@@ -44,6 +45,37 @@ class EventsRepository:
             query.order_by(ChurchEvent.starts_at, ChurchEvent.id).limit(limit)
         )
         return result.all()
+
+    async def list_managed(
+        self, cohorts: Collection[bool], after: Cursor | None, limit: int
+    ) -> Sequence[ChurchEvent]:
+        """Every event, also cancelled and past ones, the latest first."""
+        query = select(ChurchEvent).where(ChurchEvent.is_test.in_(cohorts))
+        if after is not None:
+            position = tuple_(ChurchEvent.starts_at, ChurchEvent.id)
+            query = query.where(position < (after.at, after.id))
+        result = await self._session.scalars(
+            query.order_by(ChurchEvent.starts_at.desc(), ChurchEvent.id.desc()).limit(limit)
+        )
+        return result.all()
+
+    async def created_by(self, member_id: uuid.UUID) -> Sequence[ChurchEvent]:
+        result = await self._session.scalars(
+            select(ChurchEvent)
+            .where(ChurchEvent.created_by == member_id)
+            .order_by(ChurchEvent.starts_at, ChurchEvent.id)
+        )
+        return result.all()
+
+    async def change_cohort(self, event: ChurchEvent, *, is_test: bool) -> bool:
+        """False if rides point at the event: their foreign keys include `is_test`."""
+        try:
+            async with self._session.begin_nested():
+                event.is_test = is_test
+                await self._session.flush()
+        except IntegrityError:
+            return False
+        return True
 
     async def list_among(
         self,

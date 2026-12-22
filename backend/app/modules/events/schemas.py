@@ -63,5 +63,11 @@ class EventRead(BaseModel):
     is_active: bool = Field(description="False once the event is cancelled.")
 
 
+class ManagedEvent(EventRead):
+    """What the admin console shows. Not part of the API contract."""
+
+    is_test: bool
+
+
 class EventPage(Page[EventRead]):
     """Upcoming events, the soonest first."""

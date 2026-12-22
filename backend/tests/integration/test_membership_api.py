@@ -18,6 +18,7 @@ from app.modules.membership.models import (
     ConsentKind,
     Identity,
     MemberStatus,
+    Role,
 )
 from tests.helpers.api import NO_CONTENT, ONBOARDING, Api, problem
 from tests.helpers.clock import FakeClock
@@ -51,7 +52,10 @@ async def test_suspended_members_refresh_is_refused_and_the_family_revoked(api: 
     session = await api.approved()
     await api.sign_in()  # A second device.
     assert await api.live_tokens() == 2
-    await api.service.suspend((await api.member(session)).id)
+    coordinator = make_member(api.clock.now(), role=Role.COORDINATOR)
+    api.session.add(coordinator)
+    await api.session.flush()
+    await api.service.suspend((await api.member(session)).id, by=coordinator.id)
     # At once: no family may outlive the suspension and work again after a reactivation.
     assert await api.live_tokens() == 0
 
@@ -339,8 +343,12 @@ async def test_consents_work_in_any_status(api: Api, status: MemberStatus) -> No
     session = await api.onboarded()
     member_id = str((await api.member(session)).id)
     reason = "'coordinator'" if status is MemberStatus.SUSPENDED else "NULL"
+    rejected_at = "now()" if status is MemberStatus.REJECTED else "NULL"
     await api.session.execute(
-        text(f"UPDATE users SET status = '{status}', suspension_reason = {reason}")  # noqa: S608 -- enum values (CS-004)
+        text(
+            f"UPDATE users SET status = '{status}', suspension_reason = {reason},"  # noqa: S608 -- enum values (CS-004)
+            f" rejected_at = {rejected_at}"
+        )
     )
     await api.session.commit()
     token, path = session["access_token"], "/me/consents/analytics"
