@@ -85,7 +85,7 @@ class FakeRepository:
     async def revoke_family(self, family_id: uuid.UUID, now: datetime) -> bool:
         return self._revoke([t for t in self.tokens if t.family_id == family_id], now)
 
-    async def revoke_all_families(self, member_id: uuid.UUID, now: datetime) -> None:
+    async def revoke_all_sessions(self, member_id: uuid.UUID, now: datetime) -> None:
         self._revoke([t for t in self.tokens if t.user_id == member_id], now)
 
     @staticmethod

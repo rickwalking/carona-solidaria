@@ -15,6 +15,7 @@ dependencies = [
     "pydantic-settings>=2.16.4",
     "pyjwt>=2.15.1",
     "sentry-sdk>=2.78.0,<3",
+    "sqladmin>=0.34.0",
     "sqlalchemy[asyncio]>=2.1.10,<2.2",
     "uvicorn>=0.58.0",
 ]

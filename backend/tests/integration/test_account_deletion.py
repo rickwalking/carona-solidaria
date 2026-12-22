@@ -20,6 +20,7 @@ from app.core.access_tokens import AccessClaims
 from app.core.identity import APPLE_REVOKE_URL, Provider
 from app.core.purge_ledger import DirectoryPurgeLedger, PurgeEntry, PurgeLedgerError
 from app.core.rate_limit import MEMBER_MUTATION_LIMIT
+from app.core.system.models import AuditEntry
 from app.modules.membership.models import (
     DeletionStep,
     Identity,
@@ -97,6 +98,15 @@ class World:
             .execution_options(populate_existing=True)
         )
         return {row.step: (row.status, row.attempts) for row in rows}
+
+    async def apple_outcomes(self, member_id: uuid.UUID) -> list[str]:
+        """What the audit log says about the Apple revocation (plan, OPEN-11)."""
+        rows = await self.session.execute(
+            select(AuditEntry.payload["after"]["outcome"].astext)
+            .where(AuditEntry.action == "apple_revocation", AuditEntry.target_id == member_id)
+            .order_by(AuditEntry.id)
+        )
+        return list(rows.scalars())
 
     async def count(self, table: str) -> int:
         return await self.session.scalar(text(f"SELECT count(*) FROM {table}")) or 0  # noqa: S608 -- fixed names (CS-011)
@@ -368,6 +378,7 @@ async def test_apple_outage_backs_off_dead_letters_and_does_not_stop_the_purge(
     job = ContinueDeletion.model_validate(row.message["data"])
     await world.tasks().continue_deletion(world.session, job)
     assert (await world.steps(member_id))[APPLE_STEP] == (StepStatus.DONE, 1)
+    assert await world.apple_outcomes(member_id) == ["failed", "revoked"]
 
 
 async def test_the_purge_runs_whatever_the_steps_did(world: World) -> None:
@@ -383,6 +394,7 @@ async def test_the_purge_runs_whatever_the_steps_did(world: World) -> None:
         "recorder": (StepStatus.FAILED, 1),
         APPLE_STEP: (StepStatus.FAILED, 1),
     }
+    assert await world.apple_outcomes(member_id) == ["failed"]
     # The outcome is recorded without the exception's message.
     recorded = await world.session.scalar(
         text("SELECT string_agg(last_error, ' ') FROM deletion_steps")
@@ -404,6 +416,8 @@ async def test_steps_without_apple_credentials(world: World) -> None:
     assert (await world.steps(member_id))[APPLE_STEP] == (StepStatus.PENDING, 1)
     google_id = (await world.api.member(google)).id
     assert (await world.steps(google_id))[APPLE_STEP] == (StepStatus.DONE, 1)
+    assert await world.apple_outcomes(member_id) == []
+    assert await world.apple_outcomes(google_id) == ["not_needed"]
 
 
 async def test_a_sign_in_while_apple_is_called_is_revoked_too(world: World) -> None:
@@ -608,7 +622,7 @@ async def test_expired_refresh_tokens_are_deleted(world: World) -> None:
     world.clock.advance(timedelta(days=1))
     live = await world.api.sign_in()
     world.clock.advance(timedelta(days=29))
-    await world.tasks().delete_expired_refresh_tokens(world.session)
+    await world.tasks().delete_expired_sessions(world.session)
     await world.session.commit()
     assert await world.count("refresh_tokens") == 1
     assert (await world.api.renew(live["refresh_token"])).status_code == 200

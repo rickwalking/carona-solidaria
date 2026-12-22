@@ -18,6 +18,7 @@ from app.modules.membership.models import (
     ConsentKind,
     Identity,
     MemberStatus,
+    Role,
 )
 from tests.helpers.api import NO_CONTENT, ONBOARDING, Api, problem
 from tests.helpers.clock import FakeClock
@@ -51,7 +52,10 @@ async def test_suspended_members_refresh_is_refused_and_the_family_revoked(api: 
     session = await api.approved()
     await api.sign_in()  # A second device.
     assert await api.live_tokens() == 2
-    await api.service.suspend((await api.member(session)).id)
+    coordinator = make_member(api.clock.now(), role=Role.COORDINATOR)
+    api.session.add(coordinator)
+    await api.session.flush()
+    await api.service.suspend((await api.member(session)).id, by=coordinator.id)
     # At once: no family may outlive the suspension and work again after a reactivation.
     assert await api.live_tokens() == 0
 

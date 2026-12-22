@@ -1,0 +1,24 @@
+{% extends "console/layout.html" %}
+{% import "console/macros.html" as ui with context %}
+{% block heading %}{{ t("events.title") }}{% endblock %}
+{% block content %}
+<p><a class="btn btn-primary" href="/admin/events/new">{{ t("events.new") }}</a></p>
+{% if events %}
+<div class="table-responsive card">
+<table class="table table-vcenter card-table">
+  <thead><tr><th>{{ t("event.title") }}</th><th>{{ t("event.starts_at") }}</th><th>{{ t("event.venue_name") }}</th></tr></thead>
+  <tbody>
+  {% for event in events %}
+  <tr>
+    <td><a href="/admin/events/{{ event.id }}">{{ event.title }}</a>
+      {% if event.is_test %}<span class="badge">{{ t("test_badge") }}</span>{% endif %}
+      {% if not event.is_active %}<span class="badge bg-red-lt">{{ t("events.cancelled") }}</span>{% endif %}</td>
+    <td>{{ local(event.starts_at) }}</td><td>{{ event.venue_name }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}<p>{{ t("events.none") }}</p>{% endif %}
+{{ ui.more(cursor) }}
+{% endblock %}

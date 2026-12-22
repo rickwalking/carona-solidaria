@@ -159,6 +159,11 @@ class Settings(AppleSettings):
     google_ios_client_id: NonBlank | None = None
     google_android_client_ids: tuple[NonBlank, ...] = ()
 
+    # Admin console (CS-006). It answers 404 until it has its address and one provider.
+    admin_base_url: HttpUrl | None = None
+    google_web_client_secret: SecretStr | None = None
+    apple_services_id: NonBlank | None = None
+
     @model_validator(mode="after")
     def _check_auth(self) -> Self:
         if self.environment == "production" and not self.jwt_signing_keys:
@@ -166,6 +171,20 @@ class Settings(AppleSettings):
         google_apps = self.google_ios_client_id or self.google_android_client_ids
         if bool(google_apps) != bool(self.google_web_client_id):
             raise ValueError("google_web_client_id goes with the iOS and Android client ids")
+        return self
+
+    @model_validator(mode="after")
+    def _check_admin(self) -> Self:
+        if self.google_web_client_secret and not self.google_web_client_id:
+            raise ValueError("google_web_client_secret needs google_web_client_id")
+        if self.apple_services_id and not self.apple_bundle_id:
+            raise ValueError("apple_services_id needs the apple_* settings")
+        if self.admin_base_url is None:
+            return self
+        if (self.admin_base_url.path or "").rstrip("/") != "/admin" or self.admin_base_url.query:
+            raise ValueError("admin_base_url must end in /admin")
+        if self.environment == "production" and self.admin_base_url.scheme != "https":
+            raise ValueError("admin_base_url must use https in production")
         return self
 
 

@@ -17,9 +17,10 @@ from app import cli
 from app.core.db import create_engine, create_sessionmaker
 from app.core.logging import JsonFormatter
 from app.core.purge_ledger import DirectoryPurgeLedger
+from app.core.system.audit import Actor, AuditAction, AuditTarget, Change, record
 from app.core.system.models import IdempotencyKey
 from app.main import create_app
-from app.modules.membership.models import MemberStatus
+from app.modules.membership.models import AdminSession, MemberStatus, Role
 from app.modules.membership.service import DeletionTasks
 from app.personal_data import build_holders
 from app.worker import subscriptions
@@ -31,6 +32,7 @@ from tests.helpers.providers import make_auth_settings, unreachable
 from tests.helpers.sentry import CapturingTransport
 from tests.helpers.settings import make_worker_settings
 
+ADDRESS, BROWSER = "203.0.113.77", "CanaryBrowser/9"
 NAME, PHONE, EMAIL = "Canária da Silva", "+5511987650123", "maria@example.com"
 LAT, LNG = -23.561234, -46.655678
 BACKUP = "carona_backup"
@@ -46,6 +48,7 @@ async def search(database: Database, name: str = DATABASE) -> dict[str, set[str]
             "SELECT ST_SetSRID(ST_MakePoint($1, $2), 4326)::geography::text", LNG, LAT
         )
         canaries = [NAME, PHONE, PHONE[3:], EMAIL, str(LAT), str(LNG), point, "subject-1"]
+        canaries += [ADDRESS, BROWSER]
         tables = await connection.fetch(
             "SELECT oid::regclass::text AS name FROM pg_class WHERE relkind IN ('r', 'p')"
             " AND relnamespace IN ('public'::regnamespace, 'pgmq'::regnamespace)"
@@ -57,6 +60,14 @@ async def search(database: Database, name: str = DATABASE) -> dict[str, set[str]
                 if await connection.fetchval(query, canary):
                     found.setdefault(table["name"], set()).add(canary)
         return found
+    finally:
+        await connection.close()
+
+
+async def count_sessions(database: Database) -> int:
+    connection = await asyncpg.connect(database.dsn("postgres"))
+    try:
+        return int(await connection.fetchval("SELECT count(*) FROM admin_sessions"))
     finally:
         await connection.close()
 
@@ -118,6 +129,16 @@ async def test_nothing_personal_survives_the_purge_or_a_restored_backup(
                 response_body={"phone": PHONE},
             )
         )
+        # As a coordinator, the member also leaves an address and a browser behind.
+        now, browser = api.clock.now(), Actor(member.id, ADDRESS, BROWSER)
+        member.role = Role.COORDINATOR
+        api.session.add(AdminSession.open(member.id, b"console", now, now))
+        await record(
+            api.session,
+            browser,
+            Change(AuditAction.SIGNED_IN, AuditTarget.MEMBER, member.id),
+            now,
+        )
         await api.session.commit()
         return session
 
@@ -127,6 +148,8 @@ async def test_nothing_personal_survives_the_purge_or_a_restored_backup(
         assert str(LAT) in exported.text
         (answer,) = exported.json()["other"]["recent_requests"]["answers"]
         assert (answer["status"], answer["body"]) == (200, {"phone": PHONE})
+        assert exported.json()["other"]["admin_actions"]["actions"][0]["ip"] == ADDRESS
+        assert len(exported.json()["other"]["admin_sessions"]["sessions"]) == 1
         assert (await api.call("DELETE", "/me", token)).status_code == NO_CONTENT
         # Apple stays down, so that the dead letters and Sentry get something too.
         api.providers.outage = unreachable
@@ -146,9 +169,8 @@ async def test_nothing_personal_survives_the_purge_or_a_restored_backup(
             session = await sign_up(api)
         await engine.dispose()
         seeded = await search(migrated)
-        assert {"users", "identities", "planted_rides", "idempotency_keys"} <= set(seeded), (
-            "the search works"
-        )
+        tables = {"users", "identities", "planted_rides", "idempotency_keys", "admin_audit_log"}
+        assert tables <= set(seeded), "the search works"
         await back_up(migrated)
 
         app = create_app(settings)
@@ -162,6 +184,7 @@ async def test_nothing_personal_survives_the_purge_or_a_restored_backup(
 
         assert dead_letters == 1
         assert await search(migrated) == {}
+        assert await count_sessions(migrated) == 0
 
         # The backup is from before the request, so it still has everything.
         assert await search(migrated, BACKUP) == seeded
@@ -174,5 +197,6 @@ async def test_nothing_personal_survives_the_purge_or_a_restored_backup(
     assert transport.events, "the dead letter reached Sentry"
     outside = "\n".join([*logs, *map(str, transport.events)])
     outside += "".join(entry.name + entry.body().decode() for entry in await ledger.entries())
-    for canary in (NAME, PHONE, PHONE[3:], EMAIL, str(LAT), str(LNG), "subject-1"):
+    personal = (NAME, PHONE, PHONE[3:], EMAIL, "subject-1", ADDRESS, BROWSER)
+    for canary in (*personal, str(LAT), str(LNG)):
         assert canary not in outside

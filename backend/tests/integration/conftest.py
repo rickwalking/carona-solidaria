@@ -10,6 +10,7 @@ from alembic import command
 from app.core.db import create_engine, get_session
 from app.main import create_app
 from app.modules.membership.deps import ApprovedUser
+from tests.helpers.admin import Console, open_console
 from tests.helpers.api import Api
 from tests.helpers.database import Database, build_image, run_database
 from tests.helpers.http import client_for
@@ -90,3 +91,9 @@ async def api(database: Database, db_session: AsyncSession) -> AsyncIterator[Api
     app.dependency_overrides[get_session] = session
     async with client_for(app) as client:
         yield Api(app, client, db_session)
+
+
+@pytest.fixture
+async def console(database: Database, app_engine: AsyncEngine) -> AsyncIterator[Console]:
+    async with open_console(database, app_engine) as opened:
+        yield opened

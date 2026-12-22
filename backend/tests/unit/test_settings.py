@@ -146,3 +146,26 @@ def test_auth_settings_are_read_from_json(monkeypatch: pytest.MonkeyPatch) -> No
     assert settings.google_android_client_ids == ("a.test", "b.test")
     assert settings.consent_versions.terms == "2026-12"
     assert settings.consent_versions.privacy == "1"
+
+
+@pytest.mark.parametrize(
+    ("values", "message"),
+    [
+        ({"google_web_client_secret": "x"}, "needs google_web_client_id"),
+        ({"apple_services_id": "x"}, "needs the apple_"),
+        ({"admin_base_url": "https://api.test"}, "must end in /admin"),
+        ({"admin_base_url": "https://api.test/admin?x=1"}, "must end in /admin"),
+        (
+            {
+                "admin_base_url": "http://api.test/admin",
+                "environment": "production",
+                "jwt_signing_keys": {"k1": "x" * 32},
+            },
+            "must use https",
+        ),
+    ],
+)
+def test_admin_console_settings(values: dict[str, object], message: str) -> None:
+    with pytest.raises(ValidationError, match=message):
+        make_settings(**values)
+    make_settings(admin_base_url="http://localhost:8000/admin")

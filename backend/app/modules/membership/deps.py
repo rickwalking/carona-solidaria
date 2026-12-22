@@ -12,7 +12,12 @@ from app.core.security import get_bearer_token
 from app.core.system.idempotency import reserve_key
 from app.modules.membership.models import ConsentRequiredError, MemberStatus
 from app.modules.membership.repository import MembershipRepository
-from app.modules.membership.service import AccountService, CurrentMember, MembershipService
+from app.modules.membership.service import (
+    AccountService,
+    ConsoleService,
+    CurrentMember,
+    MembershipService,
+)
 
 
 class MemberNotApprovedError(AppError):
@@ -40,6 +45,12 @@ async def get_account_service(
 
 
 Account = Annotated[AccountService, Depends(get_account_service)]
+
+
+def get_console_service(request: Request, session: AsyncSession) -> ConsoleService:
+    """For the admin console, which is not made of FastAPI routes."""
+    state = request.app.state
+    return ConsoleService(session, state.auth, state.settings.consent_versions, state.personal_data)
 
 
 async def get_current_user(
