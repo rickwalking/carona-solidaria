@@ -1,0 +1,13 @@
+stateDiagram-v2
+    [*] --> pending: first sign-in
+    pending --> approved: coordinator approves
+    pending --> rejected: coordinator rejects
+    rejected --> pending: coordinator reopens
+    approved --> suspended: coordinator, or consent withdrawn
+    suspended --> approved: reactivated
+    approved --> deletion_requested: member deletes the account
+    suspended --> deletion_requested
+    pending --> deletion_requested
+    rejected --> deletion_requested
+    deletion_requested --> purged: after 30 days
+    purged --> [*]

@@ -1,0 +1,48 @@
+erDiagram
+    church_events ||--o{ ride_offers : has
+    church_events ||--o{ ride_requests : has
+    users ||--o{ ride_offers : drives
+    users ||--o{ ride_requests : "asks with"
+    users ||--o{ bookings : "rides on"
+    ride_requests |o--o{ bookings : "answered by"
+    ride_offers ||--o{ bookings : contains
+    bookings ||--o| event_commitments : riding
+    ride_offers ||--o| event_commitments : driving
+
+    church_events {
+        uuid id PK
+        text title
+        timestamptz starts_at
+        timestamptz ends_at
+        geography venue_point "public"
+    }
+    ride_offers {
+        uuid id PK
+        enum direction "there, back, both"
+        int seats_total
+        timestamptz departure_at
+        geography origin_point "private"
+        geography origin_area_point "public, 500 m cell"
+        enum status
+    }
+    ride_requests {
+        uuid id PK
+        int seats_needed
+        int accompanying_minors
+        geography pickup_point "private"
+        geography pickup_area_point "public, 500 m cell"
+        enum status
+    }
+    bookings {
+        uuid id PK
+        int seats
+        int4range legs
+        enum initiated_by "driver, passenger"
+        geography pickup_point "private"
+        enum status
+    }
+    event_commitments {
+        uuid member_id
+        int4range legs "no overlap per event"
+        enum kind "driving, riding"
+    }

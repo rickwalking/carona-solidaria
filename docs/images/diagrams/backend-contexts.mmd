@@ -1,0 +1,14 @@
+flowchart TB
+    admin["admin<br/>console"]
+    caronas["<b>caronas</b> (core)<br/>offers, requests, bookings,<br/>nearby search, location privacy"]
+    membership["<b>membership</b><br/>sign-in, sessions, approval, consents,<br/>roles, blocks, reports, deletion"]
+    events["<b>events</b><br/>church events and<br/>whether they are open"]
+    queue[["pgmq<br/>domain events"]]
+    notifications["<b>notifications</b><br/>devices, pushes, inbox"]
+
+    admin --> caronas & membership & events
+    caronas -->|"may this member ride?"| membership
+    caronas -->|"is the event open?"| events
+    membership & events & caronas -->|publish| queue
+    queue --> notifications
+    queue -->|"clean up rides"| caronas

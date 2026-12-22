@@ -1,0 +1,33 @@
+%%{init: {"themeCSS": ".cluster-label { translate: -165px 0; }"}}%%
+flowchart TB
+    member(["Member"])
+    coord(["Coordinator"])
+
+    app["Mobile app, on the phone<br/>React Native + Expo"]
+
+    subgraph server["Server: Docker Compose"]
+        api["API<br/>FastAPI"]
+        console["Coordinator console<br/>SQLAdmin, at /admin"]
+        worker["Worker<br/>one process"]
+        db[("PostgreSQL 18<br/>PostGIS + pgmq")]
+    end
+
+    sso["Google and Apple<br/>sign-in"]
+    expo["Expo Push Service"]
+    maps["Google Maps"]
+    sentry["Sentry<br/>errors, no personal data"]
+
+    member --> app
+    coord --> console
+    app -->|"HTTPS, JSON"| api
+    app --> sso
+    app --> maps
+    api --- console
+    api --> db
+    api -->|"verify the ID token"| sso
+    worker --> db
+    worker -->|"pushes"| expo
+    expo -.-> app
+    api -.-> sentry
+    worker -.-> sentry
+    app -.-> sentry
