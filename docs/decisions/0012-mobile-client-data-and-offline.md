@@ -34,8 +34,9 @@ default and still useful offline.
 
 - **Allowlist.** `mobile/src/lib/query/persistence.ts` maps a query key to a zod schema of the
   fields it may keep. A key that is not there is never written. Today: the event list, the
-  event detail and the first page of the inbox (kinds, ids and times; the app writes the text).
-  CS-019 adds my rides with its own schema.
+  event detail, the first page of the inbox (kinds, ids and times; the app writes the text), and a
+  summary of my rides to come (CS-019): event, way, departure, seats and status, with the first name
+  and tile number of who drives me. Passengers are only counted. Past rides are not stored.
 - **Cut down twice.** Data goes through the schema when it is written and again when it is read,
   so an update that allows less also applies to an old copy.
 - **No positions at all.** Even the public position of the event is left out, so the rule and its
@@ -75,7 +76,8 @@ default and still useful offline.
 ### Bad
 
 - Every new offline screen needs a schema and a line in the leak test.
-- A restored event has no position, so `CachedEvent` differs from the API type.
+- A restored event has no position, so `CachedEvent` differs from the API type. A restored ride has
+  no details either: `useMyRides` treats it as not loaded, and only lists read `useRideSummaries`.
 - A stopped old version is only noticed after `/config` was read once.
 
 ### Neutral

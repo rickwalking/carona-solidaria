@@ -1,6 +1,6 @@
 import { useIsFocused, useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { useNow } from '@/features/events';
 import { AppText, Car, layout, Pair, Signpost, space, useTextScale } from '@/ui';
@@ -21,16 +21,32 @@ const CAR_LENGTH = 120;
 
 /** "Sua próxima carona", for the header of S-30. Null: there is none. */
 export function useNextRide() {
+  const { t } = useTranslation('rides');
+  const { width } = useWindowDimensions();
+  const { scale } = useTextScale();
   const now = useNow();
   const { rides, coming, past } = useAllRides(now);
   // All of them, not only the next one: another ride can become the next while this one is on.
   useForgetClosed(openContacts(rides ?? [], now), !coming.isFetching && !past.isFetching);
+  const linesOf = useLines();
   const next = nextRide(rides ?? [], now);
   if (next === null) return null;
+  const lines = linesOf(next);
+  const heads = lines.filter(({ variant }) => variant === 'head').map(({ text }) => text);
+  const room = figureRoom(heads, width, scale);
   return {
-    figureSize: next.kind === 'offer' ? CAR_LENGTH : PAIR_SIZE,
-    figure: (size: number) => <Figure next={next} size={size} />,
-    children: <Words next={next} />,
+    figureSize: Math.min(room, next.kind === 'offer' ? CAR_LENGTH : PAIR_SIZE),
+    figure: (size: number) => size > 0 && <Figure next={next} size={size} />,
+    children: (
+      <View style={styles.words}>
+        <AppText color="onHeader">{t('next.title')}</AppText>
+        {lines.map(({ text, variant }) => (
+          <AppText key={text} variant={variant} color="onHeader">
+            {text}
+          </AppText>
+        ))}
+      </View>
+    ),
     below: <Details key={next.ride.id} next={next} now={now} />,
   };
 }
@@ -66,62 +82,59 @@ function Figure({ next, size }: { next: MyRide; size: number }) {
   );
 }
 
-function Words({ next }: { next: MyRide }) {
+interface Line {
+  text: string;
+  variant: 'body' | 'strong' | 'head';
+}
+
+/** How it stands, one fact a line. */
+function useLines() {
   const { t } = useTranslation('rides');
   const nameOf = useDriverName();
-  const { kind, ride, toAnswer } = next;
-  return (
-    <View style={styles.words}>
-      <AppText color="onHeader">{t('next.title')}</AppText>
-      {kind === 'offer' && (
-        <>
-          <AppText variant="head" color="onHeader">
-            {t('next.offer', { count: ride.seats_total })}
-          </AppText>
-          <AppText variant="strong" color="onHeader">
-            {toAnswer > 0
-              ? t('manage.toAnswer', { count: toAnswer })
-              : t('manage.taken', { taken: ride.seats_taken, total: ride.seats_total })}
-          </AppText>
-        </>
-      )}
-      {kind === 'request' && (
-        <>
-          <AppText variant="head" color="onHeader">
-            {t('next.request')}
-          </AppText>
-          <AppText variant="strong" color="onHeader">
-            {t('event.status.open')}
-          </AppText>
-        </>
-      )}
-      {kind === 'booking' &&
-        (ride.status === 'accepted' ? (
-          <>
-            <AppText variant="head" color="onHeader">
-              {t('event.status.accepted')}
-            </AppText>
-            <AppText color="onHeader">{t('next.with')}</AppText>
-            <AppText variant="head" color="onHeader">
-              {nameOf(ride.counterpart)}
-            </AppText>
-          </>
-        ) : isInvitation(ride) ? (
-          <>
-            <AppText variant="head" color="onHeader">
-              {t('event.mine.invitation', { name: nameOf(ride.counterpart) })}
-            </AppText>
-            <AppText variant="strong" color="onHeader">
-              {t('booking.waitingYou')}
-            </AppText>
-          </>
-        ) : (
-          <AppText variant="head" color="onHeader">
-            {t('event.status.pending')}
-          </AppText>
-        ))}
-    </View>
-  );
+  return ({ kind, ride, toAnswer }: MyRide): Line[] => {
+    if (kind === 'offer') {
+      const status =
+        toAnswer > 0
+          ? t('manage.toAnswer', { count: toAnswer })
+          : t('manage.taken', { taken: ride.seats_taken, total: ride.seats_total });
+      return [
+        { text: t('next.offer', { count: ride.seats_total }), variant: 'head' },
+        { text: status, variant: 'strong' },
+      ];
+    }
+    if (kind === 'request') {
+      return [
+        { text: t('next.request'), variant: 'head' },
+        { text: t('event.status.open'), variant: 'strong' },
+      ];
+    }
+    const name = nameOf(ride.counterpart);
+    if (ride.status === 'accepted') {
+      return [
+        { text: t('event.status.accepted'), variant: 'head' },
+        { text: t('next.with'), variant: 'body' },
+        { text: name, variant: 'head' },
+      ];
+    }
+    if (isInvitation(ride)) {
+      return [
+        { text: t('event.mine.invitation', { name }), variant: 'head' },
+        { text: t('booking.waitingYou'), variant: 'strong' },
+      ];
+    }
+    return [{ text: t('event.status.pending'), variant: 'head' }];
+  };
+}
+
+/** Average advance of the heading font per letter, a little on the safe side. */
+const LETTER_WIDTH = 14;
+const LEAST_FIGURE = 60;
+
+/** What is left for the figure next to the longest word, so that none is broken. 0: no figure. */
+export function figureRoom(texts: readonly string[], width: number, scale: number): number {
+  const longest = Math.max(...texts.flatMap((text) => text.split(' ')).map((w) => w.length));
+  const room = width - 2 * layout.screenMargin - space.m - longest * LETTER_WIDTH * scale;
+  return room < LEAST_FIGURE ? 0 : room;
 }
 
 /** Which event, and the way to the ride and to its driver. */

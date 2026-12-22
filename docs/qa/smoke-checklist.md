@@ -113,3 +113,18 @@ their checks; CS-023 completes the list and records the run on a preview build.
 | 9 | The picture of the app in the list of recent apps while a meeting point is on screen: decide whether that is acceptable | Android, iOS | |
 | 10 | TalkBack and VoiceOver on "Minha oferta": each action says whom it is about, the pin is read once | Android, iOS | |
 | 11 | Largest text (200%) on the form, the requests and "Minha oferta", light and dark | Android, iOS | |
+
+## Minhas caronas and the next ride (CS-019)
+
+**Not done.** No phone was available. Needs two test members on two phones and a confirmed ride.
+
+| # | Check | Platform | Passed on (build, date) |
+| --- | --- | --- | --- |
+| 1 | "Eventos": the pair (or the car, for a driver) runs to the edge next to "Sua próxima carona", and no word is broken, in light and dark | Android, iOS | |
+| 2 | "Ligar" and "WhatsApp" in the header reach the driver | Android, iOS | |
+| 3 | Leave the app for more than 5 minutes on "Eventos": both come back after loading; without a connection there is "Conecte-se para ver o contato" | Android, iOS | |
+| 4 | The driver cancels on the other phone: after the push or a refresh the header has no contact any more | Android, iOS | |
+| 5 | After the event the way back is still in the header and in "Próximas", and goes to "Anteriores" 2 hours later | Android, iOS | |
+| 6 | Flight mode, close the app and open it again: "Próximas" shows the kept rides with the time, and an offer opens with "Conecte-se para ver esta oferta" | Android, iOS | |
+| 7 | TalkBack and VoiceOver: each row is one sentence, the tab says "2 para responder" | Android, iOS | |
+| 8 | Largest text (200%) on both tabs, light and dark | Android, iOS | |
