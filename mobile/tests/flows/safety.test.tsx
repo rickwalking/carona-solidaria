@@ -3,7 +3,7 @@ import { logEvent } from '@react-native-firebase/analytics';
 import { focusManager } from '@tanstack/react-query';
 import { persistQueryClientSave } from '@tanstack/react-query-persist-client';
 import * as Sentry from '@sentry/react-native';
-import { act, screen, userEvent, waitFor } from '@testing-library/react-native';
+import { act, screen, userEvent } from '@testing-library/react-native';
 import * as SecureStore from 'expo-secure-store';
 import { http, HttpResponse } from 'msw';
 import { router } from 'expo-router';
