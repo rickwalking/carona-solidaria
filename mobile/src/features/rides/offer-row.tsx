@@ -11,6 +11,12 @@ export function useDriverName() {
   return ({ first_name }: Counterpart): string => first_name ?? t('driver');
 }
 
+/** The same for a passenger. */
+export function usePassengerName() {
+  const { t } = useTranslation('rides');
+  return ({ first_name }: Counterpart): string => first_name ?? t('passenger');
+}
+
 interface OfferRowProps {
   offer: NearbyOfferPublic;
   line?: boolean;

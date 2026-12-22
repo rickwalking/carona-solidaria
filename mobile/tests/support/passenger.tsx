@@ -8,11 +8,17 @@ import type {
   BookingRead,
   EventRides,
   NearbyOfferPublic,
+  NearbyRequestPublic,
+  RevealRead,
+  RevealToDriver,
   RevealToPassenger,
 } from '@/api/generated/model';
+import { setAnalyticsAllowed } from '@/lib/analytics';
 import { queryClient } from '@/lib/query/client';
+import { useSessionStore } from '@/lib/session/store';
 import { ICON_MAX_SCALE } from '@/ui/theme/theme';
 
+import { pretendBuild } from './env';
 import { event, id, NOW } from './rides';
 import { problem, server, url } from './server';
 import { signedInAs } from './session';
@@ -43,6 +49,29 @@ export const REVEAL: RevealToPassenger = {
   vehicle_description: 'Gol prata, placa final 42',
 };
 
+/** What only the driver of a confirmed passenger sees. The place is exact. */
+export const MEETING = { lat: -10.497531, lng: -20.263579 };
+export const REVEAL_TO_DRIVER: RevealToDriver = {
+  role: 'driver',
+  phone: '+5511912345678',
+  pickup_point: MEETING,
+};
+
+export const nearbyRequest = (
+  n: number,
+  changes: Partial<NearbyRequestPublic> = {},
+): NearbyRequestPublic => ({
+  id: id(n),
+  accompanying_minors: 2,
+  direction: 'round_trip',
+  distance_m: 1900,
+  notes: null,
+  passenger: { first_name: 'José', tile: 21 },
+  pickup_area_point: { lat: -10.501874, lng: -20.250257 },
+  seats_needed: 3,
+  ...changes,
+});
+
 export interface Call {
   method: string;
   path: string;
@@ -57,7 +86,8 @@ export class FakeApi {
   offers: NearbyOfferPublic[] = [];
   rides: EventRides[] = [];
   bookings: BookingRead[] = [];
-  reveal: RevealToPassenger = REVEAL;
+  requests: NearbyRequestPublic[] = [];
+  reveal: RevealRead = REVEAL;
   /** Every search, as it was asked. */
   searches: string[] = [];
   reveals = 0;
@@ -78,6 +108,9 @@ export class FakeApi {
         this.searches.push(new URL(request.url).search);
         return HttpResponse.json({ items: this.offers });
       }),
+      http.get(url('/api/v1/events/:id/requests/nearby'), () =>
+        HttpResponse.json({ items: this.requests }),
+      ),
       http.get(url('/api/v1/bookings/:id'), ({ params }) => {
         const found = this.bookings.find((one) => one.id === params.id);
         return found ? HttpResponse.json(found) : problem(404, 'booking-not-found');
@@ -91,7 +124,7 @@ export class FakeApi {
 
   /** Answers a change, and notes what was sent. */
   on(
-    method: 'post' | 'put' | 'delete',
+    method: 'post' | 'put' | 'patch' | 'delete',
     path: string,
     answer: (call: Call) => Response | Promise<Response> | object,
   ) {
@@ -117,6 +150,18 @@ export function held() {
   let release = () => undefined as void;
   const wait = new Promise<void>((resolve) => (release = resolve));
   return { wait, release: () => act(async () => release()) };
+}
+
+/** Once the app is open: a build that measures, and a member who agreed. Resolves to the way back. */
+export async function measured(): Promise<() => Promise<void>> {
+  const restore = pretendBuild('preview', false);
+  // The app follows the session.
+  await act(async () => useSessionStore.setState({ analyticsAllowed: true }));
+  await setAnalyticsAllowed(true);
+  return async () => {
+    await setAnalyticsAllowed(false);
+    restore();
+  };
 }
 
 // Only the date: everything else still runs on real timers.
@@ -189,7 +234,10 @@ export const texts = (): string[] =>
 /** The map of the picker comes to rest at this place. */
 export const moveMapTo = ({ lat, lng }: { lat: number; lng: number }, latitudeDelta = 0.01) =>
   act(async () => {
-    const map = drawn('GoogleMap').at(-1);
+    // Not the maps of regions on the page below, which can be touched.
+    const map = drawn('GoogleMap')
+      .filter(({ props }) => props.onRegionChangeComplete && !props.onPress)
+      .at(-1);
     (map?.props.onRegionChangeComplete as (region: object) => void)({
       latitude: lat,
       longitude: lng,

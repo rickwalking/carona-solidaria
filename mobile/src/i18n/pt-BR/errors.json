@@ -37,6 +37,10 @@
   "nearby-limit": "Você fez muitas buscas hoje. A lista volta a atualizar amanhã.",
   "driver": {
     "offer-full": "Sua carona já está cheia. Para aceitar, cancele outra reserva antes.",
-    "already-booked": "Essa pessoa já conseguiu outra carona para este trajeto."
+    "already-booked": "Essa pessoa já conseguiu outra carona para este trajeto.",
+    "already-requested": "Essa pessoa já tem um pedido ou um convite na sua carona.",
+    "role-conflict": "Essa pessoa já está combinada para este trajeto.",
+    "offer-closed": "Sua oferta foi cancelada ou já terminou.",
+    "offer-departed": "O horário de saída da sua carona já passou."
   }
 }

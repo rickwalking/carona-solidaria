@@ -53,7 +53,7 @@ export function Invitation({ booking, onAccepted }: InvitationProps) {
       </Heading>
       <AppText>{facts(booking.direction, departureOf(booking)).join(' · ')}</AppText>
       <Notice you={you} other={{ tile: booking.counterpart.tile, name }}>
-        {t('rides:privacy')}
+        {t('rides:privacyAccept')}
       </Notice>
       <OnlineSignpost
         label={t('rides:invitation.accept')}

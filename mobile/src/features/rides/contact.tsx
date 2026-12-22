@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Linking, StyleSheet, View } from 'react-native';
 
-import type { RevealToPassenger } from '@/api/generated/model';
+import type { RevealRead, RevealToPassenger } from '@/api/generated/model';
 import { loadProblemKey } from '@/api/problem';
 import { formatPhone, speakPhone } from '@/lib/format';
 import { useOnline } from '@/lib/query/online';
@@ -19,20 +19,21 @@ import {
 
 import { useReveal } from './queries';
 
-interface ContactProps {
+interface RevealedProps {
   bookingId: string;
   /** The ride is confirmed and its time has not passed. */
   open: boolean;
+  children: (contact: RevealRead) => ReactNode;
 }
 
-/** The driver's contact (EC-T5): memory only, gone with the booking, the event or the session. */
-export function Contact({ bookingId, open }: ContactProps) {
+/** What a confirmed ride reveals (EC-T5): memory only, gone with the booking, the event or the session. */
+export function Revealed({ bookingId, open, children }: RevealedProps) {
   const { t } = useTranslation(['rides', 'errors', 'ui']);
   const online = useOnline();
   const { data, isHidden, error, refetch } = useReveal(bookingId, open);
   if (!open) return null;
   if (!online) return <AppText variant="strong">{t('rides:booking.contactOffline')}</AppText>;
-  if (data?.role === 'passenger') return <Reveal contact={data} />;
+  if (data) return children(data);
   if (!error) return <Loading />;
   return (
     <View>
@@ -44,15 +45,37 @@ export function Contact({ bookingId, open }: ContactProps) {
 
 const WHATSAPP = 'https://wa.me/';
 
-function Reveal({ contact }: { contact: RevealToPassenger }) {
+export const callAddress = (phone: string) => `tel:${phone}`;
+export const chatAddress = (phone: string) => WHATSAPP + phone.replace(/\D/g, '');
+
+/**
+ * Hands an address to the app that opens it. What the phone says when it fails is dropped: its
+ * text has the whole address, so a number or a place.
+ */
+export function useOpenAddress() {
+  const [failed, setFailed] = useState<string | null>(null);
+  const open = async (address: string, onFailure: string) => {
+    setFailed(null);
+    await Linking.openURL(address).catch(() => setFailed(onFailure));
+  };
+  return { open, failed };
+}
+
+/** The driver's contact, for a passenger. */
+export function DriverContact({ bookingId, open }: Omit<RevealedProps, 'children'>) {
+  return (
+    <Revealed bookingId={bookingId} open={open}>
+      {(contact) => contact.role === 'passenger' && <Driver contact={contact} />}
+    </Revealed>
+  );
+}
+
+function Driver({ contact }: { contact: RevealToPassenger }) {
   const { t } = useTranslation('rides');
   const { stacked } = useTextScale();
-  const [failed, setFailed] = useState(false);
+  const { open, failed } = useOpenAddress();
   const { name, phone, vehicle_description: car } = contact;
-  const open = async (address: string) => {
-    setFailed(false);
-    await Linking.openURL(address).catch(() => setFailed(true));
-  };
+  const go = (address: string) => void open(address, t('booking.openFailed'));
   return (
     <View style={{ gap: space.m }}>
       <View>
@@ -62,17 +85,17 @@ function Reveal({ contact }: { contact: RevealToPassenger }) {
         </AppText>
         <AppText>{car}</AppText>
       </View>
-      {failed && <ErrorText>{t('booking.openFailed')}</ErrorText>}
+      {failed !== null && <ErrorText>{failed}</ErrorText>}
       <View style={!stacked && styles.beside}>
         <Signpost
           label={t('booking.call')}
-          onPress={() => void open(`tel:${phone}`)}
+          onPress={() => go(callAddress(phone))}
           style={!stacked && styles.grow}
         />
         <LineAction
           role="link"
           label={t('booking.whatsapp')}
-          onPress={() => void open(WHATSAPP + phone.replace(/\D/g, ''))}
+          onPress={() => go(chatAddress(phone))}
         />
       </View>
       <AppText>{t('booking.until')}</AppText>

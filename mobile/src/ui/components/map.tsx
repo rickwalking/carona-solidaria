@@ -214,6 +214,49 @@ function Plate({ at, text, spoken, selected, onPress }: PlateProps) {
   );
 }
 
+/** Between the tip of the pin and its name. */
+const PIN_TIP = { x: 0.5, y: 1 };
+const PIN_ANCHOR = { x: 0.5, y: 0 };
+
+/**
+ * The one exact place of another person in the app: where a confirmed passenger waits, for their
+ * driver (ADR 0005). Nothing else may use it: people are regions (`RegionMap`), and
+ * `tests/ui/map.test.tsx` names the only screen that has it. A still picture: it cannot be moved.
+ */
+export function MeetingMap({ point, label }: { point: Point; label: string }) {
+  const { t } = useTranslation('ui');
+  const { scheme } = useTheme();
+  const common = useMapProps();
+  const drawing = useStillDrawing(scheme);
+  if (!getEnv().mapsEnabled) return <AppText>{t('map.unavailable')}</AppText>;
+  return (
+    <View style={styles.meeting}>
+      <GoogleMap {...common} scrollEnabled={false} zoomEnabled={false} region={viewAround(point)}>
+        <Marker
+          coordinate={toLatLng(point)}
+          anchor={PIN_TIP}
+          accessibilityLabel={label}
+          tracksViewChanges={drawing}
+        >
+          <Icon name="pin" />
+        </Marker>
+        <Marker
+          coordinate={toLatLng(point)}
+          anchor={PIN_ANCHOR}
+          // The pin says it already.
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+          tracksViewChanges={drawing}
+        >
+          <View style={styles.plate}>
+            <NamePlate>{label}</NamePlate>
+          </View>
+        </Marker>
+      </GoogleMap>
+    </View>
+  );
+}
+
 /** About 5 km from top to bottom. */
 const STREETS = 0.05;
 
@@ -255,6 +298,7 @@ export function PinMap({ start, onMove }: PinMapProps) {
 
 const styles = StyleSheet.create({
   map: { flex: 1, minHeight: 240, overflow: 'hidden' },
+  meeting: { minHeight: 200 },
   instead: {
     flexDirection: 'row',
     flexWrap: 'wrap',

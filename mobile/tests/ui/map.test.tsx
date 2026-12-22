@@ -1,8 +1,11 @@
+import fs from 'node:fs';
+import path from 'node:path';
+
 import { act, screen, userEvent } from '@testing-library/react-native';
 
 import { getEnv } from '@/lib/config/env';
 import { distanceBetween } from '@/lib/location';
-import { PinMap, RegionMap, type RegionOnMap } from '@/ui';
+import { MeetingMap, PinMap, RegionMap, type RegionOnMap } from '@/ui';
 import { below, COUNTRY, metresPerDp, regionRadius, touched, viewOf } from '@/ui/draw/map';
 
 import { drawn } from '../support/passenger';
@@ -196,5 +199,41 @@ describe('the map with the pin', () => {
     Object.assign(getEnv(), { mapsEnabled: false });
     await renderUi(<PinMap start={null} onMove={onMove} />);
     expect(screen.getAllByText(/mapa/i).length).toBeGreaterThan(0);
+  });
+});
+
+describe('the map of the meeting point', () => {
+  it('has one pin at the exact place, with its name below, and stays still', async () => {
+    await renderUi(<MeetingMap point={VENUE} label="Ponto de encontro" />);
+    expect(map()).toMatchObject({
+      scrollEnabled: false,
+      zoomEnabled: false,
+      region: { latitude: VENUE.lat, longitude: VENUE.lng },
+    });
+    const markers = drawn('MapMarker').map(({ props }) => props);
+    expect(markers.map(({ coordinate }) => point(coordinate as never))).toEqual([VENUE, VENUE]);
+    expect(markers.map(({ anchor }) => anchor)).toEqual([
+      { x: 0.5, y: 1 },
+      { x: 0.5, y: 0 },
+    ]);
+    expect(markers[0]).toMatchObject({ accessibilityLabel: 'Ponto de encontro' });
+    expect(drawn('MapCircle')).toEqual([]);
+  });
+
+  it('says when there is no map', async () => {
+    Object.assign(getEnv(), { mapsEnabled: false });
+    await renderUi(<MeetingMap point={VENUE} label="Ponto de encontro" />);
+    expect(drawn('GoogleMap')).toEqual([]);
+    expect(screen.getByText(/mapa/i)).toBeOnTheScreen();
+  });
+
+  it('is used for confirmed passengers only, on the page of my offer', () => {
+    const src = path.resolve(__dirname, '../../src');
+    const using = (text: string) =>
+      (fs.readdirSync(src, { recursive: true }) as string[])
+        .filter((file) => /^(features|lib)\/.*\.tsx?$/.test(file) && !file.includes('gallery'))
+        .filter((file) => fs.readFileSync(path.join(src, file), 'utf8').includes(text));
+    expect(using('MeetingMap')).toEqual(['features/rides/passenger-contact.tsx']);
+    expect(using("from './passenger-contact'")).toEqual(['features/rides/manage-offer-screen.tsx']);
   });
 });

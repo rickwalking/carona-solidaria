@@ -15,14 +15,17 @@
     "note": "Crianças só viajam com você. O motorista vai ver: {{people}}.",
     "full_one": "Só há {{count}} lugar livre.",
     "full_other": "Só há {{count}} lugares livres.",
-    "maximum": "O máximo é {{count}} pessoas."
+    "maximum": "O máximo é {{count}} pessoas.",
+    "plus": "{{adults}} + {{children}}"
   },
   "direction": {
     "question": "Para qual trajeto?",
     "riding": "Você já tem carona para a {{leg}}",
     "driving": "Você já oferece carona para a {{leg}}",
     "requested": "Você já pediu carona para a {{leg}}",
-    "fixed": "{{name}}, {{help}}"
+    "fixed": "{{name}}, {{help}}",
+    "inUse": "Alguém já tem lugar ou pedido para a {{leg}}",
+    "apart": "Suas ofertas são separadas: escolha um trajeto de cada vez"
   },
   "pickup": {
     "question": "Onde você vai esperar?",
@@ -38,7 +41,23 @@
     "required": "Escolha onde você vai esperar.",
     "continue": "Continue: onde você vai esperar"
   },
+  "origin": {
+    "question": "De onde você sai",
+    "saved": "Sua região salva",
+    "unknown": "Sua região salva, se já salvou uma",
+    "chosen": "O lugar que você marcou no mapa",
+    "none": "Nenhum lugar escolhido",
+    "kept": "O lugar que você já escolheu",
+    "help": "As outras pessoas veem só a região, nunca o lugar exato.",
+    "other": "Usar outro lugar",
+    "choose": "Escolher um lugar",
+    "useSaved": "Usar a região salva",
+    "useKept": "Manter o lugar de antes",
+    "hint": "Escolha o lugar de onde você vai sair.",
+    "required": "Escolha de onde você sai."
+  },
   "privacy": "Se o motorista aceitar, ele verá seu telefone e seu ponto de encontro exato. Isso não pode ser desfeito depois.",
+  "privacyAccept": "Ao aceitar, você mostra ao motorista seu telefone e seu ponto de encontro exato. Isso não pode ser desfeito depois.",
   "event": {
     "need": "Preciso de carona",
     "offer": "Ofereço carona",
@@ -46,7 +65,8 @@
     "mine": {
       "booking": "Reserva com {{name}}",
       "invitation": "Convite de {{name}}",
-      "request": "Meu pedido de carona"
+      "request": "Meu pedido de carona",
+      "offer": "Minha oferta de carona"
     },
     "status": {
       "pending": "Aguardando motorista",
@@ -54,7 +74,8 @@
       "accepted": "Confirmada",
       "open": "Ainda sem motorista"
     },
-    "detail": "{{direction}} · {{status}}"
+    "detail": "{{direction}} · {{status}}",
+    "choose": "O que mostrar"
   },
   "nearby": {
     "heading": "Caronas oferecidas",
@@ -75,6 +96,12 @@
     "touch": "Toque em uma região para ver a carona.",
     "overlap": "Há mais de uma carona aqui. Escolha uma:"
   },
+  "requests": {
+    "heading": "Pedidos de carona",
+    "empty": "Nenhum pedido perto de você por enquanto.",
+    "offline": "Conecte-se para ver os pedidos perto de você.",
+    "invited": "Convite enviado"
+  },
   "offer": {
     "title": "Carona",
     "trust": "Membro aprovado pela coordenação.",
@@ -87,6 +114,80 @@
     "confirmed": "Confirmada",
     "invited": "Você recebeu um convite",
     "offline": "Conecte-se para ver esta carona."
+  },
+  "offerForm": {
+    "title": "Oferecer carona",
+    "direction": "Trajeto",
+    "time": "Horário de saída",
+    "hour": "Hora",
+    "minute": "Minuto",
+    "change": "Mudar",
+    "changeTime": "Mudar o horário de saída",
+    "wayBack": "Saída para a volta: após o encontro",
+    "timePast": "Este horário já passou. Escolha outro.",
+    "seats": "Lugares livres",
+    "seatsOffered": "Lugares oferecidos",
+    "seatsFloor_one": "Você já confirmou {{count}} pessoa. Para reduzir, cancele uma reserva antes.",
+    "seatsFloor_other": "Você já confirmou {{count}} pessoas. Para reduzir, cancele uma reserva antes.",
+    "continue": "Continue: seu carro e observações",
+    "car": "Carro (modelo e cor)",
+    "carHelp": "Só aparece para quem tiver carona confirmada",
+    "carRequired": "Escreva o modelo e a cor do carro.",
+    "notes": "Observações (opcional)",
+    "notesHelp": "Ex.: posso passar pela Av. Brasil",
+    "notesHidden": "A coordenação ocultou suas observações. Os outros membros não as veem.",
+    "preview": "Como os outros vão ver",
+    "privacy": "Quem tiver lugar confirmado vê seu nome, telefone e carro. Seu endereço de saída nunca é mostrado.",
+    "check": "Confira os campos marcados.",
+    "send": "Oferecer carona",
+    "riding": "Você já tem carona confirmada para a {{leg}} deste evento. Para oferecer carona na {{leg}}, cancele essa reserva antes.",
+    "editTitle": "Editar oferta",
+    "moved": "Os passageiros confirmados serão avisados da mudança e podem cancelar sem problema.",
+    "save": "Salvar mudanças",
+    "eventMoved": "O evento mudou de data ou de horário. Confira o horário de saída antes de salvar."
+  },
+  "manage": {
+    "title": "Minha oferta",
+    "sent": "Sua oferta está no ar. Avisaremos quando alguém pedir lugar.",
+    "saved": "Oferta atualizada.",
+    "invited": "Convite enviado. Avisaremos quando a pessoa responder.",
+    "taken": "{{taken}} de {{total}} lugares ocupados",
+    "toAnswer_one": "{{count}} pedido para responder",
+    "toAnswer_other": "{{count}} pedidos para responder",
+    "cancelled": "Oferta cancelada",
+    "over": "Carona concluída.",
+    "leavesOn": "Saída: {{date}}",
+    "eventMoved": "O evento mudou, mas sua oferta continua com a saída antiga ({{date}}). Edite a oferta para mudar.",
+    "eventMovedLate": "O evento mudou, e a saída da sua oferta já passou ({{date}}). Cancele esta oferta e ofereça carona de novo.",
+    "requests": "Pedidos para responder",
+    "invitations": "Convites enviados",
+    "passengers": "Confirmados",
+    "none": "Nenhum pedido por enquanto. Quando alguém pedir lugar, você responde aqui.",
+    "share": "Ao aceitar, vocês dois verão o telefone um do outro.",
+    "accept": "Aceitar",
+    "decline": "Recusar",
+    "actionFor": "{{action}}: {{name}}",
+    "refused": "{{name}}: {{reason}}",
+    "meetingPoint": "Ponto de encontro",
+    "openMap": "Abrir no mapa",
+    "mapFailed": "Não conseguimos abrir o mapa. Combine o lugar pelo telefone.",
+    "edit": "Editar oferta",
+    "cancel": "Cancelar oferta",
+    "cancelText_zero": "Sua oferta sai do ar. Os pedidos e convites sem resposta também serão cancelados.",
+    "cancelText_one": "O passageiro confirmado será avisado do cancelamento.",
+    "cancelText_other": "Os {{count}} passageiros confirmados serão avisados do cancelamento.",
+    "cancelBooking": "Cancelar esta reserva",
+    "cancelInvitation": "Cancelar convite",
+    "cancelInvitationText": "A pessoa não vai mais ver seu convite.",
+    "offline": "Conecte-se para ver esta oferta."
+  },
+  "invite": {
+    "title": "Pedido de carona",
+    "region": "Cerca de 500 m em volta de onde a pessoa espera, nunca o ponto exato.",
+    "privacy": "Se a pessoa aceitar, você verá o telefone e o ponto de encontro dela, e ela verá seu nome, telefone e carro.",
+    "send": "Convidar para minha carona",
+    "waiting": "Você já convidou esta pessoa. Aguardando resposta.",
+    "seeOffer": "Ver minha oferta"
   },
   "book": {
     "leaves": "{{name}} · {{departure}}",
@@ -157,7 +258,10 @@
     "cancel": "Cancelar reserva",
     "cancelText": "A outra pessoa será avisada do cancelamento e vocês não verão mais o contato um do outro aqui.",
     "cancelRequestText": "O motorista não vai mais ver seu pedido de lugar.",
-    "offline": "Conecte-se para ver esta reserva."
+    "offline": "Conecte-se para ver esta reserva.",
+    "invitationSent": "Convite enviado",
+    "requestReceived": "Pedido recebido"
   },
-  "when": "{{date}} · {{time}}"
+  "when": "{{date}} · {{time}}",
+  "passenger": "Passageiro"
 }

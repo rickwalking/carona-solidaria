@@ -6,6 +6,8 @@ import { AppText, LineAction, OnlineLineAction, OnlineSignpost, space } from '@/
 
 interface ConfirmActionProps {
   label: string;
+  /** Whom it is about, where the same action stands on a screen more than once. */
+  about?: string;
   /** What happens to me and to the other person. */
   consequence: string;
   /** In bold: a reason to think twice. */
@@ -18,6 +20,7 @@ interface ConfirmActionProps {
 /** Something that cannot be undone: the consequence comes first, on the same screen. */
 export function ConfirmAction({
   label,
+  about,
   consequence,
   warning,
   busy,
@@ -26,12 +29,17 @@ export function ConfirmAction({
 }: ConfirmActionProps) {
   const { t } = useTranslation('rides');
   const [asking, setAsking] = useState(false);
-  if (!asking) return <OnlineLineAction quiet label={label} onPress={() => setAsking(true)} />;
+  const spoken = about !== undefined && {
+    accessibilityLabel: t('manage.actionFor', { action: label, name: about }),
+  };
+  if (!asking) {
+    return <OnlineLineAction quiet label={label} {...spoken} onPress={() => setAsking(true)} />;
+  }
   return (
     <View style={{ gap: space.m }}>
       <AppText accessibilityRole="alert">{consequence}</AppText>
       {warning != null && <AppText variant="strong">{warning}</AppText>}
-      <OnlineSignpost label={label} busy={busy} error={error} onPress={onConfirm} />
+      <OnlineSignpost label={label} busy={busy} error={error} {...spoken} onPress={onConfirm} />
       {!busy && <LineAction label={t('confirm.keep')} onPress={() => setAsking(false)} />}
     </View>
   );

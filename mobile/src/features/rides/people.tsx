@@ -21,14 +21,22 @@ export const peopleOf = (seats: number, children: number): People => ({
 });
 
 /** "1 adulto e 2 crianças" */
-export function peopleText(t: TFunction<'rides'>, { adults, children }: People): string {
+export function peopleText(
+  t: TFunction<'rides'>,
+  { adults, children }: People,
+  joined: 'both' | 'plus' = 'both',
+): string {
   const grownUps = t('people.adults', { count: adults });
   if (children === 0) return grownUps;
-  return t('people.both', {
+  return t(`people.${joined}`, {
     adults: grownUps,
     children: t('people.children', { count: children }),
   });
 }
+
+/** "1 adulto + 2 crianças", where a driver decides about them. */
+export const peopleSum = (t: TFunction<'rides'>, people: People): string =>
+  peopleText(t, people, 'plus');
 
 interface PeopleFieldsProps {
   value: People;

@@ -95,3 +95,21 @@ their checks; CS-023 completes the list and records the run on a preview build.
 | 12 | Google sign-in still returns to the app (its address passes `+native-intent`) | iOS | |
 | 13 | TalkBack and VoiceOver on "Avisos", "Notificações" and the explanation: "Não lido" comes first, the choices say whether they are on, the focus stays inside the explanation | Android, iOS | |
 | 14 | Largest text (200%) on the three screens, light and dark | Android, iOS | |
+
+## Offering and managing a ride (CS-018)
+
+**Not done.** No phone or maps key was available. Needs two test members on two phones.
+
+| # | Check | Platform | Passed on (build, date) |
+| --- | --- | --- | --- |
+| 1 | "Mudar" next to the time: the number keyboard opens, does not hide the fields, and the preview below follows | Android, iOS | |
+| 2 | "Usar outro lugar": the map opens, the pin points at the place, and the preview then shows its region with "Sua região" | Android, iOS | |
+| 3 | Accept a request on one phone: the pin on the small map stands where the passenger set theirs, with "Ponto de encontro" below it and Google's logo visible, in light and dark | Android, iOS | |
+| 4 | The small map does not move under the finger, and the page scrolls over it | Android, iOS | |
+| 5 | "Abrir no mapa" opens the maps app with the way to that point; without a maps app the browser opens | Android, iOS | |
+| 6 | "Ligar" and "WhatsApp" reach the passenger | Android, iOS | |
+| 7 | With a passenger's contact on screen, leave the app for more than 5 minutes: at the return it is loaded again, and without a connection neither number nor map is there | Android, iOS | |
+| 8 | The passenger cancels while the driver looks at the page: after the next refresh the contact and the map are gone | Android, iOS | |
+| 9 | The picture of the app in the list of recent apps while a meeting point is on screen: decide whether that is acceptable | Android, iOS | |
+| 10 | TalkBack and VoiceOver on "Minha oferta": each action says whom it is about, the pin is read once | Android, iOS | |
+| 11 | Largest text (200%) on the form, the requests and "Minha oferta", light and dark | Android, iOS | |

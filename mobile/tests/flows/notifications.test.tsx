@@ -25,7 +25,7 @@ import { saveTokens } from '@/lib/session/tokens';
 import { ICON_MAX_SCALE } from '@/ui/theme/theme';
 
 import { push, tokenFor } from '../support/push';
-import { event, id } from '../support/rides';
+import { event, id, offer, ridesFor } from '../support/rides';
 import { consents, meHandler, problem, server, url } from '../support/server';
 import { signedInAs } from '../support/session';
 import { readStep, settle } from '../support/time';
@@ -114,6 +114,28 @@ describe('a tapped push', () => {
       if (tap) push.repeatTap(tap);
     });
     expect(screen.queryByRole('header', { name: 'Culto de Domingo' })).toBeNull();
+  });
+
+  it('opens my offer from the background and at a cold start', async () => {
+    const mine = ridesFor(WORSHIP, { offers: [offer()] });
+    server.use(
+      http.get(url('/api/v1/me/rides'), () =>
+        HttpResponse.json({ items: [mine], next_cursor: null }),
+      ),
+    );
+    const toOffer = { ref_type: 'offer', ref_id: offer().id, inbox_id: id(101) };
+    await signedInAs('approved');
+    await open();
+    await heading('Eventos');
+    await act(async () => push.tap(toOffer));
+    expect(await screen.findByText('0 de 3 lugares ocupados')).toBeOnTheScreen();
+    await screen.unmount();
+    queryClient.clear();
+    push.startByTap({ ...toOffer, inbox_id: id(102) });
+    await open();
+    expect(await screen.findByText('0 de 3 lugares ocupados')).toBeOnTheScreen();
+    await userEvent.press(screen.getByRole('button', { name: 'Voltar' }));
+    expect(await heading('Eventos')).toBeOnTheScreen();
   });
 
   it('from days ago does not open again when Android repeats it at a start', async () => {

@@ -20,15 +20,21 @@ export function useLeaves() {
       : t('ride.leaves', { time: formatTime(departure) });
 }
 
+/** "a ~2 km de você" */
+export function useDistance() {
+  const { t } = useTranslation('ui');
+  return (km: number): string =>
+    Math.round(km) < 1 ? t('ride.near') : t('ride.distance', { km: Math.round(km) });
+}
+
 /** The way, when it leaves and how far away it starts, one fact a line. */
 export function useFacts() {
   const { t } = useTranslation('ui');
   const leaves = useLeaves();
+  const distance = useDistance();
   return (direction: Direction, departure: Departure, km?: number): string[] => [
     t(`direction.${direction}`),
     leaves(departure),
-    ...(km === undefined
-      ? []
-      : [Math.round(km) < 1 ? t('ride.near') : t('ride.distance', { km: Math.round(km) })]),
+    ...(km === undefined ? [] : [distance(km)]),
   ];
 }

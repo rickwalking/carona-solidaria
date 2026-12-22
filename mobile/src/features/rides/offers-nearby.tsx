@@ -1,98 +1,49 @@
 import { useRouter } from 'expo-router';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { StyleSheet, View } from 'react-native';
 
 import type { NearbyOfferPublic } from '@/api/generated/model';
-import { ApiProblem, loadProblemKey } from '@/api/problem';
 import { LEGS, type EventRidesSlot, type Leg } from '@/features/events';
-import { useMyLocation } from '@/features/home-area';
 import { track } from '@/lib/analytics';
 import { devotionalFor, useConfigStore } from '@/lib/config/app-config';
-import { useOnline } from '@/lib/query/online';
 import {
   AppText,
   EmptyState,
-  ErrorText,
   Filter,
   type FilterOption,
   Heading,
   LineAction,
-  Loading,
-  Signpost,
   space,
   useTextScale,
 } from '@/ui';
 
+import { NearbyList } from './nearby-list';
 import { OfferRow } from './offer-row';
 import { OffersMap } from './offers-map';
 import { useNearbyOffers, useRidesOf } from './queries';
 import { covers } from './ride';
-import { HOME_AREA, toOffer } from './routes';
+import { toOffer } from './routes';
 
 interface OffersNearbyProps extends EventRidesSlot {
   /** Opens the request for a ride. Not there when I have something for every way. */
   onAsk?: (() => void) | undefined;
 }
 
-const typeOf = (error: unknown) => (error instanceof ApiProblem ? error.type : null);
-
-/** The offers around my region, the nearest first. Never stored, so only with a connection. */
+/** The offers around my region, the nearest first. */
 export function OffersNearby(props: OffersNearbyProps) {
-  const { t } = useTranslation(['rides', 'errors', 'ui']);
-  const router = useRouter();
-  const online = useOnline();
-  const location = useMyLocation();
+  const { t } = useTranslation('rides');
   const nearby = useNearbyOffers(props.event.id);
-  const area = location.data?.area_point ?? null;
-  const { onClosed } = props;
-  const problem = typeOf(nearby.error);
-  useEffect(() => {
-    // The event screen takes this part away then.
-    if (problem === 'event-closed') onClosed();
-  }, [problem, onClosed]);
-
-  const heading = <Heading>{t('rides:nearby.heading')}</Heading>;
-  if (!online) {
-    return (
-      <>
-        {heading}
-        <AppText>{t('rides:nearby.offline')}</AppText>
-      </>
-    );
-  }
-  if ((location.data && area === null) || problem === 'location-required') {
-    return (
-      <>
-        {heading}
-        <AppText>{t('rides:nearby.needsArea')}</AppText>
-        <Signpost label={t('rides:nearby.setArea')} onPress={() => router.push(HOME_AREA)} />
-      </>
-    );
-  }
-  const error = location.data ? nearby.error : location.error;
-  // The API may know another region than this phone does: both are read again.
-  const retry = async () => {
-    const { data } = await location.refetch();
-    if (data?.area_point) await nearby.refetch();
-  };
-  const failure = error && typeOf(error) !== 'member-not-approved' && (
-    <View>
-      <ErrorText>{t(loadProblemKey(error))}</ErrorText>
-      {typeOf(error) !== 'nearby-limit' && (
-        <LineAction label={t('ui:retry')} onPress={() => void retry()} />
-      )}
-    </View>
+  return (
+    <NearbyList
+      heading={t('nearby.heading')}
+      offlineText={t('nearby.offline')}
+      nearby={nearby}
+      onClosed={props.onClosed}
+    >
+      {({ items, ...state }) => <Offers {...props} {...state} offers={items} />}
+    </NearbyList>
   );
-  if (!nearby.data || area === null) {
-    return (
-      <>
-        {heading}
-        {failure || <Loading what="rides" />}
-      </>
-    );
-  }
-  return <Offers {...props} offers={nearby.data.items} area={area} failure={failure} />;
 }
 
 interface OffersProps extends OffersNearbyProps {

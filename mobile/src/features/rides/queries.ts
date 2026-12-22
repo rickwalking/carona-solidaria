@@ -1,14 +1,17 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
 
 import type { ErrorType } from '@/api/client';
 import {
   findNearbyOffers,
+  findNearbyRequests,
   getBooking,
   getFindNearbyOffersQueryKey,
+  getFindNearbyRequestsQueryKey,
   getGetBookingQueryKey,
   getGetMyLocationQueryKey,
+  getListMyRidesQueryKey,
   getRevealBookingQueryKey,
   revealBooking,
 } from '@/api/generated/endpoints';
@@ -16,13 +19,16 @@ import type {
   AreaPoint,
   BookingRead,
   EventRides,
+  EventRidesPage,
   NearbyOffers,
+  NearbyRequests,
+  OfferRead,
   Problem,
   RevealRead,
 } from '@/api/generated/model';
 import { ApiProblem, NetworkError } from '@/api/problem';
 import { useIdempotentMutation } from '@/api/use-idempotent-mutation';
-import { useMyRides } from '@/features/events';
+import { useMyRides, useWaysBack } from '@/features/events';
 import { useMyLocation } from '@/features/home-area';
 import { track } from '@/lib/analytics';
 import { BOOKING_POLICY, NEARBY_POLICY, REVEAL_POLICY } from '@/lib/query/client';
@@ -53,9 +59,49 @@ export function useNearbyOffers(eventId: string) {
   });
 }
 
+/** Who asks for a ride around my region. The API tells it only to members with an open offer. */
+export function useNearbyRequests(eventId: string) {
+  const area = useMyLocation().data?.area_point ?? null;
+  const centre = area ?? NOWHERE;
+  return useQuery<NearbyRequests, LoadError>({
+    queryKey: getFindNearbyRequestsQueryKey(eventId, centre),
+    queryFn: ({ signal }) => findNearbyRequests(eventId, centre, { signal }),
+    enabled: area !== null && isId(eventId),
+    ...NEARBY_POLICY,
+  });
+}
+
 /** What I have for one event. Undefined while it is not known, or when there is nothing. */
 export const useRidesOf = (eventId: string | undefined): EventRides | undefined =>
   useMyRides().data?.items.find(({ event }) => event.id === eventId);
+
+const withOffer = (items: readonly EventRides[] | undefined, id: string) =>
+  items?.find(({ offers }) => offers.some((offer) => offer.id === id));
+
+/**
+ * My own offer with everything of its event. After the event the list of rides to come does not
+ * have it any more, while people may still be on the way back.
+ */
+export function useMyOffer(id: string) {
+  const rides = useMyRides();
+  const coming = withOffer(rides.data?.items, id);
+  const waysBack = useWaysBack(isId(id) && rides.data !== undefined && coming === undefined);
+  const mine = coming ?? withOffer(waysBack.data, id);
+  // The list of rides to come may be too old to have it, so a failure there counts too.
+  const query = rides.data === undefined || rides.error ? rides : waysBack;
+  const isLoading = rides.isFetching || waysBack.isFetching;
+  return {
+    mine,
+    offer: mine?.offers.find((offer) => offer.id === id),
+    /** Of what is on screen. */
+    shown: coming ? rides : waysBack,
+    /** Set while the offer may still come: the list can be older than the offer. */
+    waitsFor:
+      isId(id) && !mine && (query.data === undefined || query.error !== null || isLoading)
+        ? { ...query, data: undefined }
+        : undefined,
+  };
+}
 
 export const useBooking = (id: string) =>
   useQuery<BookingRead, LoadError>({
@@ -104,13 +150,15 @@ export function useRideAction<TData, TVariables = void>(
   // The body can hold an exact point, so it is not kept after the answer.
   const { submit, isPending, error, reset } = useIdempotentMutation(send, { gcTime: 0 });
   const running = useRef(false);
-  const run = async (variables: TVariables): Promise<void> => {
-    if (running.current) return;
+  /** Resolves to what went wrong, for a screen where the thing itself may be gone by then. */
+  const run = async (variables: TVariables): Promise<unknown> => {
+    if (running.current) return null;
     running.current = true;
     try {
       const data = await submit(variables);
       onDone(data, variables);
       void refreshRides(queryClient);
+      return null;
     } catch (failure) {
       track('error_shown', { problem_type: problemType(failure) });
       if (problemType(failure) === 'location-required') {
@@ -118,11 +166,87 @@ export function useRideAction<TData, TVariables = void>(
       }
       // Also after a lost answer: the change may have been made.
       void refreshRides(queryClient);
+      return failure;
     } finally {
       running.current = false;
     }
   };
   return { run, busy: isPending, error, reset };
+}
+
+const seatsOf = (bookings: readonly BookingRead[]) =>
+  bookings.filter(({ status }) => status === 'accepted').reduce((sum, { seats }) => sum + seats, 0);
+
+function withBooking(offer: OfferRead, booking: BookingRead): OfferRead {
+  if (offer.id !== booking.offer_id) return offer;
+  const bookings = [...offer.bookings.filter(({ id }) => id !== booking.id), booking];
+  return { ...offer, bookings, seats_taken: seatsOf(bookings) };
+}
+
+type RideLists = EventRidesPage | EventRides[] | undefined;
+
+/** Changes my offers on every screen, until the list is read again. */
+function changeOffers(client: QueryClient, change: (offer: OfferRead) => OfferRead): void {
+  const changed = (items: EventRides[]) =>
+    items.map((rides) => ({ ...rides, offers: rides.offers.map(change) }));
+  // The rides to come, and the ways back of `useWaysBack`.
+  client.setQueriesData<RideLists>({ queryKey: getListMyRidesQueryKey() }, (old) =>
+    Array.isArray(old) ? changed(old) : old && { ...old, items: changed(old.items) },
+  );
+}
+
+type EventOfRides = EventRides['event'];
+
+/** My offer as the API answered, new or changed, until the list is read again. */
+export function useKeepOffer() {
+  const queryClient = useQueryClient();
+  return useCallback(
+    (offer: OfferRead, event: EventOfRides) => {
+      changeOffers(queryClient, (old) => (old.id === offer.id ? offer : old));
+      queryClient.setQueryData<EventRidesPage>(getListMyRidesQueryKey(), (old) => {
+        if (!old || withOffer(old.items, offer.id)) return old;
+        const mine = old.items.find((rides) => rides.event.id === event.id);
+        const others = old.items.filter((rides) => rides !== mine);
+        const rides = mine ?? { event, offers: [], requests: [], bookings: [] };
+        return { ...old, items: [...others, { ...rides, offers: [...rides.offers, offer] }] };
+      });
+    },
+    [queryClient],
+  );
+}
+
+/** After the API cancelled my offer, with the bookings that `ends` names. */
+export function useKeepCancelledOffer() {
+  const queryClient = useQueryClient();
+  return useCallback(
+    ({ id }: OfferRead, ends: (booking: BookingRead) => boolean) => {
+      changeOffers(queryClient, (offer) => {
+        if (offer.id !== id) return offer;
+        const bookings = offer.bookings.map((booking) => {
+          if (!ends(booking)) return booking;
+          forgetReveals(queryClient, booking.id);
+          return { ...booking, status: 'cancelled_by_driver' as const };
+        });
+        return { ...offer, status: 'cancelled', bookings };
+      });
+    },
+    [queryClient],
+  );
+}
+
+/**
+ * Forgets each contact as soon as its ride is not in `open` any more: cancelled by either side,
+ * over, or gone from my rides with its event. Whatever showed it may be gone as well by then.
+ */
+export function useForgetClosed(open: readonly string[]): void {
+  const queryClient = useQueryClient();
+  const before = useRef<readonly string[]>([]);
+  const ids = open.join();
+  useEffect(() => {
+    const now = ids === '' ? [] : ids.split(',');
+    for (const id of before.current) if (!now.includes(id)) forgetReveals(queryClient, id);
+    before.current = now;
+  }, [ids, queryClient]);
 }
 
 /** Puts the new state of a booking on every screen at once. */
@@ -131,6 +255,7 @@ export function useKeepBooking() {
   return useCallback(
     (booking: BookingRead) => {
       queryClient.setQueryData(getGetBookingQueryKey(booking.id), booking);
+      if (booking.role === 'driver') changeOffers(queryClient, (o) => withBooking(o, booking));
       if (booking.status !== 'accepted') forgetReveals(queryClient, booking.id);
     },
     [queryClient],

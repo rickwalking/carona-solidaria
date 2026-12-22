@@ -22,7 +22,8 @@ const numericDate = new Intl.DateTimeFormat('en-US', {
 const WEEK = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const withDot = (text: string) => (text.endsWith('.') ? text : `${text}.`);
 
-function hourAndMinute(date: Date): { hour: number; minute: string } {
+/** On the clock of the church. */
+export function hourAndMinute(date: Date): { hour: number; minute: string } {
   const [hour = '0', minute = '00'] = clock.format(date).split(':');
   return { hour: Number(hour), minute };
 }
@@ -72,7 +73,8 @@ export function formatDate(date: Date): string {
 export const formatMoment = (date: Date): string =>
   `${day.format(date)} de ${withDot(monthShort.format(date))}, ${formatTime(date)}`;
 
-const DAY_MS = 24 * 60 * 60_000;
+const MINUTE_MS = 60_000;
+const DAY_MS = 24 * 60 * MINUTE_MS;
 /** Days since 1970 on the calendar of the church. */
 function dayNumber(date: Date): number {
   // By part: how a phone joins them is up to its own language data.
@@ -84,6 +86,16 @@ function dayNumber(date: Date): number {
 /** "2027-01-10", the calendar date where the church is. */
 export const isoDate = (date: Date): string =>
   new Date(dayNumber(date) * DAY_MS).toISOString().slice(0, 10);
+
+/** This time of day on the calendar day of `date`, where the church is. */
+export function atTime(date: Date, hour: number, minute: number): Date {
+  const wanted = dayNumber(date) * DAY_MS + (hour * 60 + minute) * MINUTE_MS;
+  const there = new Date(wanted);
+  const shown = hourAndMinute(there);
+  const clockThere =
+    dayNumber(there) * DAY_MS + (shown.hour * 60 + Number(shown.minute)) * MINUTE_MS;
+  return new Date(wanted - (clockThere - wanted));
+}
 
 export const isSameDay = (one: Date, other: Date): boolean => dayNumber(one) === dayNumber(other);
 

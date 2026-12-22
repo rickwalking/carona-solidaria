@@ -29,6 +29,8 @@ interface SignpostProps {
   error?: string | null | undefined;
   /** As wide as its label instead of its parent. */
   hug?: boolean;
+  /** Starts with `label`, and adds whom it is about. */
+  accessibilityLabel?: string;
   accessibilityHint?: string;
   style?: StyleProp<ViewStyle>;
 }
@@ -42,6 +44,7 @@ export function Signpost({
   reason,
   error,
   hug = false,
+  accessibilityLabel,
   accessibilityHint,
   style,
 }: SignpostProps) {
@@ -55,7 +58,7 @@ export function Signpost({
       <Pressable
         {...handlers}
         accessibilityRole="button"
-        accessibilityLabel={text}
+        accessibilityLabel={busy ? text : (accessibilityLabel ?? label)}
         accessibilityHint={hint}
         accessibilityState={{ busy, disabled }}
         aria-disabled={disabled}

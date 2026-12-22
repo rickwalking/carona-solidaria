@@ -16,7 +16,7 @@ import { useLeaves, useWhen } from './facts';
 import { NoOffer, useOffer } from './offer-screen';
 import { useDriverName } from './offer-row';
 import { PeopleFields, totalOf } from './people';
-import { PickupField } from './pickup-field';
+import { PlaceField } from './place-field';
 import { useKeepBooking, useRideAction, useRidesOf } from './queries';
 import { departureOf, directionsFor } from './ride';
 import { SENT, toBooking } from './routes';
@@ -109,7 +109,13 @@ function BookForm({ offer, event, onBack }: BookFormProps) {
         label: t('rides:pickup.continue'),
         content: (
           <>
-            <PickupField event={event} you={you} value={pickup} onChange={setPickup} />
+            <PlaceField
+              kind="pickup"
+              you={you}
+              value={pickup}
+              onChange={setPickup}
+              near={event.venue_point ?? null}
+            />
             <Notice you={you} other={{ tile: offer.driver.tile, name }}>
               {t('rides:privacy')}
             </Notice>

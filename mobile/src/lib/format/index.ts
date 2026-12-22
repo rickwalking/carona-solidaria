@@ -1,4 +1,5 @@
 export {
+  atTime,
   formatDate,
   formatDay,
   formatDayAndMonth,
@@ -6,6 +7,7 @@ export {
   formatMoment,
   formatTime,
   formatWeekday,
+  hourAndMinute,
   isSameDay,
   isoDate,
   speakDate,
