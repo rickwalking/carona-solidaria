@@ -13,6 +13,7 @@ import { useDriverName } from './offer-row';
 import { useKeepBooking, useRideAction } from './queries';
 import { departureOf } from './ride';
 import { useYou } from './use-you';
+import { WayBack } from './way-back';
 
 interface InvitationProps {
   booking: BookingRead;
@@ -51,7 +52,10 @@ export function Invitation({ booking, onAccepted }: InvitationProps) {
           direction: t(`rides:invitation.direction.${booking.direction}`),
         })}
       </Heading>
-      <AppText>{facts(booking.direction, departureOf(booking)).join(' · ')}</AppText>
+      <View>
+        <AppText>{facts(booking.direction, departureOf(booking)).join(' · ')}</AppText>
+        <WayBack direction={booking.direction} />
+      </View>
       <Notice you={you} other={{ tile: booking.counterpart.tile, name }}>
         {t('rides:privacyAccept')}
       </Notice>

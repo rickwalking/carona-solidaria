@@ -60,6 +60,7 @@ export * from './notificationPreferencesRead';
 export * from './notificationPreferencesUpdate';
 export * from './offerCreate';
 export * from './offerRead';
+export * from './offerRepeat';
 export * from './offerStatus';
 export * from './offerUpdate';
 export * from './onboardingConsent';

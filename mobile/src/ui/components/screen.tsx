@@ -1,4 +1,4 @@
-import { useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { use, useCallback, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Pressable,
@@ -14,6 +14,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useReduceMotion } from '../hooks/use-accessibility';
 import { usePressState } from '../hooks/use-press-state';
+import { ScreenMessage, ToTop } from '../hooks/use-screen-message';
 import { useTextScale, useTheme } from '../theme/context';
 import { CONTENT_MAX, layout, space } from '../theme/theme';
 import { HeaderEdge, Rule } from './drawing';
@@ -143,6 +144,8 @@ export function Screen({
   const { bottom } = useSafeAreaInsets();
   const reduceMotion = useReduceMotion();
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const passing = use(ScreenMessage);
+  const toTop = useCallback(() => scroll.current?.scrollTo({ y: 0, animated: false }), []);
   const [endingY, setEndingY] = useState<number | null>(null);
   const [height, setHeight] = useState(0);
   const [offset, setOffset] = useState(0);
@@ -168,6 +171,7 @@ export function Screen({
       >
         <Header {...header} />
         <View style={styles.content}>
+          <ToTop value={toTop}>{passing}</ToTop>
           {message}
           {content}
         </View>

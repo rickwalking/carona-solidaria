@@ -28,6 +28,8 @@ export const NoticeKind = {
   booking_cancelled: 'booking_cancelled',
   offer_changed: 'offer_changed',
   offer_cancelled: 'offer_cancelled',
+  ride_reminder: 'ride_reminder',
+  drive_reminder: 'drive_reminder',
   event_cancelled: 'event_cancelled',
   event_published: 'event_published',
   event_rescheduled: 'event_rescheduled',

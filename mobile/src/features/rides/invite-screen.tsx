@@ -14,6 +14,7 @@ import { problemMessageKey } from '@/api/problem';
 import { DataMessage, NothingYet, useEvent, useMyRides, useNow } from '@/features/events';
 import { useMyLocation } from '@/features/home-area';
 import { askForNotificationsAfterRide } from '@/lib/notifications';
+import { useIsBlocked } from '@/lib/query/blocked';
 import type { CachedEvent } from '@/lib/query/persistence';
 import {
   AppText,
@@ -58,7 +59,11 @@ export function InviteScreen() {
   const nearby = useNearbyRequests(eventId);
   const event = useEvent(eventId);
   const rides = useMyRides();
-  const request = useLast(nearby.data?.items.find((item) => item.id === id));
+  const isBlocked = useIsBlocked();
+  const request = useLast(
+    nearby.data?.items.find((item) => item.id === id),
+    ({ passenger }) => isBlocked(passenger),
+  );
   const onBack = () => (router.canGoBack() ? router.back() : router.replace('/events'));
   if (request && event.data && rides.data) {
     return <Invite request={request} event={event.data} onBack={onBack} />;

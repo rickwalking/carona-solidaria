@@ -5,6 +5,7 @@ import { View } from 'react-native';
 import type { NearbyOfferPublic } from '@/api/generated/model';
 import { DataMessage, NothingYet, useEvent, useMyRides } from '@/features/events';
 import { useMyLocation } from '@/features/home-area';
+import { useIsBlocked } from '@/lib/query/blocked';
 import type { CachedEvent } from '@/lib/query/persistence';
 import {
   AppText,
@@ -26,6 +27,7 @@ import { useDriverName } from './offer-row';
 import { isId, useLast, useNearbyOffers, useRidesOf } from './queries';
 import { departureOf, directionsFor, isActive, isInvitation } from './ride';
 import { toBook, toBooking } from './routes';
+import { WayBack } from './way-back';
 
 /**
  * The offer of a route. The API has no page for the offer of somebody else, so it comes from the
@@ -37,7 +39,11 @@ export function useOffer() {
   const location = useMyLocation();
   const nearby = useNearbyOffers(eventId);
   const eventQuery = useEvent(eventId);
-  const offer = useLast(nearby.data?.items.find((item) => item.id === id));
+  const isBlocked = useIsBlocked();
+  const offer = useLast(
+    nearby.data?.items.find((item) => item.id === id),
+    ({ driver }) => isBlocked(driver),
+  );
   const onBack = () => (router.canGoBack() ? router.back() : router.replace('/events'));
   // Without a region there is no search, and so no offer.
   const waitsFor = [eventQuery, location, nearby].find(
@@ -126,6 +132,7 @@ function Offer({ offer, event, onBack }: OfferProps) {
                 {fact}
               </AppText>
             ))}
+            <WayBack direction={offer.direction} />
             <AppText variant="strong">{t('ui:free', { count: offer.seats_left })}</AppText>
           </View>
           {offer.notes !== null && offer.notes !== '' && (

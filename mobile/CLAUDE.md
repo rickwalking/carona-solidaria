@@ -95,6 +95,9 @@ Look and rules: `_bmad-output/design/DESIGN.md`; reference pictures next to it.
 - `src/features/rides`: pages of a ride are opened with `routes.ts`, which takes ids only. An exact
   place stays in the state of the form and goes to the API. Changes go through `useRideAction`
   (one at a time, one key, everything about rides read again afterwards).
+- "Repetir oferta" (S-43) says beforehand when the copy leaves: `sameDeparture` counts like the API
+  (`RideOffer.departure_for`), so change both together. A ride both ways shows only the time of the
+  way there: put `WayBack` next to it.
 - The contact of a ride (`/reveal`) uses `REVEAL_POLICY` and lives in memory. `forgetReveals` removes it
   on cancel, at the end of its time, at sign-out and after 5 minutes in the background
   (`lib/query/background.ts`). A new screen that shows it needs the same tests
@@ -107,6 +110,16 @@ Look and rules: `_bmad-output/design/DESIGN.md`; reference pictures next to it.
 - `src/features/profile`: S-60 and S-63 to S-65. A row of S-60 for a screen of another story appears
   when `app/(app)/(tabs)/profile/index.tsx` gives its address (`ProfileLinks`). `DeleteAccountScreen`
   is the only way to delete, also from S-20 and S-21.
+- `src/features/safety`: S-70, S-71 and S-62. Another member is never an id: reports, blocks and no-shows
+  start from a booking (`ReportAndBlock`, `NoShow` in `features/rides`). Their words are the same whoever
+  blocked, reported or marked whom, and errors of a hidden pair read like "not found".
+- What a member writes in a report is in the state of its form and in the request only. Never put it, the
+  reason or the person into a query, a route, analytics or a log (`tests/flows/safety.test.tsx`).
+- The API ends the bookings of a blocked pair a moment after the block. `src/lib/query/blocked.ts` hides
+  them until then: every query that reads my rides or a search passes its answer through it, and so does state that
+  keeps rides outside the queries (`use-all-rides.ts`).
+- `useTellAtLanding` (`src/features/landing`) shows a success message once on the page where the member
+  lands, for an action whose own page closes. `Screen` draws it; nothing of it is in a route.
 - Files leave the app only through `src/lib/export`, which deletes them afterwards and at each start.
 
 ## Rules

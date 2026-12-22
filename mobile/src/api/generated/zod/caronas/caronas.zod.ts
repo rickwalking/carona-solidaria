@@ -1561,6 +1561,120 @@ export const RequestSeatResponse = zod
   .describe('A booking as one of its two parties sees it.');
 
 /**
+ * Offer the same ride for another event: direction, seats, vehicle, notes and where it
+ * starts, from any of the driver's own offers. Bookings are not copied, nor notes that a
+ * coordinator hid.
+ *
+ * It leaves as long before or after the start of the event as the old one did; a way back
+ * alone leaves when the event ends. If nobody can leave then for the other event, the
+ * answer is `invalid-departure`, and nothing is created.
+ * @summary Repeat Offer
+ */
+export const RepeatOfferParams = zod.object({
+  offer_id: zod.uuid(),
+});
+
+export const RepeatOfferBody = zod.object({
+  event_id: zod.uuid().describe('The event to come that the copy is for.'),
+});
+
+export const repeatOfferResponseBookingsItemAccompanyingMinorsMin = 0;
+export const repeatOfferResponseBookingsItemAccompanyingMinorsExclusiveMax = 8;
+
+export const repeatOfferResponseBookingsItemCounterpartTileMin = 0;
+export const repeatOfferResponseBookingsItemCounterpartTileMax = 167;
+
+export const repeatOfferResponseBookingsItemSeatsMin = 1;
+export const repeatOfferResponseBookingsItemSeatsMax = 8;
+
+export const RepeatOfferResponse = zod
+  .object({
+    bookings: zod.array(
+      zod
+        .object({
+          accompanying_minors: zod
+            .int()
+            .min(repeatOfferResponseBookingsItemAccompanyingMinorsMin)
+            .lt(repeatOfferResponseBookingsItemAccompanyingMinorsExclusiveMax)
+            .describe('How many of the seats are for children.'),
+          cancelled_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]),
+          counterpart: zod
+            .object({
+              first_name: zod
+                .union([zod.string(), zod.null()])
+                .describe('Null once the account was deleted.'),
+              tile: zod
+                .int()
+                .min(repeatOfferResponseBookingsItemCounterpartTileMin)
+                .max(repeatOfferResponseBookingsItemCounterpartTileMax)
+                .describe('Which avatar picture to draw.'),
+            })
+            .describe('The other person of a booking, or the owner of a ride that a search found.'),
+          created_at: zod.iso.datetime({ offset: true }),
+          decided_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]),
+          departure_at: zod.iso.datetime({ offset: true }),
+          direction: zod
+            .enum(['to_event', 'from_event', 'round_trip'])
+            .describe('Which legs of the trip: to the event, back from it, or both.'),
+          event_id: zod.uuid(),
+          id: zod.uuid(),
+          initiated_by: zod
+            .enum(['driver', 'passenger'])
+            .describe('The other party answers while it is pending.'),
+          offer_id: zod.uuid(),
+          pickup_area_point: zod
+            .union([
+              zod
+                .object({
+                  lat: zod.number(),
+                  lng: zod.number(),
+                })
+                .describe('The centre of a fixed cell of about 500 m.'),
+              zod.null(),
+            ])
+            .describe('For the driver only, while the booking is pending or accepted.'),
+          request_id: zod.union([zod.uuid(), zod.null()]),
+          role: zod.enum(['driver', 'passenger']).describe('Which party the caller is.'),
+          seats: zod
+            .int()
+            .min(repeatOfferResponseBookingsItemSeatsMin)
+            .max(repeatOfferResponseBookingsItemSeatsMax)
+            .describe('Everybody who travels, children included.'),
+          status: zod.enum([
+            'pending',
+            'accepted',
+            'declined',
+            'expired',
+            'cancelled_by_driver',
+            'cancelled_by_passenger',
+            'completed',
+          ]),
+        })
+        .describe('A booking as one of its two parties sees it.'),
+    ),
+    created_at: zod.iso.datetime({ offset: true }),
+    departure_at: zod.iso.datetime({ offset: true }),
+    direction: zod
+      .enum(['to_event', 'from_event', 'round_trip'])
+      .describe('Which legs of the trip: to the event, back from it, or both.'),
+    event_id: zod.uuid(),
+    id: zod.uuid(),
+    notes: zod.union([zod.string(), zod.null()]),
+    notes_hidden: zod.boolean().describe('A coordinator hid the notes from other members.'),
+    origin_area_point: zod
+      .object({
+        lat: zod.number(),
+        lng: zod.number(),
+      })
+      .describe('The centre of a fixed cell of about 500 m.'),
+    seats_taken: zod.int().describe('Of the accepted bookings.'),
+    seats_total: zod.int(),
+    status: zod.enum(['open', 'full', 'cancelled', 'completed']),
+    vehicle_description: zod.string(),
+  })
+  .describe('An offer as its driver sees it.');
+
+/**
  * Cancel the member's own request, with its pending bookings and invites.
  *
  * Possible until 24 h after the event has ended if there is a way back.

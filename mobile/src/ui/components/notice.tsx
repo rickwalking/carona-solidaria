@@ -59,11 +59,20 @@ interface MessageProps {
   kind?: 'info' | 'success' | 'error';
   onRetry?: () => void;
   onDismiss?: () => void;
+  /** Its owner tells screen readers. */
+  announced?: boolean;
   style?: StyleProp<ViewStyle>;
 }
 
 /** One sentence between two lines at the top of the content. Not a box and not a toast. */
-export function Message({ children, kind = 'info', onRetry, onDismiss, style }: MessageProps) {
+export function Message({
+  children,
+  kind = 'info',
+  onRetry,
+  onDismiss,
+  announced = false,
+  style,
+}: MessageProps) {
   const { t } = useTranslation('ui');
   const [gone, setGone] = useState<string | null>(null);
   const dismiss = useRef(onDismiss);
@@ -71,14 +80,14 @@ export function Message({ children, kind = 'info', onRetry, onDismiss, style }: 
     dismiss.current = onDismiss;
   });
   useEffect(() => {
-    AccessibilityInfo.announceForAccessibility(children);
+    if (!announced) AccessibilityInfo.announceForAccessibility(children);
     if (kind !== 'success') return undefined;
     const timer = setTimeout(() => {
       if (dismiss.current) dismiss.current();
       else setGone(children);
     }, SUCCESS_MS);
     return () => clearTimeout(timer);
-  }, [children, kind]);
+  }, [children, kind, announced]);
 
   if (kind === 'success' && gone === children) return null;
   return (

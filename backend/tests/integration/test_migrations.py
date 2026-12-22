@@ -19,6 +19,8 @@ SNAPSHOT = """
 SELECT 'queue ' || queue_name FROM pgmq.meta
 UNION ALL SELECT 'relation ' || oid::regclass || ' ' || coalesce(relacl::text, '')
   FROM pg_class WHERE relnamespace IN ('public'::regnamespace, 'pgmq'::regnamespace)
+UNION ALL SELECT 'column ' || table_name || '.' || column_name || ' ' || data_type || is_nullable
+  FROM information_schema.columns WHERE table_schema = 'public'
 UNION ALL SELECT 'schema ' || nspname || ' ' || coalesce(nspacl::text, '')
   FROM pg_namespace WHERE nspname IN ('public', 'pgmq')
 UNION ALL SELECT 'type ' || oid::regtype FROM pg_type

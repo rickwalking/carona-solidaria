@@ -4,6 +4,7 @@ import { useCallback, useMemo, useState } from 'react';
 
 import { getListMyRidesQueryKey } from '@/api/generated/endpoints';
 import { usePastRides, useRideSummaries } from '@/features/events';
+import { useBlockedNow, withoutBlocked } from '@/lib/query/blocked';
 import type { CachedRides } from '@/lib/query/persistence';
 
 import { allRides, countToAnswer, endedOf } from './my-rides';
@@ -24,10 +25,16 @@ export function useAllRides(now: Date) {
     }, [client]),
   );
   // Kept until the past has them: a way back must not be gone in between, nor its contact.
-  const [last, setLast] = useState({ page: coming.data, ended: [] as CachedRides[] });
-  if (last.page !== coming.data) {
-    const before = [...(last.page?.items ?? []), ...last.ended];
-    setLast({ page: coming.data, ended: endedOf(before, new Date()) });
+  // Outside the queries, so a block has to take the person off here too.
+  const blocks = useBlockedNow();
+  const [last, setLast] = useState({ page: coming.data, blocks, ended: [] as CachedRides[] });
+  if (last.page !== coming.data || last.blocks !== blocks) {
+    const listed = last.page?.items ?? [];
+    const isListed = new Set(listed.map(({ event }) => event.id));
+    // Each event once: it can be kept already while the list still has it.
+    const before = [...listed, ...last.ended.filter(({ event }) => !isListed.has(event.id))];
+    const ended = withoutBlocked(blocks, endedOf(before, new Date()));
+    setLast({ page: coming.data, blocks, ended });
   }
   const rides = useMemo(() => {
     if (!coming.data) return undefined;

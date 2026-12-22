@@ -32,6 +32,8 @@ export const KNOWN_PROBLEM_TYPES = [
   'invalid-departure',
   'direction-in-use',
   'seats-below-accepted',
+  'no-show-too-early',
+  'report-limit',
 ] as const;
 
 export type KnownProblemType = (typeof KNOWN_PROBLEM_TYPES)[number];

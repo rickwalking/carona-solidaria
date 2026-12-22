@@ -70,8 +70,11 @@ interface FilterProps<T extends string> {
   /** What is being chosen, for a screen reader. */
   label: string;
   options: readonly FilterOption<T>[];
-  value: T;
+  /** Null: nothing is chosen yet. */
+  value: T | null;
   onChange: (value: T) => void;
+  /** One below the other, for long labels. */
+  vertical?: boolean;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -81,6 +84,7 @@ export function Filter<T extends string>({
   options,
   value,
   onChange,
+  vertical = false,
   style,
 }: FilterProps<T>) {
   const { t } = useTranslation('ui');
@@ -89,7 +93,7 @@ export function Filter<T extends string>({
     <View
       accessibilityRole="radiogroup"
       accessibilityLabel={label}
-      style={[stacked ? styles.column : styles.filters, style]}
+      style={[stacked || vertical ? styles.column : styles.filters, style]}
     >
       {options.map((option, i) => {
         const selected = option.value === value;

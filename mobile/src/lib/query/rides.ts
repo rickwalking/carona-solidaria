@@ -5,7 +5,7 @@ import { getListMyRidesQueryKey } from '@/api/generated/endpoints';
 const pathOf = ({ queryKey: [path] }: Pick<Query, 'queryKey'>) =>
   typeof path === 'string' ? path : '';
 
-const isNearby = (query: Query) => /\/(offers|requests)\/nearby$/.test(pathOf(query));
+export const isNearby = (query: Query) => /\/(offers|requests)\/nearby$/.test(pathOf(query));
 const isBooking = (query: Query) => /^\/api\/v1\/bookings\/[^/]+$/.test(pathOf(query));
 const isReveal = (query: Query) => /^\/api\/v1\/bookings\/[^/]+\/reveal$/.test(pathOf(query));
 

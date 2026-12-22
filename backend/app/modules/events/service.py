@@ -65,6 +65,10 @@ class OpenEvent:
     is_test: bool
 
 
+def _to_open(event: ChurchEvent) -> OpenEvent:
+    return OpenEvent(event.id, event.starts_at, event.ends_at, event.venue_point, event.is_test)
+
+
 class CatalogRepository(Protocol):
     async def list_among(
         self,
@@ -116,11 +120,15 @@ class EventCatalog:
 
     async def open_among(self, event_ids: Collection[uuid.UUID]) -> dict[uuid.UUID, bool]:
         """Those that are neither cancelled nor over, each with its `is_test`."""
+        return {event.id: event.is_test for event in await self.open_events(event_ids)}
+
+    async def open_events(self, event_ids: Collection[uuid.UUID]) -> list[OpenEvent]:
+        """Those that are neither cancelled nor over."""
         now = self._clock.now()
         events = await self._repository.list_among(
             event_ids, upcoming=True, now=now, since=now, after=None, limit=len(event_ids)
         )
-        return {event.id: event.is_test for event in events}
+        return [_to_open(event) for event in events]
 
 
 class Repository(Protocol):
@@ -182,7 +190,7 @@ class EventsService:
         if event is None:
             raise EventNotFoundError
         event.check_open(self._clock.now(), grace)  # After the lock: waiting for it takes time.
-        return OpenEvent(event.id, event.starts_at, event.ends_at, event.venue_point, event.is_test)
+        return _to_open(event)
 
     # --- coordinator actions (the admin console calls them) -----------------------------
 

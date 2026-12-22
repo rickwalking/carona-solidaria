@@ -202,10 +202,12 @@ describe('Anteriores', () => {
       'Batismo',
       'Culto de Domingo',
     ]);
-    // Only a booking still has a page.
+    // Only a booking still has a page. An offer can be repeated.
     expect(labels()).toEqual([
       'Reserva com Marcos, ida, Recusado pelo motorista.',
+      'Repetir esta oferta: Batismo, domingo, 20 de dezembro',
       'Reserva com Marcos, ida, Concluída.',
+      'Repetir esta oferta: Culto de Domingo, domingo, 13 de dezembro',
     ]);
     for (const label of [
       'Minha oferta de carona, ida e volta, Oferta cancelada.',
@@ -216,7 +218,6 @@ describe('Anteriores', () => {
       expect(screen.getByLabelText(label)).toBeOnTheScreen();
     }
     expect(screen.getByText('dom., 20 de dez. · 9h · Cancelado')).toBeOnTheScreen();
-    expect(screen.queryByText(/^Repetir/)).toBeNull();
     await press(/Concluída/);
     expect(await screen.findByText('Carona concluída.')).toBeOnTheScreen();
   });

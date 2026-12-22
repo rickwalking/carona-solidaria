@@ -37,6 +37,20 @@ export function fitsEvent(
     : leaves >= start - DAY && leaves < end;
 }
 
+/**
+ * When a copy of the offer leaves for the other event, as the API counts it: as long before its
+ * start as the old one. A way back alone leaves when the event is over.
+ */
+export function sameDeparture(
+  from: Pick<Times, 'starts_at'>,
+  ride: { direction: Direction; departure_at: string },
+  to: Times,
+): Date {
+  if (ride.direction === 'from_event') return new Date(to.ends_at);
+  const lead = Date.parse(from.starts_at) - Date.parse(ride.departure_at);
+  return new Date(Date.parse(to.starts_at) - lead);
+}
+
 export interface TypedTime {
   hour: string;
   minute: string;

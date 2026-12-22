@@ -34,6 +34,8 @@
   "direction-in-use": "Alguém já tem lugar em um desses trajetos. Para mudar, cancele essa reserva antes.",
   "seats-below-accepted": "Você já confirmou mais pessoas do que isso. Para reduzir, cancele uma reserva antes.",
   "ride-gone": "Esta carona não está mais disponível.",
+  "report-limit": "Você já enviou muitas denúncias hoje. Tente de novo amanhã ou fale com a coordenação.",
+  "no-show-too-early": "O horário de saída ainda não passou. Tente de novo depois da saída.",
   "nearby-limit": "Você fez muitas buscas hoje. A lista volta a atualizar amanhã.",
   "driver": {
     "offer-full": "Sua carona já está cheia. Para aceitar, cancele outra reserva antes.",

@@ -18,6 +18,7 @@ import type {
   NearbyRequests,
   OfferCreate,
   OfferRead,
+  OfferRepeat,
   OfferUpdate,
   ReportCreate,
   RequestCreate,
@@ -37,6 +38,7 @@ import {
   getGetMyLocationResponseMock,
   getInviteRequestResponseMock,
   getListMyRidesResponseMock,
+  getRepeatOfferResponseMock,
   getRequestSeatResponseMock,
   getRevealBookingResponseMock,
   getSaveMyLocationResponseMock,
@@ -58,6 +60,7 @@ export {
   getListMyRidesResponseMock,
   getUpdateOfferResponseMock,
   getRequestSeatResponseMock,
+  getRepeatOfferResponseMock,
   getInviteRequestResponseMock,
 } from './caronas.faker';
 
@@ -471,6 +474,30 @@ export const getRequestSeatMockHandler = (
   );
 };
 
+export const getRepeatOfferMockHandler = (
+  overrideResponse?:
+    | OfferRead
+    | ((
+        info: Parameters<HttpResponseResolver<{ offerId: string }, OfferRepeat>>[0],
+      ) => Promise<OfferRead> | OfferRead),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ offerId: string }, OfferRepeat>(
+    '*/api/v1/offers/:offerId/repeat',
+    async (info: Parameters<HttpResponseResolver<{ offerId: string }, OfferRepeat>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getRepeatOfferResponseMock(),
+        { status: 201 },
+      );
+    },
+    options,
+  );
+};
+
 export const getCancelRequestMockHandler = (
   overrideResponse?:
     | void
@@ -532,6 +559,7 @@ export const getCaronasMock = () => [
   getCancelOfferMockHandler(),
   getUpdateOfferMockHandler(),
   getRequestSeatMockHandler(),
+  getRepeatOfferMockHandler(),
   getCancelRequestMockHandler(),
   getInviteRequestMockHandler(),
 ];

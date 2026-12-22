@@ -34,6 +34,7 @@ import type {
   NearbyRequests,
   OfferCreate,
   OfferRead,
+  OfferRepeat,
   OfferUpdate,
   Problem,
   ReportCreate,
@@ -2114,6 +2115,105 @@ export const useRequestSeat = <TError = ErrorType<Problem>, TContext = unknown>(
   TContext
 > => {
   return useMutation(getRequestSeatMutationOptions(options), queryClient);
+};
+export const getRepeatOfferUrl = (offerId: string) => {
+  return `/api/v1/offers/${offerId}/repeat`;
+};
+
+/**
+ * Offer the same ride for another event: direction, seats, vehicle, notes and where it
+ * starts, from any of the driver's own offers. Bookings are not copied, nor notes that a
+ * coordinator hid.
+ *
+ * It leaves as long before or after the start of the event as the old one did; a way back
+ * alone leaves when the event ends. If nobody can leave then for the other event, the
+ * answer is `invalid-departure`, and nothing is created.
+ * @summary Repeat Offer
+ */
+export const repeatOffer = async (
+  offerId: string,
+  offerRepeat: OfferRepeat,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<OfferRead> => {
+  return apiFetch<OfferRead>(getRepeatOfferUrl(offerId), {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(offerRepeat),
+  });
+};
+
+export const getRepeatOfferMutationKey = () => ['repeatOffer'] as const;
+
+export const getRepeatOfferMutationOptions = <
+  TError = ErrorType<Problem>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof repeatOffer>>,
+    TError,
+    RepeatOfferMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof repeatOffer>>,
+  TError,
+  RepeatOfferMutationVariables,
+  TContext
+> => {
+  const mutationKey = getRepeatOfferMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof repeatOffer>>,
+    RepeatOfferMutationVariables
+  > = (props) => {
+    const { offerId, data } = props ?? {};
+
+    return repeatOffer(offerId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RepeatOfferMutationResult = NonNullable<Awaited<ReturnType<typeof repeatOffer>>>;
+export type RepeatOfferMutationBody = OfferRepeat;
+export type RepeatOfferMutationError = ErrorType<Problem>;
+export type RepeatOfferMutationVariables = { offerId: string; data: OfferRepeat };
+
+/**
+ * Offer the same ride for another event: direction, seats, vehicle, notes and where it
+ * starts, from any of the driver's own offers. Bookings are not copied, nor notes that a
+ * coordinator hid.
+ *
+ * It leaves as long before or after the start of the event as the old one did; a way back
+ * alone leaves when the event ends. If nobody can leave then for the other event, the
+ * answer is `invalid-departure`, and nothing is created.
+ * @summary Repeat Offer
+ */
+export const useRepeatOffer = <TError = ErrorType<Problem>, TContext = unknown>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof repeatOffer>>,
+      TError,
+      RepeatOfferMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof repeatOffer>>,
+  TError,
+  RepeatOfferMutationVariables,
+  TContext
+> => {
+  return useMutation(getRepeatOfferMutationOptions(options), queryClient);
 };
 export const getCancelRequestUrl = (requestId: string) => {
   return `/api/v1/requests/${requestId}`;

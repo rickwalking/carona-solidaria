@@ -96,6 +96,8 @@ export const GetInboxResponse = zod
               'booking_cancelled',
               'offer_changed',
               'offer_cancelled',
+              'ride_reminder',
+              'drive_reminder',
               'event_cancelled',
               'event_published',
               'event_rescheduled',
@@ -106,7 +108,7 @@ export const GetInboxResponse = zod
           read_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]),
           ref_id: zod.uuid(),
           ref_type: zod
-            .enum(['booking', 'event', 'member_status', 'admin'])
+            .enum(['booking', 'offer', 'event', 'member_status', 'admin'])
             .describe('What the app opens (ux-spec 2.4).'),
         })
         .describe(

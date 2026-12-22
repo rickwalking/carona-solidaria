@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 
-import { DataMessage, NothingYet, useNow, usePullToRefresh, useWaysBack } from '@/features/events';
+import { DataMessage, NothingYet, useJustEnded, useNow, usePullToRefresh } from '@/features/events';
 import { devotionalFor, useConfigStore } from '@/lib/config/app-config';
 import { formatDayAndMonth, formatTime, formatWeekday, speakDate, speakTime } from '@/lib/format';
 import { AppText, EmptyState, Filter, Heading, Screen, Signpost } from '@/ui';
@@ -86,7 +86,7 @@ function Past({ groups }: { groups: RidesOfEvent[] }) {
 function Group({ event, rides, past = false }: RidesOfEvent & { past?: boolean }) {
   const { t } = useTranslation(['rides', 'events']);
   // "Minha oferta" still has these.
-  const waysBack = useWaysBack(past).data?.flatMap(({ offers }) => offers.map(({ id }) => id));
+  const justEnded = useJustEnded(past).data?.flatMap(({ offers }) => offers.map(({ id }) => id));
   const start = new Date(event.starts_at);
   const cancelled = event.is_active ? [] : [t('events:closed.cancelled')];
   const day = `${formatWeekday(start)}, ${formatDayAndMonth(start)}`;
@@ -104,7 +104,7 @@ function Group({ event, rides, past = false }: RidesOfEvent & { past?: boolean }
           item={item}
           past={past}
           // The past is only to look at: a booking has its page, an old offer or request has none.
-          opens={!past || item.kind === 'booking' || waysBack?.includes(item.ride.id) === true}
+          opens={!past || item.kind === 'booking' || justEnded?.includes(item.ride.id) === true}
           line={i < rides.length - 1}
         />
       ))}

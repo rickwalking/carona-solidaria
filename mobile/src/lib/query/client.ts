@@ -32,6 +32,9 @@ export const REVEAL_POLICY = {
   refetchOnWindowFocus: false,
   refetchOnReconnect: false,
 } as const;
+/** Whom the member blocked: memory only. */
+export const BLOCKS_POLICY = { staleTime: 30_000, gcTime: 5 * 60_000 };
+
 /** Notices. The first page is stored on the device. */
 export const INBOX_POLICY = { staleTime: 30_000, gcTime: CACHE_MAX_AGE };
 

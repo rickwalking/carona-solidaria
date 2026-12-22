@@ -24,6 +24,8 @@ export const EVENTS = {
     initiated_by: side,
   }),
   booking_cancelled: z.strictObject({ by: side, late: z.boolean() }),
+  /** Only that there was one: never why, about whom or what it said. */
+  report_sent: z.strictObject({}),
   push_prompt_result: z.strictObject({ granted: z.boolean() }),
   map_toggled: z.strictObject({}),
   screen_viewed: z.strictObject({ route }),

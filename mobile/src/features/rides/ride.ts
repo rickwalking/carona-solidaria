@@ -164,6 +164,20 @@ export const takesPassengers = (offer: OfferRead, now: Date): boolean =>
 export const waitsForMe = (booking: Pick<BookingRead, 'status' | 'initiated_by'>): boolean =>
   booking.status === 'pending' && booking.initiated_by === 'passenger';
 
+/** Until when the API takes a no-show, after the end of the event (EC-B8). */
+const NO_SHOW_MS = 24 * HOUR_MS;
+
+/** Somebody of a confirmed ride did not come: from its departure until a day after the event. */
+export const canMarkNoShow = (
+  booking: BookingRead,
+  event: Pick<CachedEvent, 'ends_at' | 'is_active'>,
+  now: Date,
+): boolean =>
+  booking.status === 'accepted' &&
+  event.is_active &&
+  now >= new Date(booking.departure_at) &&
+  now.getTime() <= Date.parse(event.ends_at) + NO_SHOW_MS;
+
 /** The contact of the other person can be seen: a confirmed ride whose time has not passed. */
 export const hasContact = (
   booking: Pick<BookingRead, 'status' | 'direction'>,
