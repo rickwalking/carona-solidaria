@@ -2,6 +2,7 @@ import path from 'node:path';
 
 import { render } from '@testing-library/react-native';
 
+import { GalleryScreen } from '@/features/gallery';
 import { i18n } from '@/i18n';
 import { GoogleButton } from '@/ui/components/google-button';
 import { armsFit } from '@/ui/components/signpost';
@@ -9,7 +10,16 @@ import { tabLayout } from '@/ui/components/tab-bar';
 import tokens from '@/ui/tokens.json';
 
 import { readFont } from '../support/ttf';
-import { nodesOf, setFontScale, TAB_LABEL_SCALE, wrapUi } from '../support/ui';
+import {
+  loadUiFirst,
+  nodesOf,
+  renderUi,
+  setFontScale,
+  TAB_LABEL_SCALE,
+  wrapUi,
+} from '../support/ui';
+
+loadUiFirst(() => renderUi(<GalleryScreen />));
 
 // The test renderer does not measure text, so words are measured in the font files.
 const font = (file: string) =>

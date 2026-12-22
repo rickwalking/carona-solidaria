@@ -15,8 +15,16 @@ import { resetTokenMemory, saveTokens } from '@/lib/session/tokens';
 
 import { pretendBuild, setMockSession } from '../support/env';
 import { configHandler, MEMBER_ID, meHandler, problem, server, url } from '../support/server';
+import { loadUiFirst } from '../support/ui';
 
 const open = (initialUrl = '/') => renderRouter('./app', { initialUrl });
+loadUiFirst(async () => {
+  setMockSession('approved');
+  const view = await open('/gallery');
+  await heading('Galeria');
+  return view;
+});
+
 const heading = (name: string) => screen.findByRole('header', { name });
 
 it.each([

@@ -2,6 +2,7 @@ import { act, fireEvent, screen, userEvent } from '@testing-library/react-native
 import { useState } from 'react';
 import { AccessibilityInfo, Animated } from 'react-native';
 
+import { GalleryScreen } from '@/features/gallery';
 import {
   Car,
   ContinueBar,
@@ -28,7 +29,9 @@ import {
   type PairSituation,
 } from '@/ui';
 
-import { layOut, nodesOf, renderUi, wrapUi } from '../support/ui';
+import { layOut, loadUiFirst, nodesOf, renderUi, wrapUi } from '../support/ui';
+
+loadUiFirst(() => renderUi(<GalleryScreen />));
 
 const nothing = () => undefined;
 const user = userEvent.setup();

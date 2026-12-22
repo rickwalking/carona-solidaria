@@ -16,6 +16,17 @@ export function setFontScale(fontScale: number, width = PHONE.width): void {
   Dimensions.set({ window: size, screen: size });
 }
 
+/**
+ * React Native loads its components at their first use. With an empty cache (CI) that compiles
+ * hundreds of files, which must not count as the time of whichever test comes first.
+ */
+export function loadUiFirst(ui: () => Promise<RenderResult>): void {
+  beforeAll(async () => {
+    const { unmount } = await ui();
+    await unmount();
+  }, 120_000);
+}
+
 interface UiOptions {
   fontScale?: number;
   width?: number;

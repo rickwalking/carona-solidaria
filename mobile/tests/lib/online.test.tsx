@@ -6,6 +6,8 @@ import { queryClient } from '@/lib/query/client';
 import { oldestUpdate, useQueryEnvironment } from '@/lib/query/online';
 import { OfflineMessage, OnlineLineAction, OnlineSignpost } from '@/ui';
 
+import { loadUiFirst } from '../support/ui';
+
 const connection = (isConnected: boolean) =>
   act(async () => {
     const listener = jest.mocked(NetInfo.addEventListener).mock.lastCall?.[0];
@@ -35,6 +37,8 @@ const open = (loadedAt: number[]) =>
       <Rides loadedAt={loadedAt} />
     </QueryClientProvider>,
   );
+
+loadUiFirst(() => open([LOADED]));
 
 it('shows cached rides offline with their time, and stops every action', async () => {
   await open([LOADED + 60_000, LOADED, 0]);

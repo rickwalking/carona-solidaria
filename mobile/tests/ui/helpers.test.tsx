@@ -1,8 +1,11 @@
 import { Pressable, Text, View } from 'react-native';
 
+import { GalleryScreen } from '@/features/gallery';
 import { ICON_MAX_SCALE } from '@/ui/theme/theme';
 
-import { cutTexts, renderUi, smallTargets } from '../support/ui';
+import { cutTexts, loadUiFirst, renderUi, smallTargets } from '../support/ui';
+
+loadUiFirst(() => renderUi(<GalleryScreen />));
 
 // The checks on every component are only worth something if they can fail.
 it.each([

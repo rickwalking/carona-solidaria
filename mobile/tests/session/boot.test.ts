@@ -78,38 +78,52 @@ it('starts offline from the last status, and keeps the session', async () => {
 });
 
 describe('when /me takes long', () => {
-  const answerAfter = (ms: number, status: string) =>
+  /** `/me` answers only when the test says so, however slow the machine is. */
+  function holdAnswer(status: string) {
+    let release = () => undefined as void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     server.use(
       http.get(ME, async () => {
-        await delay(ms);
+        await held;
         return HttpResponse.json({ id: MEMBER_ID, status });
       }),
     );
+    return release;
+  }
 
   it('goes on with the last status after two seconds, and is corrected by the answer', async () => {
     await signIn();
     server.use(meHandler('approved'));
     await resolveSession();
     useSessionStore.setState(initialSessionState, true);
-    answerAfter(2_600, 'suspended');
+    const release = holdAnswer('suspended');
+    const startedAt = Date.now();
     const running = resolveSession();
-    await delay(1_700);
-    expect(state().status).toBe('booting');
-    await delay(500);
+    const seen = new Promise<number>((resolve) => {
+      const stop = useSessionStore.subscribe(() => {
+        stop();
+        resolve(Date.now() - startedAt);
+      });
+    });
+    expect(await seen).toBeGreaterThanOrEqual(1_990);
     expect(state()).toMatchObject({ status: 'approved', memberId: MEMBER_ID, offline: false });
+    release();
     await running;
     expect(state().status).toBe('suspended');
-  });
+  }, 30_000);
 
   it('keeps waiting when no status is known', async () => {
     await signIn();
-    answerAfter(2_400, 'approved');
+    const release = holdAnswer('approved');
     const running = resolveSession();
     await delay(2_200);
     expect(state().status).toBe('booting');
+    release();
     await running;
     expect(state().status).toBe('approved');
-  });
+  }, 30_000);
 });
 
 it('shows sign-in when offline with no known status', async () => {

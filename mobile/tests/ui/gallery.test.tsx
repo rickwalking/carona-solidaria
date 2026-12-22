@@ -4,7 +4,9 @@ import { GalleryScreen } from '@/features/gallery';
 import { ICON_MAX_SCALE } from '@/ui/theme/theme';
 import tokens from '@/ui/tokens.json';
 
-import { cutTexts, layOut, nodesOf, renderUi, smallTargets } from '../support/ui';
+import { cutTexts, layOut, loadUiFirst, nodesOf, renderUi, smallTargets } from '../support/ui';
+
+loadUiFirst(() => renderUi(<GalleryScreen />));
 
 // The gallery shows every component in every state, so rules for all of them are checked on it.
 describe.each([
