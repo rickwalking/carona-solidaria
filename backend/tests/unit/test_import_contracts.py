@@ -134,9 +134,13 @@ def test_allowed_imports_pass(backend: Path) -> None:
         (
             "admin/texts.py",
             "from app.worker import repository\n",
-            "admin console does not import repositories",
+            "system and queue repositories are private",
         ),
-        ("admin/texts.py", "import sqlalchemy\n", "admin console does not import repositories"),
+        (
+            "admin/texts.py",
+            ASYNC_SESSION,
+            "async session is imported only where sessions belong",
+        ),
     ],
 )
 def test_planted_violation_breaks_its_contract(

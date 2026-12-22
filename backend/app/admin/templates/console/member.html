@@ -5,9 +5,11 @@
 {% set path = "/admin/members/" ~ member.id %}
 {% if member.same_phone %}
 <div class="alert alert-warning" role="alert">
+  <div>
   <strong>{{ t("member.duplicate_title") }}</strong>
   <p>{{ t("member.duplicate_help") }}</p>
   <ul>{% for other in member.same_phone %}<li><a href="/admin/members/{{ other.id }}">{{ other.name or t("members.unnamed") }}</a> · {{ t("status." ~ other.status) }}</li>{% endfor %}</ul>
+  </div>
 </div>
 {% endif %}
 <dl class="card card-body">

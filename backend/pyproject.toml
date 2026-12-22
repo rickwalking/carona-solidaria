@@ -148,11 +148,10 @@ protected_modules = ["app.admin"]
 allowed_importers = ["app.main"]
 
 [[tool.importlinter.contracts]]
-name = "admin console does not import repositories"
-type = "forbidden"
-source_modules = ["app.admin"]
-forbidden_modules = ["app.core.system.repository", "app.worker.repository", "sqlalchemy"]
-allow_indirect_imports = true
+name = "system and queue repositories are private"
+type = "protected"
+protected_modules = ["app.core.system.repository", "app.worker.repository"]
+allowed_importers = ["app.core.system", "app.worker"]
 
 # A context exposes only `service` and `deps` to the others. A test makes sure that every
 # other module of a context is listed here. `main` mounts routers and
