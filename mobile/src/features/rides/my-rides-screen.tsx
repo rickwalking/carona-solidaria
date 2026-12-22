@@ -1,4 +1,4 @@
-import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useNavigation } from 'expo-router';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -6,10 +6,11 @@ import { PlaceholderScreen } from '@/ui/placeholder-screen';
 
 export function MyRidesScreen() {
   const { t } = useTranslation(['rides', 'errors']);
-  const router = useRouter();
+  // Not the router: its `setParams` changes the screen that opens next.
+  const navigation = useNavigation<{ setParams: (params: { gone: undefined }) => void }>();
   // A link led to a ride that cannot be shown (ux-spec section 2.4). Said until the member leaves.
   const { gone } = useLocalSearchParams<{ gone?: string }>();
-  useFocusEffect(useCallback(() => () => router.setParams({ gone: undefined }), [router]));
+  useFocusEffect(useCallback(() => () => navigation.setParams({ gone: undefined }), [navigation]));
   return (
     <PlaceholderScreen
       title={t('rides:title')}

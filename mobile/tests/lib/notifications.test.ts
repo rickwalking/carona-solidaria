@@ -111,10 +111,23 @@ describe('the push token', () => {
 
   it('is removed, and not registered again by a late answer', async () => {
     push.set({ status: 'granted' });
+    let answer: () => void = () => undefined;
+    const sending = new Promise<void>((sent) => {
+      server.use(
+        http.post(DEVICES, async ({ request }) => {
+          sent();
+          await new Promise<void>((done) => (answer = done));
+          return record()({ request });
+        }),
+      );
+    });
     const opening = openDevice();
-    await Promise.all([opening, removeDevice(), registerDevice()]);
-    expect(calls.at(-1)).toEqual(removed());
-    expect(calls.filter(([method]) => method === 'POST').length).toBeLessThanOrEqual(1);
+    await sending;
+    const removing = removeDevice();
+    const late = registerDevice();
+    answer();
+    await Promise.all([opening, removing, late]);
+    expect(calls).toEqual([added(), removed()]);
     await expect(AsyncStorage.getItem(MARK)).resolves.toBeNull();
   });
 
@@ -250,6 +263,7 @@ describe('S-81', () => {
   });
 
   it('leads to the question of the system, and registers the phone', async () => {
+    await openDevice();
     await askForNotificationsAfterRide();
     await answerPrompt(true);
     await registerDevice();

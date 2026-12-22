@@ -9,6 +9,7 @@ import { Text } from 'react-native';
 
 import {
   getGetEventQueryKey,
+  getGetInboxQueryKey,
   getListEventsQueryKey,
   getListMyRidesQueryKey,
 } from '@/api/generated/endpoints';
@@ -25,6 +26,16 @@ const PHONE = '+55 11 98765-4321';
 const EVENT_ID = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
 const LIST = getListEventsQueryKey();
 const DETAIL = getGetEventQueryKey(EVENT_ID);
+const INBOX = getGetInboxQueryKey();
+
+const notice = {
+  id: EVENT_ID,
+  kind: 'booking_accepted',
+  ref_type: 'booking',
+  ref_id: EVENT_ID,
+  created_at: '2027-01-05T09:00:00-03:00',
+  read_at: null,
+};
 
 const event = {
   id: EVENT_ID,
@@ -50,8 +61,18 @@ function seed(client: QueryClient) {
       getListMyRidesQueryKey(),
       { items: [{ first_name: 'Paulo', phone: PHONE, pickup_point: point }] },
     ],
-    [['/api/v1/me/inbox'], { items: [{ kind: 'booking', body: PHONE }] }],
     [['/api/v1/me/export'], { profile: { name: 'Maria', phone: PHONE } }],
+    [
+      INBOX,
+      {
+        pages: [
+          { items: [{ ...notice, body: PHONE, name: 'Paulo' }], next_cursor: 'c', unread_count: 1 },
+          { items: [{ ...notice, body: 'second page' }], next_cursor: null, unread_count: 1 },
+        ],
+        pageParams: [null, 'c'],
+      },
+    ],
+    [['/api/v1/me/devices'], { expo_push_token: 'token' }],
     [['/api/v1/me/location'], { area_point: point }],
     [['/api/v1/me/notification-preferences'], { push: true }],
     [[`/api/v1/events/${EVENT_ID}/offers/nearby`, point], { items: [{ distance_km: 2, point }] }],
@@ -84,7 +105,7 @@ function newClient(): QueryClient {
 // Otherwise their timers for a day would keep the test process alive.
 afterEach(() => [...clients.splice(0), queryClient].forEach((client) => client.clear()));
 
-it('stores events only, with nothing that finds or reaches a person', async () => {
+it('stores events and notices only, with nothing that finds or reaches a person', async () => {
   const client = newClient();
   seed(client);
   const stored = await save(client);
@@ -93,9 +114,11 @@ it('stores events only, with nothing that finds or reaches a person', async () =
     LIST,
     getListEventsQueryKey({ limit: 10 }),
     DETAIL,
+    INBOX,
   ]);
-  expect(stored).not.toMatch(
-    /reveal|nearby|location|booking|phone|point|Maria|Paulo|example\.org/i,
+  // The kind and the target of a notice are the one place that may say "booking".
+  expect(stored.replace(/"(kind|ref_type)":"\w+"/g, '')).not.toMatch(
+    /reveal|nearby|location|booking|phone|point|Maria|Paulo|example\.org|token|second page/i,
   );
   // No phone, no position: neither as text nor as a pair of numbers.
   expect(stored).not.toMatch(/\+\d{2}|\d{4,5}-\d{4}(?!-)\b(?!-)/);
@@ -115,6 +138,28 @@ it('stores the named fields and no other, whatever the API adds', async () => {
   expect(Object.keys(list ?? {}).sort()).toEqual(['items', 'next_cursor']);
   expect(Object.keys(list?.items[0] ?? {}).sort()).toEqual(fields);
   expect(Object.keys(restored.getQueryData<object>(DETAIL) ?? {}).sort()).toEqual(fields);
+});
+
+it('keeps the first page of the notices, field by field', async () => {
+  const client = newClient();
+  const pages = [
+    {
+      items: [
+        { ...notice, body: PHONE },
+        { ...notice, kind: 'from_the_future' },
+      ],
+      next_cursor: 'c',
+      unread_count: 7,
+      total: 9,
+    },
+    { items: [notice], next_cursor: null, unread_count: 7 },
+  ];
+  client.setQueryData<unknown>(INBOX, { pages, pageParams: [null, 'c'] });
+  await save(client);
+  expect((await restore()).getQueryData(INBOX)).toEqual({
+    pages: [{ items: [notice], next_cursor: 'c', unread_count: 7 }],
+    pageParams: [null],
+  });
 });
 
 it('leaves out free text with a contact, and an event it cannot read', async () => {
@@ -158,7 +203,7 @@ it('checks again what it reads: a fuller copy of another version is cut down', a
   };
   await AsyncStorage.setItem(STORE, JSON.stringify(full));
   const restored = await restore();
-  expect(restored.getQueryCache().getAll()).toHaveLength(3);
+  expect(restored.getQueryCache().getAll()).toHaveLength(4);
   expect(restored.getQueryData(DETAIL)).not.toHaveProperty('venue_point');
 });
 
