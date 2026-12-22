@@ -126,7 +126,7 @@ stories:
     depends-on: [CS-014, CS-009]
   CS-021:
     title: "Mobile Perfil, privacy and account deletion"
-    status: backlog
+    status: review
     tier: T2
     epic: CS-000
     depends-on: [CS-015, CS-011]

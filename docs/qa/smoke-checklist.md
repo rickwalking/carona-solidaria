@@ -33,3 +33,20 @@ their checks; CS-023 completes the list and records the run on a preview build.
 | 9 | The figure of the event runs off the right edge and never covers the title; light and dark; compare with S-30 and S-31 | Android, iOS | |
 | 10 | The events stand under the right week title and day, compared with a calendar (each phone has its own date data) | Android, iOS | |
 | 11 | Go back with the gesture or button of the system, from an event opened in the list and from one opened by a link | Android, iOS | |
+
+## Profile, privacy and deletion (CS-021)
+
+**Not done.** No phone or emulator was available. Fill in the last column when a check has passed.
+
+| #   | Check                                                                                                                                                                                                                                        | Platform     | Passed on (build, date) |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ | ----------------------- |
+| 1   | "Baixar meus dados" opens the share sheet with `meus-dados-<date>.json`. Save it to the phone and send it by email: both times the file arrives complete and opens                                                                           | Android, iOS |                         |
+| 2   | After sharing, after closing the sheet without choosing, and after killing the app while the other app is open and starting it again: the folder `account-export` in the app's cache is gone (`adb shell run-as`, or the container in Xcode) | Android, iOS |                         |
+| 3   | Go back while the export is loading: no share sheet appears later                                                                                                                                                                            | Android, iOS |                         |
+| 4   | Withdraw the church consent on a test account: two steps, then "Conta suspensa" with the reason                                                                                                                                              | Android, iOS |                         |
+| 5   | Withdraw the location consent: "Eventos" says that a consent is missing; giving it again brings the events back                                                                                                                              | Android, iOS |                         |
+| 6   | Delete a test account from the profile and from "Cadastro enviado": S-10 says "Sua conta foi excluída."; signing in again offers to restore it                                                                                               | Android, iOS |                         |
+| 7   | "Editar dados": the keyboard never hides the field in use; a new phone shows in the profile at once                                                                                                                                          | Android, iOS |                         |
+| 8   | TalkBack and VoiceOver: each consent is one stop with its date; "Retirar" names its consent; the consequence is read out when it appears; the logo is silent                                                                                 | Android, iOS |                         |
+| 9   | The logo of the church in light and dark, at most 96 x 48, next to a long church name                                                                                                                                                        | Android, iOS |                         |
+| 10  | Largest text of the phone (200%) on the four screens, also at the second step of both withdrawals                                                                                                                                            | Android, iOS |                         |
