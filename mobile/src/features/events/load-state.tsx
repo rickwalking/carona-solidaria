@@ -68,10 +68,12 @@ interface DataMessageProps {
   events: LoadedQuery;
   /** Undefined when my rides do not matter on the screen. */
   rides?: LoadedQuery | undefined;
+  /** Rides of events that ended. Said only when loading them fails: they are not kept offline. */
+  past?: LoadedQuery | undefined;
 }
 
 /** Above content that is shown: how old it is, or that a part of it could not be loaded. */
-export function DataMessage({ events, rides }: DataMessageProps) {
+export function DataMessage({ events, rides, past }: DataMessageProps) {
   const { t } = useTranslation(['events', 'errors']);
   const online = useOnline();
   const queries = rides ? [events, rides] : [events];
@@ -84,7 +86,7 @@ export function DataMessage({ events, rides }: DataMessageProps) {
       </>
     );
   }
-  const failed = queries.filter((query) => failureOf(query) !== null);
+  const failed = [...queries, ...(past ? [past] : [])].filter((query) => failureOf(query) !== null);
   const [first] = failed;
   const text = first && t(loadProblemKey(failureOf(first)));
   const retry = async () => {

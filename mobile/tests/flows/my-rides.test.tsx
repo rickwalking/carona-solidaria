@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { focusManager } from '@tanstack/react-query';
 import { persistQueryClientSave } from '@tanstack/react-query-persist-client';
 import { act, screen, userEvent } from '@testing-library/react-native';
+import { router } from 'expo-router';
 import { http, HttpResponse } from 'msw';
 import { Linking } from 'react-native';
 
@@ -15,6 +16,7 @@ import {
   appIs,
   asPassenger,
   button,
+  drawn,
   expectRoomForLargeText,
   heading,
   later,
@@ -301,6 +303,39 @@ describe('without a connection', () => {
     expect(await screen.findByText(/^Você ainda não tem/)).toBeOnTheScreen();
   });
 
+  it('does not take an empty list that was kept for an answer', async () => {
+    await open('/my-rides');
+    await screen.findByText(/^Você ainda não tem/);
+    await restart();
+    await online(false);
+    await open(`/request/${REQUEST.id}`);
+    expect(await screen.findByText('Conecte-se para ver suas caronas.')).toBeOnTheScreen();
+  });
+
+  it('leaves what was kept as it is when I cancel before my rides are loaded', async () => {
+    const passenger = { ...ASKS, status: 'accepted' as const };
+    have(ridesFor(WORSHIP, { offers: [{ ...MINE, bookings: [passenger] }] }));
+    phone.api.bookings = [passenger];
+    await open('/my-rides');
+    await button(/^Você oferece/);
+    await restart();
+    server.use(http.get(url('/api/v1/me/rides'), () => problem(500)));
+    phone.api.on('post', '/api/v1/bookings/:id/cancel', () => {
+      const cancelled = { ...passenger, status: 'cancelled_by_driver' as const };
+      phone.api.bookings = [cancelled];
+      return cancelled;
+    });
+    const view = await open('/my-rides');
+    await button(/1 de 4 lugares ocupados/);
+    await act(async () => router.push(`/booking/${passenger.id}`));
+    await press('Cancelar reserva');
+    await press('Cancelar reserva');
+    await screen.findByText('Cancelado por você');
+    await press('Voltar');
+    expect(view.getPathname()).toBe('/my-rides');
+    expect(await button(/1 de 4 lugares ocupados/)).toBeOnTheScreen();
+  });
+
   it('says so when nothing was kept', async () => {
     await online(false);
     await open('/my-rides');
@@ -518,6 +553,54 @@ describe('the next ride', () => {
     await act(() => queryClient.invalidateQueries({ queryKey: getListMyRidesQueryKey() }));
     await settle();
     expect(screen.getByText(REVEAL.name)).toBeOnTheScreen();
+  });
+});
+
+/** The system's pull to refresh, on the screen on top. */
+const pull = () =>
+  act(async () => {
+    const list = drawn('RCTScrollView').at(-1);
+    (list?.props.refreshControl as { props: { onRefresh: () => void } }).props.onRefresh();
+  });
+
+describe('when the event ends while the app is open', () => {
+  const end = async () => {
+    jest.setSystemTime(new Date('2027-01-06T20:55:00-03:00'));
+    haveRide({ direction: 'round_trip' });
+    await open('/events');
+    await screen.findByRole('link', { name: /^Ligar/ });
+    jest.setSystemTime(new Date('2027-01-06T21:05:00-03:00'));
+  };
+
+  it('keeps the way back and its contact after a pull to refresh', async () => {
+    await end();
+    await pull();
+    await settle();
+    expect(screen.getByText('Sua próxima carona')).toBeOnTheScreen();
+    expect(screen.getByRole('link', { name: /^Ligar/ })).toBeOnTheScreen();
+    expect(phone.api.reveals).toBe(1);
+    // The past list has it by now, and says so when it changes.
+    haveRide({ direction: 'round_trip', status: 'cancelled_by_driver' });
+    await pull();
+    await settle();
+    expect(screen.queryByText('Sua próxima carona')).toBeNull();
+    expect(queryClient.getQueryData(getRevealBookingQueryKey(RIDE.id))).toBeUndefined();
+  });
+
+  it('keeps them too when the past cannot be loaded, and says that something failed', async () => {
+    await end();
+    server.use(
+      http.get(url('/api/v1/me/rides'), ({ request: sent }) =>
+        new URL(sent.url).searchParams.get('past') === 'true'
+          ? problem(500)
+          : HttpResponse.json({ items: [], next_cursor: null }),
+      ),
+    );
+    await pull();
+    await settle();
+    expect(screen.getByRole('link', { name: /^Ligar/ })).toBeOnTheScreen();
+    expect(phone.api.reveals).toBe(1);
+    expect(await button('Tentar de novo')).toBeOnTheScreen();
   });
 });
 

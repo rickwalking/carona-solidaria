@@ -48,7 +48,7 @@ function isComing({ kind, ride, event }: MyRide, now: Date): boolean {
 
 /** Seat requests on my offer, or the invitation itself, while they can be answered. */
 const toAnswerOn = (offer: Offer, event: RideEvent, now: Date): number =>
-  event.is_active && isOpenOffer(offer) && !hasLeft(offer, now)
+  !isOver(event, now) && isOpenOffer(offer) && !hasLeft(offer, now)
     ? offer.bookings.filter(waitsForMe).length
     : 0;
 
@@ -100,10 +100,22 @@ export function allRides(
   past: readonly CachedRides[],
   now: Date,
 ): CachedRides[] {
-  const ended = past.filter(({ event }) => isOver(event, now));
+  const open = new Set(coming.map(({ event }) => event.id));
+  const ended = past.filter(({ event }) => isOver(event, now) || !open.has(event.id));
   const known = new Set(ended.map(({ event }) => event.id));
   return [...coming.filter(({ event }) => !known.has(event.id)), ...ended];
 }
+
+const MINUTE = 60_000;
+
+/**
+ * Events that ended may leave the first list before the second one has them, or while it cannot
+ * be loaded. The clock of a screen is up to a minute behind.
+ */
+export const endedOf = (items: readonly CachedRides[], now: Date): CachedRides[] =>
+  items.filter(
+    ({ event }) => event.is_active && Date.parse(event.ends_at) <= now.getTime() + MINUTE,
+  );
 
 /** "Próximas": the next event first, and in it what waits for my answer. */
 export const comingRides = (items: readonly CachedRides[], now: Date): RidesOfEvent[] =>

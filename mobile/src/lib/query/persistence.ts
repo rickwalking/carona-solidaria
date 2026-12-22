@@ -46,13 +46,14 @@ export interface CachedRides {
 }
 
 export interface CachedRidesPage {
+  /** Restored from the device: no details. */
+  summary?: true;
   items: CachedRides[];
   next_cursor: string | null;
 }
 
 /** From the API, not restored from the device: then it has everything about each ride. */
-export const isWhole = (page: CachedRidesPage): page is EventRidesPage =>
-  page.items.every(({ event }) => 'venue_name' in event);
+export const isWhole = (page: CachedRidesPage): page is EventRidesPage => page.summary !== true;
 
 /** The scrubber of the error reports knows what a phone, an email or a position looks like. */
 const looksPrivate = (text: string) => scrubText(text) !== text;
@@ -164,11 +165,13 @@ const ridesOfEventProjection = z.object({
     ),
 });
 
-const ridesProjection = ListMyRidesResponse.pick({ next_cursor: true }).extend({
-  items: z
-    .array(ridesOfEventProjection.nullable().catch(null))
-    .transform((items) => items.filter((item) => item !== null)),
-});
+const ridesProjection = ListMyRidesResponse.pick({ next_cursor: true })
+  .extend({
+    items: z
+      .array(ridesOfEventProjection.nullable().catch(null))
+      .transform((items) => items.filter((item) => item !== null)),
+  })
+  .transform((page) => ({ ...page, summary: true as const }));
 
 /**
  * What may be written to the device, by query key (CS-003 plan section 6.3, ADR 0012). A

@@ -33,6 +33,7 @@ import { useMyLocation } from '@/features/home-area';
 import { track } from '@/lib/analytics';
 import { BOOKING_POLICY, NEARBY_POLICY, REVEAL_POLICY } from '@/lib/query/client';
 import { useAppInUse, useOnline } from '@/lib/query/online';
+import { isWhole, type CachedRidesPage } from '@/lib/query/persistence';
 import { forgetReveals, refreshRides } from '@/lib/query/rides';
 
 type LoadError = ErrorType<Problem>;
@@ -185,9 +186,9 @@ function withBooking(offer: OfferRead, booking: BookingRead): OfferRead {
 
 /** Changes my rides on every screen, to come and past, until the lists are read again. */
 const changeRides = (client: QueryClient, change: (rides: EventRides) => EventRides): void => {
-  client.setQueriesData<EventRidesPage>(
-    { queryKey: getListMyRidesQueryKey() },
-    (old) => old && { ...old, items: old.items.map(change) },
+  client.setQueriesData<CachedRidesPage>({ queryKey: getListMyRidesQueryKey() }, (old) =>
+    // A summary from the device has no ids of passengers to go by. It is loaded again anyway.
+    old && isWhole(old) ? { ...old, items: old.items.map(change) } : old,
   );
 };
 

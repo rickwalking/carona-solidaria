@@ -236,6 +236,7 @@ it('keeps of my rides what the list says offline, field by field', async () => {
       },
     ],
     next_cursor: null,
+    summary: true,
   };
   expect(restored.getQueryData(RIDES)).toEqual(kept);
   // Stored once more after the restart: nothing is lost.
@@ -307,7 +308,11 @@ it('checks again what it reads: a fuller copy of another version is cut down', a
   await AsyncStorage.setItem(STORE, JSON.stringify(full));
   const restored = await restore();
   expect(restored.getQueryCache().getAll()).toHaveLength(5);
-  expect(restored.getQueryData(RIDES)).toEqual({ items: [MY_RIDES_KEPT], next_cursor: null });
+  expect(restored.getQueryData(RIDES)).toEqual({
+    items: [MY_RIDES_KEPT],
+    next_cursor: null,
+    summary: true,
+  });
   expect(restored.getQueryData(DETAIL)).not.toHaveProperty('venue_point');
 });
 

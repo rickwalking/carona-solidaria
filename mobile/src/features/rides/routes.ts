@@ -44,3 +44,4 @@ export const toManage = (id: string, sent?: OfferNews): Href => ({
   params: { id, ...(sent && { sent }) },
 });
 export const HOME_AREA: Href = '/home-area';
+export const EVENTS: Href = '/events';

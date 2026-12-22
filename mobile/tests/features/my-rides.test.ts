@@ -146,6 +146,11 @@ describe('what waits for my answer', () => {
     // The offer has left; the invitation is for the way back.
     expect(countToAnswer(rides, at('08:15'))).toBe(1);
     expect(countToAnswer(rides, at('11:30'))).toBe(0);
+    // The event was made shorter; the offer still leaves at its old end.
+    const back = offer({ direction: 'from_event', departure_at: LAST, bookings: [asks] });
+    const shorter = { ...WORSHIP, ends_at: '2027-01-10T11:00:00-03:00' };
+    expect(countToAnswer([mine({ offers: [back] })], at('11:10'))).toBe(1);
+    expect(countToAnswer([mine({ offers: [back] }, shorter)], at('11:10'))).toBe(0);
     const closed = [mine({ offers: [offer({ status: 'cancelled', bookings: [asks] })] })];
     expect(countToAnswer(closed, NOW)).toBe(0);
   });

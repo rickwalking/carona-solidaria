@@ -6,11 +6,11 @@ import { View } from 'react-native';
 import { DataMessage, NothingYet, useNow, usePullToRefresh, useWaysBack } from '@/features/events';
 import { devotionalFor, useConfigStore } from '@/lib/config/app-config';
 import { formatDayAndMonth, formatTime, formatWeekday, speakDate, speakTime } from '@/lib/format';
-import { useOnline } from '@/lib/query/online';
 import { AppText, EmptyState, Filter, Heading, Screen, Signpost } from '@/ui';
 
 import { MyRideRow } from './my-ride-row';
 import { comingRides, pastRides, type RidesOfEvent } from './my-rides';
+import { EVENTS } from './routes';
 import { useAllRides } from './use-all-rides';
 
 const PERIODS = ['coming', 'past'] as const;
@@ -20,19 +20,19 @@ type Period = (typeof PERIODS)[number];
 export function MyRidesScreen() {
   const { t } = useTranslation(['rides', 'events']);
   const now = useNow();
-  const online = useOnline();
   const [period, setPeriod] = useState<Period>('coming');
   const { rides, coming, past } = useAllRides(now);
   const refreshControl = usePullToRefresh([coming, past]);
   const isPast = period === 'past';
   const isKnown = rides !== undefined && (!isPast || past.data !== undefined);
-  // Without the second list a way back may be missing. Offline there is only what was kept.
-  const both = online ? { events: coming, rides: past } : { events: isPast ? past : coming };
   return (
     <Screen
       title={t('rides:title')}
       refreshControl={refreshControl}
-      message={isKnown && <DataMessage {...both} />}
+      message={
+        isKnown &&
+        (isPast ? <DataMessage events={past} /> : <DataMessage events={coming} past={past} />)
+      }
       content={
         <>
           <Filter<Period>
@@ -66,7 +66,7 @@ function Coming({ groups }: { groups: RidesOfEvent[] }) {
   return (
     <EmptyState
       devotional={devotional}
-      action={<Signpost label={t('list.seeEvents')} onPress={() => router.navigate('/events')} />}
+      action={<Signpost label={t('list.seeEvents')} onPress={() => router.navigate(EVENTS)} />}
     >
       {t('list.empty')}
     </EmptyState>

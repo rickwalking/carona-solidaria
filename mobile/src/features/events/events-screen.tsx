@@ -9,7 +9,7 @@ import { EmptyState, EventRow, Heading, Screen } from '@/ui';
 
 import { figureOf, groupByWeek, involvementIn } from './event';
 import { DataMessage, NothingYet, usePullToRefresh } from './load-state';
-import { useEvents, useRideSummaries } from './queries';
+import { useEvents, usePastRides, useRideSummaries } from './queries';
 import { useNow } from './use-now';
 
 interface EventsScreenProps {
@@ -27,7 +27,9 @@ export function EventsScreen({ nextRide }: EventsScreenProps) {
   const { t } = useTranslation('events');
   const events = useEvents();
   const rides = useRideSummaries();
-  const refreshControl = usePullToRefresh([events, rides]);
+  // The next ride can be a way back from an event that has ended.
+  const past = usePastRides();
+  const refreshControl = usePullToRefresh([events, rides, past]);
   return (
     <Screen
       title={t('title')}
@@ -35,7 +37,7 @@ export function EventsScreen({ nextRide }: EventsScreenProps) {
       message={
         <>
           <AccountRestoredMessage />
-          {events.data && <DataMessage events={events} rides={rides} />}
+          {events.data && <DataMessage events={events} rides={rides} past={past} />}
         </>
       }
       content={events.data ? <EventList /> : <NothingYet query={events} />}
