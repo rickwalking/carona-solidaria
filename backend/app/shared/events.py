@@ -20,7 +20,7 @@ from sqlalchemy import Executable, cast, func, select
 from sqlalchemy.dialects.postgresql import JSONB
 
 from app.shared.ids import new_id
-from app.shared.queues import Queue
+from app.shared.queues import DEAD_LETTER_QUEUES, Queue
 
 
 def _is_id_or_enum(annotation: Any) -> bool:
@@ -100,3 +100,20 @@ async def publish(session: _Session, messages: Iterable[Message]) -> None:
     for message in messages:
         body = cast(message.to_queue(), JSONB)
         await session.execute(select(func.pgmq.send(message.queue.value, body)))
+
+
+async def dead_letter(
+    session: _Session, message: Message, *, handler: str, last_error: str, failed_at: str
+) -> None:
+    """Put a message straight into its dead-letter queue, for work that keeps its own retry
+    schedule and has given up. Replaying the message must start that work again."""
+    headers = {"handler": handler, "last_error": last_error, "failed_at": failed_at}
+    await session.execute(
+        select(
+            func.pgmq.send(
+                DEAD_LETTER_QUEUES[message.queue].value,
+                cast(message.to_queue(), JSONB),
+                cast(headers, JSONB),
+            )
+        )
+    )

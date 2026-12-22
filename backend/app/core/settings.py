@@ -1,6 +1,8 @@
 """Settings read from the environment. Every variable is documented in `.env.example`."""
 
+import tempfile
 from enum import StrEnum
+from pathlib import Path
 from typing import Annotated, Literal, Self
 
 from pydantic import (
@@ -71,7 +73,68 @@ class ProcessSettings(_EnvSettings):
     sentry_dsn: HttpUrl | None = None
 
 
-class Settings(ProcessSettings):
+class AppleSettings(ProcessSettings):
+    """Sign in with Apple: all of them or none. The API signs members in with them, and the
+    worker revokes the stored tokens when an account is deleted."""
+
+    apple_bundle_id: NonBlank | None = None
+    apple_team_id: NonBlank | None = None
+    apple_key_id: NonBlank | None = None
+    apple_private_key: SecretStr | None = None
+    # Fernet keys for the stored Apple refresh tokens. The first one encrypts.
+    apple_token_encryption_keys: tuple[SecretStr, ...] = ()
+
+    @model_validator(mode="after")
+    def _check_apple(self) -> Self:
+        apple = (
+            self.apple_bundle_id,
+            self.apple_team_id,
+            self.apple_key_id,
+            self.apple_private_key,
+            self.apple_token_encryption_keys,
+        )
+        if any(apple) and not all(apple):
+            raise ValueError("the apple_* settings must be set together")
+        return self
+
+
+class WorkerSettings(AppleSettings):
+    """Settings of the worker and of `python -m app.cli`: the API never sees these secrets."""
+
+    # Purge ledger (ADR 0009). The directory is for development and tests only.
+    purge_ledger_dir: Path = Path(tempfile.gettempdir()) / "carona-purge-ledger"
+    purge_ledger_s3_endpoint: HttpUrl | None = None
+    purge_ledger_s3_region: NonBlank | None = None
+    purge_ledger_s3_bucket: NonBlank | None = None
+    purge_ledger_s3_access_key_id: SecretStr | None = None
+    purge_ledger_s3_secret_access_key: SecretStr | None = None
+    # Keys the hashes kept to recognize a returning reported member (sign-in compares them
+    # from CS-010 on). Changing it voids them.
+    subject_hash_pepper: SigningKey | None = None
+
+    @model_validator(mode="after")
+    def _check_purge(self) -> Self:
+        bucket = (
+            self.purge_ledger_s3_endpoint,
+            self.purge_ledger_s3_region,
+            self.purge_ledger_s3_bucket,
+            self.purge_ledger_s3_access_key_id,
+            self.purge_ledger_s3_secret_access_key,
+        )
+        if any(bucket) and not all(bucket):
+            raise ValueError("the purge_ledger_s3_* settings must be set together")
+        if self.environment == "production":
+            # Without the offsite ledger a restored backup would bring purged data back.
+            if self.purge_ledger_s3_endpoint is None:
+                raise ValueError("the purge_ledger_s3_* settings are required in production")
+            if self.purge_ledger_s3_endpoint.scheme != "https":
+                raise ValueError("purge_ledger_s3_endpoint must use https in production")
+            if self.subject_hash_pepper is None:
+                raise ValueError("subject_hash_pepper is required in production")
+        return self
+
+
+class Settings(AppleSettings):
     """API settings. Church identity has no default (CLAUDE.md rule 12)."""
 
     church_name: NonBlank
@@ -96,14 +159,6 @@ class Settings(ProcessSettings):
     google_ios_client_id: NonBlank | None = None
     google_android_client_ids: tuple[NonBlank, ...] = ()
 
-    # Sign in with Apple: all of them or none.
-    apple_bundle_id: NonBlank | None = None
-    apple_team_id: NonBlank | None = None
-    apple_key_id: NonBlank | None = None
-    apple_private_key: SecretStr | None = None
-    # Fernet keys for the stored Apple refresh tokens. The first one encrypts.
-    apple_token_encryption_keys: tuple[SecretStr, ...] = ()
-
     @model_validator(mode="after")
     def _check_auth(self) -> Self:
         if self.environment == "production" and not self.jwt_signing_keys:
@@ -111,15 +166,6 @@ class Settings(ProcessSettings):
         google_apps = self.google_ios_client_id or self.google_android_client_ids
         if bool(google_apps) != bool(self.google_web_client_id):
             raise ValueError("google_web_client_id goes with the iOS and Android client ids")
-        apple = (
-            self.apple_bundle_id,
-            self.apple_team_id,
-            self.apple_key_id,
-            self.apple_private_key,
-            self.apple_token_encryption_keys,
-        )
-        if any(apple) and not all(apple):
-            raise ValueError("the apple_* settings must be set together")
         return self
 
 

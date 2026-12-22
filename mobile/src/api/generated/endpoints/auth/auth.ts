@@ -13,6 +13,7 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  AppleNotificationCreate,
   AppleSsoCreate,
   GoogleSsoCreate,
   MemberRead,
@@ -62,6 +63,100 @@ const getHeaders = (
   >;
 };
 
+export const getReceiveAppleNotificationUrl = () => {
+  return `/api/v1/auth/apple/notifications`;
+};
+
+/**
+ * Apple's server calls this when someone changes how they use their Apple Account.
+ *
+ * `consent-revoked` ends the sessions, `account-deleted` starts the account deletion, and
+ * the email events update the address. The app never calls it.
+ * @summary Receive Apple Notification
+ */
+export const receiveAppleNotification = async (
+  appleNotificationCreate: AppleNotificationCreate,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<void> => {
+  return apiFetch<void>(getReceiveAppleNotificationUrl(), {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(appleNotificationCreate),
+  });
+};
+
+export const getReceiveAppleNotificationMutationKey = () => ['receiveAppleNotification'] as const;
+
+export const getReceiveAppleNotificationMutationOptions = <
+  TError = ErrorType<Problem>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof receiveAppleNotification>>,
+    TError,
+    ReceiveAppleNotificationMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof receiveAppleNotification>>,
+  TError,
+  ReceiveAppleNotificationMutationVariables,
+  TContext
+> => {
+  const mutationKey = getReceiveAppleNotificationMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof receiveAppleNotification>>,
+    ReceiveAppleNotificationMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return receiveAppleNotification(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ReceiveAppleNotificationMutationResult = NonNullable<
+  Awaited<ReturnType<typeof receiveAppleNotification>>
+>;
+export type ReceiveAppleNotificationMutationBody = AppleNotificationCreate;
+export type ReceiveAppleNotificationMutationError = ErrorType<Problem>;
+export type ReceiveAppleNotificationMutationVariables = { data: AppleNotificationCreate };
+
+/**
+ * Apple's server calls this when someone changes how they use their Apple Account.
+ *
+ * `consent-revoked` ends the sessions, `account-deleted` starts the account deletion, and
+ * the email events update the address. The app never calls it.
+ * @summary Receive Apple Notification
+ */
+export const useReceiveAppleNotification = <TError = ErrorType<Problem>, TContext = unknown>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof receiveAppleNotification>>,
+      TError,
+      ReceiveAppleNotificationMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof receiveAppleNotification>>,
+  TError,
+  ReceiveAppleNotificationMutationVariables,
+  TContext
+> => {
+  return useMutation(getReceiveAppleNotificationMutationOptions(options), queryClient);
+};
 export const getSignOutUrl = () => {
   return `/api/v1/auth/logout`;
 };

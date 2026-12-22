@@ -1,4 +1,4 @@
-"""Member aggregate (identities, consents) and refresh tokens."""
+"""Member aggregate (identities, consents), refresh tokens and deletion steps."""
 
 import re
 import uuid
@@ -8,8 +8,18 @@ from enum import StrEnum
 from http import HTTPStatus
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import CheckConstraint, Enum, ForeignKey, Index, UniqueConstraint, false, text
-from sqlalchemy.dialects.postgresql import CITEXT
+from sqlalchemy import (
+    CheckConstraint,
+    Enum,
+    ForeignKey,
+    Index,
+    String,
+    UniqueConstraint,
+    false,
+    func,
+    text,
+)
+from sqlalchemy.dialects.postgresql import ARRAY, CITEXT
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.errors import AppError
@@ -18,6 +28,16 @@ from app.shared.orm import Base, UUIDPrimaryKey
 
 MINIMUM_AGE = 18
 REFRESH_TOKEN_TTL = timedelta(days=30)
+# From the deletion request to the purge. Until then the member can restore the account.
+RESTORE_WINDOW = timedelta(days=30)
+# An account that no coordinator approved is purged after this long.
+PENDING_LIFETIME = timedelta(days=30)
+SUBJECT_HASH_RETENTION = timedelta(days=365)
+# Waits after the failed tries of a deletion step: 8 tries over 48 hours.
+STEP_RETRY_DELAYS = tuple(timedelta(minutes=m) for m in (5, 30, 120, 300, 600, 840, 985))
+MAX_STEP_ATTEMPTS = len(STEP_RETRY_DELAYS) + 1
+# From the request to the last try.
+STEP_WINDOW = sum(STEP_RETRY_DELAYS, timedelta())
 # Ages change at local midnight (plan EC-T1).
 LOCAL_TIME = ZoneInfo("America/Sao_Paulo")
 
@@ -27,6 +47,8 @@ class MemberStatus(StrEnum):
     APPROVED = "approved"
     REJECTED = "rejected"
     SUSPENDED = "suspended"
+    DELETION_REQUESTED = "deletion_requested"
+    # A tombstone: the row stays for the history that points at it, without personal data.
     PURGED = "purged"
 
 
@@ -77,6 +99,26 @@ class AlreadyOnboardedError(AppError):
 class InvalidMemberTransitionError(AppError):
     status = HTTPStatus.CONFLICT
     code = "invalid-member-transition"
+
+
+class DeletionRequestedError(AppError):
+    status = HTTPStatus.CONFLICT
+    code = "deletion-requested"
+
+
+class DeletionNotRequestedError(AppError):
+    status = HTTPStatus.CONFLICT
+    code = "deletion-not-requested"
+
+
+class RestoreWindowClosedError(AppError):
+    status = HTTPStatus.CONFLICT
+    code = "restore-window-closed"
+
+
+class NotOnboardedError(AppError):
+    status = HTTPStatus.CONFLICT
+    code = "not-onboarded"
 
 
 class NotACoordinatorError(AppError):
@@ -145,8 +187,15 @@ class Identity(UUIDPrimaryKey, Base):
     # Encrypted (app.core.identity). Account deletion revokes it (CS-011).
     apple_refresh_token_enc: Mapped[str | None]
     created_at: Mapped[datetime] = mapped_column(default=_utc_now)
+    # The last sign-in. Apple's notifications about anything older are out of date.
+    signed_in_at: Mapped[datetime | None]
 
-    def refresh_from(self, verified: VerifiedIdentity) -> None:
+    @property
+    def has_apple_authorization(self) -> bool:
+        return self.apple_refresh_token_enc is not None
+
+    def refresh_from(self, verified: VerifiedIdentity, now: datetime) -> None:
+        self.signed_in_at = now
         self.email_at_provider = verified.email or self.email_at_provider
         self.apple_refresh_token_enc = (
             verified.apple_refresh_token_enc or self.apple_refresh_token_enc
@@ -181,7 +230,21 @@ class Member(UUIDPrimaryKey, Base):
         UniqueConstraint("id", "is_test"),
         CheckConstraint("num_nonnulls(name, phone, birth_date) IN (0, 3)", name="onboarding"),
         CheckConstraint(
-            "(status = 'suspended') = (suspension_reason IS NOT NULL)", name="suspension"
+            "(coalesce(status_before_deletion, status) = 'suspended')"
+            " = (suspension_reason IS NOT NULL)",
+            name="suspension",
+        ),
+        CheckConstraint(
+            "CASE WHEN status = 'deletion_requested' THEN num_nonnulls("
+            "status_before_deletion, deletion_requested_at, purge_due_at) = 3"
+            " ELSE status_before_deletion IS NULL AND purge_due_at IS NULL END",
+            name="deletion",
+        ),
+        CheckConstraint(
+            "CASE WHEN status = 'purged' THEN purged_at IS NOT NULL"
+            " AND num_nonnulls(name, phone, birth_date, email) = 0"
+            " ELSE purged_at IS NULL AND sso_subject_hashes IS NULL END",
+            name="tombstone",
         ),
     )
 
@@ -201,6 +264,17 @@ class Member(UUIDPrimaryKey, Base):
     is_test: Mapped[bool] = mapped_column(default=False, server_default=false())
     approved_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
     approved_at: Mapped[datetime | None]
+    # Start of the current wait for approval. Set it again when an account goes back to
+    # pending, or it is purged at once.
+    pending_since: Mapped[datetime] = mapped_column(default=_utc_now, server_default=func.now())
+    status_before_deletion: Mapped[MemberStatus | None] = mapped_column(
+        _enum(MemberStatus, "member_status")
+    )
+    deletion_requested_at: Mapped[datetime | None]
+    purge_due_at: Mapped[datetime | None]
+    purged_at: Mapped[datetime | None]
+    # Only on a tombstone that a safety report points at (ADR 0009).
+    sso_subject_hashes: Mapped[list[str] | None] = mapped_column(ARRAY(String))
     created_at: Mapped[datetime] = mapped_column(default=_utc_now)
     updated_at: Mapped[datetime] = mapped_column(default=_utc_now, onupdate=_utc_now)
 
@@ -209,8 +283,19 @@ class Member(UUIDPrimaryKey, Base):
     )
 
     @classmethod
-    def sign_up(cls, email: str | None) -> Member:
-        return cls(email=email, status=MemberStatus.PENDING, role=Role.MEMBER, is_test=False)
+    def sign_up(cls, email: str | None, now: datetime) -> Member:
+        return cls(
+            email=email,
+            status=MemberStatus.PENDING,
+            role=Role.MEMBER,
+            is_test=False,
+            pending_since=now,
+        )
+
+    @property
+    def standing(self) -> MemberStatus:
+        """The status, or the one that a restore would bring back."""
+        return self.status_before_deletion or self.status
 
     @property
     def is_onboarded(self) -> bool:
@@ -232,10 +317,23 @@ class Member(UUIDPrimaryKey, Base):
         self.name, self.phone, self.birth_date = name, phone.value, birth_date.value
 
     def check_can_onboard(self, birth_date: BirthDate, now: datetime) -> None:
+        self._refuse_during_deletion()
         if self.is_onboarded:
             raise AlreadyOnboardedError
         if birth_date.age_at(now) < MINIMUM_AGE:
             raise AgeBelowMinimumError
+
+    def edit_profile(self, name: str | None, phone: PhoneNumber | None) -> None:
+        """None keeps the current value."""
+        self._refuse_during_deletion()
+        if not self.is_onboarded:
+            raise NotOnboardedError
+        self.name = name or self.name
+        self.phone = phone.value if phone else self.phone
+
+    def _refuse_during_deletion(self) -> None:
+        if self.status is MemberStatus.DELETION_REQUESTED:
+            raise DeletionRequestedError
 
     def close_other_versions(self, kind: ConsentKind, version: str, now: datetime) -> None:
         """Before `grant_consent`, and flushed first: one active row per kind."""
@@ -287,9 +385,63 @@ class Member(UUIDPrimaryKey, Base):
         return self.is_coordinator and (own_cohort or (is_test and self.role is Role.ADMIN))
 
     def suspend(self, reason: SuspensionReason) -> None:
-        if self.status is not MemberStatus.APPROVED:
+        """Also while a deletion is pending: restoring the account must not undo it."""
+        if self.standing is not MemberStatus.APPROVED:
             raise InvalidMemberTransitionError
-        self.status, self.suspension_reason = MemberStatus.SUSPENDED, reason
+        if self.status is MemberStatus.DELETION_REQUESTED:
+            self.status_before_deletion = MemberStatus.SUSPENDED
+        else:
+            self.status = MemberStatus.SUSPENDED
+        self.suspension_reason = reason
+
+    # --- deletion (ADR 0009) ------------------------------------------------------------
+
+    def request_deletion(self, now: datetime) -> bool:
+        """False if it was requested before: repeating it never moves the date."""
+        if self.status is MemberStatus.PURGED:
+            raise InvalidMemberTransitionError
+        if self.status is MemberStatus.DELETION_REQUESTED:
+            return False
+        self.status_before_deletion = self.status
+        self.status = MemberStatus.DELETION_REQUESTED
+        self.deletion_requested_at, self.purge_due_at = now, now + RESTORE_WINDOW
+        return True
+
+    def expire(self, now: datetime) -> bool:
+        """Give up a pending account that waited too long. It cannot be restored."""
+        if self.status is not MemberStatus.PENDING or now - self.pending_since < PENDING_LIFETIME:
+            return False
+        self.request_deletion(now)
+        self.purge_due_at = now
+        return True
+
+    def restore(self, now: datetime) -> None:
+        if self.status_before_deletion is None:
+            raise DeletionNotRequestedError
+        if self.is_purge_due(now):
+            raise RestoreWindowClosedError
+        self.status, self.status_before_deletion = self.status_before_deletion, None
+        self.deletion_requested_at = self.purge_due_at = None
+        self.pending_since = now
+
+    def is_purge_due(self, now: datetime) -> bool:
+        return self.purge_due_at is not None and self.purge_due_at <= now
+
+    def gives_steps_time(self, now: datetime) -> bool:
+        """The purge waits for open steps until they had all their tries. That matters only
+        for an expired account: its deletion starts on the day the purge is due."""
+        return (
+            self.deletion_requested_at is not None
+            and now < self.deletion_requested_at + STEP_WINDOW
+        )
+
+    def become_tombstone(self, now: datetime, subject_hashes: list[str] | None) -> None:
+        """Erase the personal data. The consents, identities and sessions are separate rows."""
+        self.status, self.purged_at = MemberStatus.PURGED, now
+        self.name = self.phone = self.birth_date = self.email = None
+        self.status_before_deletion = self.purge_due_at = self.suspension_reason = None
+        self.role = Role.MEMBER
+        self.sso_subject_hashes = subject_hashes
 
 
 class RefreshToken(UUIDPrimaryKey, Base):
@@ -324,3 +476,75 @@ class RefreshToken(UUIDPrimaryKey, Base):
             created_at=now,
             expires_at=now + REFRESH_TOKEN_TTL,
         )
+
+
+class StepStatus(StrEnum):
+    PENDING = "pending"
+    DONE = "done"
+    # Out of tries, or overtaken by the purge.
+    FAILED = "failed"
+
+
+class DeletionStep(Base):
+    """One piece of work that a deletion request starts, with its own retry schedule. It holds
+    no personal data and stays after the purge as the record of the outcome."""
+
+    __tablename__ = "deletion_steps"
+    __table_args__ = (
+        Index(
+            "ix_deletion_steps_due",
+            "next_attempt_at",
+            postgresql_where=text("status = 'pending'"),
+        ),
+    )
+
+    member_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    step: Mapped[str] = mapped_column(primary_key=True)
+    status: Mapped[StepStatus] = mapped_column(_enum(StepStatus, "deletion_step_status"))
+    attempts: Mapped[int]
+    next_attempt_at: Mapped[datetime]
+    # The try that is running. Only it may record an outcome.
+    claim_id: Mapped[uuid.UUID | None]
+    last_error: Mapped[str | None]
+    finished_at: Mapped[datetime | None]
+
+    @classmethod
+    def start(cls, member_id: uuid.UUID, step: str, due_at: datetime) -> DeletionStep:
+        return cls(
+            member_id=member_id,
+            step=step,
+            status=StepStatus.PENDING,
+            attempts=0,
+            next_attempt_at=due_at,
+        )
+
+    @property
+    def is_exhausted(self) -> bool:
+        return self.attempts >= MAX_STEP_ATTEMPTS
+
+    def claim(self, now: datetime) -> uuid.UUID:
+        """Count the try and schedule the next one before the work starts, so that a try
+        which kills the process counts too."""
+        self.attempts += 1
+        self.next_attempt_at = (
+            now + STEP_RETRY_DELAYS[min(self.attempts, len(STEP_RETRY_DELAYS)) - 1]
+        )
+        self.claim_id = uuid.uuid4()
+        return self.claim_id
+
+    def succeed(self, now: datetime) -> None:
+        self.status, self.finished_at, self.last_error = StepStatus.DONE, now, None
+
+    def fail(self, error: str, now: datetime) -> None:
+        """`error` is an exception type, never its message."""
+        self.last_error = error
+        if self.is_exhausted:
+            self.give_up(error, now)
+
+    def give_up(self, error: str, now: datetime) -> None:
+        self.status, self.finished_at, self.last_error = StepStatus.FAILED, now, error
+
+    def reopen(self, now: datetime) -> None:
+        self.status, self.finished_at = StepStatus.PENDING, None
+        self.attempts, self.next_attempt_at = 0, now
+        self.claim_id = None  # A try that still runs did not see what changed.

@@ -21,7 +21,8 @@ Adds to the root `CLAUDE.md` (the 13 rules apply here unchanged). Plan: sections
 - `app/main.py` exposes `create_app() -> FastAPI` (the app factory). `make contract`
   imports it to write `contract/openapi.json`; keep it import-safe (no I/O at import).
 - `app/core` (settings, DB session, security, errors, logging), `app/shared` (DDD kernel),
-  `app/modules/{membership,events,caronas,notifications}` (bounded contexts), `app/admin`.
+  `app/modules/{membership,events,caronas,notifications}` (bounded contexts), `app/admin`,
+  `app/web` (public pages), `app/cli.py` (maintenance commands), `app/personal_data.py`.
 - Inside a module: router → service → repository. Routers hold no business logic.
   Repositories are the only place that touches SQLAlchemy queries and PostGIS functions.
 - SQLAlchemy models are the aggregates: behavior methods enforce invariants. Aggregate
@@ -110,6 +111,41 @@ registry.every(timedelta(minutes=5), "expire-pending-bookings", caronas.expire_p
   with the body unchanged and `last_error`, `handler`, `failed_at` in the headers.
 - An `ERROR` log record is a Sentry event. For a condition that lasts, use `Alerts`.
 
+## Personal data: export and deletion (`membership/service.py`; ADR 0009)
+
+A context that keeps anything about a member describes it once, as a `PersonalData`:
+
+```python
+# modules/caronas/service.py
+PERSONAL_DATA = PersonalData(
+    name="caronas",  # section of GET /me/export, and the step's name in `deletion_steps`
+    export=export_rides,  # (session, member_id) -> JSON; exact points included, it is theirs
+    purge=purge_rides,  # day 30: null the points and texts, delete what is only the member's
+    on_deletion_requested=cancel_rides,  # optional; at once: cancel, publish the events
+    must_recognize=has_open_reports,  # optional; True keeps the peppered sign-in hashes
+)
+
+# app/personal_data.py: the one list that the API, the worker and the CLI read
+return (RECENT_REQUESTS, caronas.PERSONAL_DATA)
+```
+
+- **Every hook can run again**, also after it succeeded, and never commits or rolls back.
+- `on_deletion_requested` runs in its own transaction with nothing locked, so it takes the ride
+  guards in their usual order. Each try has 30 seconds, and 8 tries fit in 48 h; then the step
+  is `failed`, the job is in `jobs_dlq` and an `ERROR` is logged. Replaying the job starts the
+  tries again. If the member restores the account while it runs, it is rolled back.
+- `purge` runs in the purge's transaction, which already holds the member's row: never lock an
+  event there. An error in one hook undoes the whole purge of that member, and the hourly task
+  tries again. It must not rely on `on_deletion_requested` having worked, and after a restored
+  backup it runs for a member in any status.
+- Network calls belong in `on_deletion_requested`, never in `purge`.
+- The database refuses a tombstone with a name, phone, birth date or email. Add new personal
+  columns of `users` to `Member.become_tombstone` and to the `tombstone` check constraint.
+- Add the context's canaries to `tests/integration/test_canary.py`, which searches every table,
+  queue, log line and Sentry event after a purge and after a replay on a restored backup.
+- An account that goes back to `pending` needs a new `pending_since`, or it is purged at once.
+- Status checks use `status`; a rule that must survive a restore uses `Member.standing`.
+
 ## Member mutations (`app/core/system/idempotency.py`, `membership/deps.py`)
 
 ```python
@@ -129,7 +165,8 @@ router = APIRouter(prefix="/offers", route_class=IdempotentRoute)
   (as `lock_member` does), never `FOR UPDATE`, or two members blocking each other can deadlock.
 - `/auth` and `/me` do not use it: their answers hold tokens or profile data, which must not be
   stored, and their mutations are safe to repeat or have their own reuse rule. They ignore the
-  header. `limit_mutations` alone fits a `/me` mutation.
+  header. Every `/me` mutation depends on
+  `limit_mutations` alone (a test checks it).
 - Ride mutations call `EventsService.require_open(event_id, is_test=member.is_test)` first.
 
 ## Tests

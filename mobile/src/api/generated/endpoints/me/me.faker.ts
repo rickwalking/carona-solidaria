@@ -6,8 +6,8 @@
  */
 import { faker } from '@faker-js/faker';
 
-import { ConsentKind, MemberStatus, Role, SuspensionReason } from '../../model';
-import type { ConsentRead, MemberRead } from '../../model';
+import { ConsentKind, MemberStatus, Provider, Role, SuspensionReason } from '../../model';
+import type { AccountExport, ConsentRead, MemberRead } from '../../model';
 
 export const getGetMeResponseMock = (
   overrideResponse: Partial<Extract<MemberRead, object>> = {},
@@ -33,11 +33,65 @@ export const getGetMeResponseMock = (
       ]),
     }),
   ),
+  deletion_requested_at: faker.helpers.arrayElement([
+    faker.date.past().toISOString().slice(0, 19) + 'Z',
+    null,
+  ]),
   email: faker.helpers.arrayElement([faker.string.alpha({ length: { min: 10, max: 20 } }), null]),
   id: faker.string.uuid(),
   name: faker.helpers.arrayElement([faker.string.alpha({ length: { min: 10, max: 20 } }), null]),
   needs_onboarding: faker.datatype.boolean(),
   phone: faker.helpers.arrayElement([faker.string.alpha({ length: { min: 10, max: 20 } }), null]),
+  purge_due_at: faker.helpers.arrayElement([
+    faker.date.past().toISOString().slice(0, 19) + 'Z',
+    null,
+  ]),
+  role: faker.helpers.arrayElement(Object.values(Role)),
+  status: faker.helpers.arrayElement(Object.values(MemberStatus)),
+  suspension_reason: faker.helpers.arrayElement([
+    faker.helpers.arrayElement(Object.values(SuspensionReason)),
+    null,
+  ]),
+  ...overrideResponse,
+});
+
+export const getUpdateMeResponseMock = (
+  overrideResponse: Partial<Extract<MemberRead, object>> = {},
+): MemberRead => ({
+  birth_date: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 10), null]),
+  consents: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      accepted_at: faker.helpers.arrayElement([
+        faker.date.past().toISOString().slice(0, 19) + 'Z',
+        null,
+      ]),
+      active: faker.datatype.boolean(),
+      current_version: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      kind: faker.helpers.arrayElement(Object.values(ConsentKind)),
+      required: faker.datatype.boolean(),
+      revoked_at: faker.helpers.arrayElement([
+        faker.date.past().toISOString().slice(0, 19) + 'Z',
+        null,
+      ]),
+      version: faker.helpers.arrayElement([
+        faker.string.alpha({ length: { min: 10, max: 20 } }),
+        null,
+      ]),
+    }),
+  ),
+  deletion_requested_at: faker.helpers.arrayElement([
+    faker.date.past().toISOString().slice(0, 19) + 'Z',
+    null,
+  ]),
+  email: faker.helpers.arrayElement([faker.string.alpha({ length: { min: 10, max: 20 } }), null]),
+  id: faker.string.uuid(),
+  name: faker.helpers.arrayElement([faker.string.alpha({ length: { min: 10, max: 20 } }), null]),
+  needs_onboarding: faker.datatype.boolean(),
+  phone: faker.helpers.arrayElement([faker.string.alpha({ length: { min: 10, max: 20 } }), null]),
+  purge_due_at: faker.helpers.arrayElement([
+    faker.date.past().toISOString().slice(0, 19) + 'Z',
+    null,
+  ]),
   role: faker.helpers.arrayElement(Object.values(Role)),
   status: faker.helpers.arrayElement(Object.values(MemberStatus)),
   suspension_reason: faker.helpers.arrayElement([
@@ -63,5 +117,145 @@ export const getGrantConsentResponseMock = (
     null,
   ]),
   version: faker.helpers.arrayElement([faker.string.alpha({ length: { min: 10, max: 20 } }), null]),
+  ...overrideResponse,
+});
+
+export const getExportMeResponseMock = (
+  overrideResponse: Partial<Extract<AccountExport, object>> = {},
+): AccountExport => ({
+  approved_at: faker.helpers.arrayElement([
+    faker.date.past().toISOString().slice(0, 19) + 'Z',
+    null,
+  ]),
+  consents: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      accepted_at: faker.date.past().toISOString().slice(0, 19) + 'Z',
+      kind: faker.helpers.arrayElement(Object.values(ConsentKind)),
+      revoked_at: faker.helpers.arrayElement([
+        faker.date.past().toISOString().slice(0, 19) + 'Z',
+        null,
+      ]),
+      version: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  created_at: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  generated_at: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  identities: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      created_at: faker.date.past().toISOString().slice(0, 19) + 'Z',
+      email_at_provider: faker.helpers.arrayElement([
+        faker.string.alpha({ length: { min: 10, max: 20 } }),
+        null,
+      ]),
+      has_apple_authorization: faker.datatype.boolean(),
+      provider: faker.helpers.arrayElement(Object.values(Provider)),
+      signed_in_at: faker.helpers.arrayElement([
+        faker.date.past().toISOString().slice(0, 19) + 'Z',
+        null,
+      ]),
+      subject: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  other: {
+    [faker.string.alphanumeric(5)]: {},
+  },
+  profile: {
+    birth_date: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 10), null]),
+    consents: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+      () => ({
+        accepted_at: faker.helpers.arrayElement([
+          faker.date.past().toISOString().slice(0, 19) + 'Z',
+          null,
+        ]),
+        active: faker.datatype.boolean(),
+        current_version: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        kind: faker.helpers.arrayElement(Object.values(ConsentKind)),
+        required: faker.datatype.boolean(),
+        revoked_at: faker.helpers.arrayElement([
+          faker.date.past().toISOString().slice(0, 19) + 'Z',
+          null,
+        ]),
+        version: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          null,
+        ]),
+      }),
+    ),
+    deletion_requested_at: faker.helpers.arrayElement([
+      faker.date.past().toISOString().slice(0, 19) + 'Z',
+      null,
+    ]),
+    email: faker.helpers.arrayElement([faker.string.alpha({ length: { min: 10, max: 20 } }), null]),
+    id: faker.string.uuid(),
+    name: faker.helpers.arrayElement([faker.string.alpha({ length: { min: 10, max: 20 } }), null]),
+    needs_onboarding: faker.datatype.boolean(),
+    phone: faker.helpers.arrayElement([faker.string.alpha({ length: { min: 10, max: 20 } }), null]),
+    purge_due_at: faker.helpers.arrayElement([
+      faker.date.past().toISOString().slice(0, 19) + 'Z',
+      null,
+    ]),
+    role: faker.helpers.arrayElement(Object.values(Role)),
+    status: faker.helpers.arrayElement(Object.values(MemberStatus)),
+    suspension_reason: faker.helpers.arrayElement([
+      faker.helpers.arrayElement(Object.values(SuspensionReason)),
+      null,
+    ]),
+  },
+  sessions: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      created_at: faker.date.past().toISOString().slice(0, 19) + 'Z',
+      expires_at: faker.date.past().toISOString().slice(0, 19) + 'Z',
+      revoked_at: faker.helpers.arrayElement([
+        faker.date.past().toISOString().slice(0, 19) + 'Z',
+        null,
+      ]),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getRestoreMeResponseMock = (
+  overrideResponse: Partial<Extract<MemberRead, object>> = {},
+): MemberRead => ({
+  birth_date: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 10), null]),
+  consents: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      accepted_at: faker.helpers.arrayElement([
+        faker.date.past().toISOString().slice(0, 19) + 'Z',
+        null,
+      ]),
+      active: faker.datatype.boolean(),
+      current_version: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      kind: faker.helpers.arrayElement(Object.values(ConsentKind)),
+      required: faker.datatype.boolean(),
+      revoked_at: faker.helpers.arrayElement([
+        faker.date.past().toISOString().slice(0, 19) + 'Z',
+        null,
+      ]),
+      version: faker.helpers.arrayElement([
+        faker.string.alpha({ length: { min: 10, max: 20 } }),
+        null,
+      ]),
+    }),
+  ),
+  deletion_requested_at: faker.helpers.arrayElement([
+    faker.date.past().toISOString().slice(0, 19) + 'Z',
+    null,
+  ]),
+  email: faker.helpers.arrayElement([faker.string.alpha({ length: { min: 10, max: 20 } }), null]),
+  id: faker.string.uuid(),
+  name: faker.helpers.arrayElement([faker.string.alpha({ length: { min: 10, max: 20 } }), null]),
+  needs_onboarding: faker.datatype.boolean(),
+  phone: faker.helpers.arrayElement([faker.string.alpha({ length: { min: 10, max: 20 } }), null]),
+  purge_due_at: faker.helpers.arrayElement([
+    faker.date.past().toISOString().slice(0, 19) + 'Z',
+    null,
+  ]),
+  role: faker.helpers.arrayElement(Object.values(Role)),
+  status: faker.helpers.arrayElement(Object.values(MemberStatus)),
+  suspension_reason: faker.helpers.arrayElement([
+    faker.helpers.arrayElement(Object.values(SuspensionReason)),
+    null,
+  ]),
   ...overrideResponse,
 });

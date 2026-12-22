@@ -9,8 +9,11 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession, c
 from alembic import command
 from app.core.db import create_engine, get_session
 from app.main import create_app
+from app.modules.membership.deps import ApprovedUser
+from tests.helpers.api import Api
 from tests.helpers.database import Database, build_image, run_database
 from tests.helpers.http import client_for
+from tests.helpers.providers import make_auth_settings
 from tests.helpers.settings import make_settings
 
 
@@ -70,3 +73,20 @@ async def owner(database: Database) -> AsyncIterator[AsyncConnection]:
         yield connection
         await connection.rollback()
     await engine.dispose()
+
+
+@pytest.fixture
+async def api(database: Database, db_session: AsyncSession) -> AsyncIterator[Api]:
+    app = create_app(make_auth_settings(database_url=database.url("carona_app")))
+
+    async def member_only(member: ApprovedUser) -> dict[str, str]:
+        return {"id": str(member.id)}
+
+    async def session() -> AsyncIterator[AsyncSession]:
+        yield db_session
+        await db_session.rollback()  # As in production: what was not committed is lost.
+
+    app.add_api_route("/api/v1/member-only", member_only)
+    app.dependency_overrides[get_session] = session
+    async with client_for(app) as client:
+        yield Api(app, client, db_session)

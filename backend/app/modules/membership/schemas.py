@@ -2,9 +2,9 @@
 
 import uuid
 from datetime import date, datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from app.core.identity import Provider
 from app.core.settings import ConsentVersion
@@ -78,6 +78,13 @@ class OnboardingCreate(BaseModel):
     consents: Annotated[list[OnboardingConsent], Field(max_length=len(ConsentKind))]
 
 
+class MemberUpdate(BaseModel):
+    """What a member may change. A field left out, or null, keeps its value."""
+
+    name: PersonName | None = None
+    phone: BrazilianPhone | None = None
+
+
 class ConsentRead(BaseModel):
     """The latest state of one kind. `current_version` is the one to accept."""
 
@@ -102,4 +109,54 @@ class MemberRead(BaseModel):
     status: MemberStatus
     suspension_reason: SuspensionReason | None
     needs_onboarding: bool
+    deletion_requested_at: datetime | None
+    purge_due_at: datetime | None = Field(
+        description="With `deletion_requested`: until then the account can be restored."
+    )
     consents: list[ConsentRead]
+
+
+class _FromRow(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+
+class IdentityExport(_FromRow):
+    provider: Provider
+    subject: str
+    email_at_provider: str | None
+    created_at: datetime
+    signed_in_at: datetime | None
+    # The authorization itself is a secret that only serves to be revoked.
+    has_apple_authorization: bool
+
+
+class ConsentExport(_FromRow):
+    kind: ConsentKind
+    version: str
+    accepted_at: datetime
+    revoked_at: datetime | None
+
+
+class SessionExport(_FromRow):
+    """One token of a session, without anything that could be used to sign in."""
+
+    created_at: datetime
+    expires_at: datetime
+    revoked_at: datetime | None
+
+
+class AccountExport(BaseModel):
+    """Everything the app keeps about the caller (LGPD Art. 18)."""
+
+    generated_at: datetime
+    profile: MemberRead
+    created_at: datetime
+    approved_at: datetime | None
+    identities: list[IdentityExport]
+    consents: list[ConsentExport]
+    sessions: list[SessionExport]
+    other: dict[str, dict[str, Any]] = Field(description="Data of the other parts of the app.")
+
+
+class AppleNotificationCreate(BaseModel):
+    payload: Annotated[str, Field(min_length=1, max_length=16384)]

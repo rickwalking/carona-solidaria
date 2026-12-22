@@ -35,6 +35,15 @@ PUBLIC_ROUTES = frozenset(
         ("GET", "/api/v1/me"),
         ("PUT", "/api/v1/me/consents/{kind}"),
         ("DELETE", "/api/v1/me/consents/{kind}"),
+        # CS-011
+        ("PATCH", "/api/v1/me"),
+        ("DELETE", "/api/v1/me"),
+        ("POST", "/api/v1/me/restore"),
+        ("GET", "/api/v1/me/export"),
+        ("POST", "/api/v1/auth/apple/notifications"),
+        ("GET", "/account-deletion"),
+        ("GET", "/privacy"),
+        ("GET", "/terms"),
     }
 )
 

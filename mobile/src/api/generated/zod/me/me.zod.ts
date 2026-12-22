@@ -7,6 +7,16 @@
 import * as zod from 'zod';
 
 /**
+ * Delete the caller's account.
+ *
+ * It is deactivated at once and every session ends. After 30 days all personal data is
+ * erased; until then the member can sign in again and restore it. Repeating the request
+ * does not move the date.
+ * @summary Delete Me
+ */
+export const DeleteMeResponse = zod.void();
+
+/**
  * The caller's profile, account status and consents.
  * @summary Get Me
  */
@@ -26,13 +36,95 @@ export const GetMeResponse = zod
         })
         .describe('The latest state of one kind. `current_version` is the one to accept.'),
     ),
+    deletion_requested_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]),
     email: zod.union([zod.string(), zod.null()]),
     id: zod.uuid(),
     name: zod.union([zod.string(), zod.null()]),
     needs_onboarding: zod.boolean(),
     phone: zod.union([zod.string(), zod.null()]),
+    purge_due_at: zod
+      .union([zod.iso.datetime({ offset: true }), zod.null()])
+      .describe('With `deletion_requested`: until then the account can be restored.'),
     role: zod.enum(['member', 'coordinator', 'admin']),
-    status: zod.enum(['pending', 'approved', 'rejected', 'suspended', 'purged']),
+    status: zod.enum([
+      'pending',
+      'approved',
+      'rejected',
+      'suspended',
+      'deletion_requested',
+      'purged',
+    ]),
+    suspension_reason: zod.union([
+      zod
+        .enum(['coordinator', 'consent_withdrawn'])
+        .describe("Lets the app tell a coordinator's decision from the member's own."),
+      zod.null(),
+    ]),
+  })
+  .describe("The member's own profile. The app routes on `needs_onboarding` and `status`.");
+
+/**
+ * Change the caller's name or phone.
+ * @summary Update Me
+ */
+export const updateMeBodyNameOneMin = 2;
+export const updateMeBodyNameOneMax = 120;
+
+export const updateMeBodyNameOneRegExp = new RegExp('^[^\\x00-\\x1f\\x7f]+$');
+export const updateMeBodyPhoneOneRegExp = new RegExp(
+  '^\\+55[1-9][1-9](?:9[0-9]{8}|[2-5][0-9]{7})$',
+);
+
+export const UpdateMeBody = zod
+  .object({
+    name: zod
+      .union([
+        zod
+          .string()
+          .min(updateMeBodyNameOneMin)
+          .max(updateMeBodyNameOneMax)
+          .regex(updateMeBodyNameOneRegExp),
+        zod.null(),
+      ])
+      .optional(),
+    phone: zod.union([zod.string().regex(updateMeBodyPhoneOneRegExp), zod.null()]).optional(),
+  })
+  .describe('What a member may change. A field left out, or null, keeps its value.');
+
+export const UpdateMeResponse = zod
+  .object({
+    birth_date: zod.union([zod.iso.date(), zod.null()]),
+    consents: zod.array(
+      zod
+        .object({
+          accepted_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]).optional(),
+          active: zod.boolean(),
+          current_version: zod.string(),
+          kind: zod.enum(['terms', 'privacy', 'location', 'church_membership', 'analytics']),
+          required: zod.boolean(),
+          revoked_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]).optional(),
+          version: zod.union([zod.string(), zod.null()]).optional(),
+        })
+        .describe('The latest state of one kind. `current_version` is the one to accept.'),
+    ),
+    deletion_requested_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]),
+    email: zod.union([zod.string(), zod.null()]),
+    id: zod.uuid(),
+    name: zod.union([zod.string(), zod.null()]),
+    needs_onboarding: zod.boolean(),
+    phone: zod.union([zod.string(), zod.null()]),
+    purge_due_at: zod
+      .union([zod.iso.datetime({ offset: true }), zod.null()])
+      .describe('With `deletion_requested`: until then the account can be restored.'),
+    role: zod.enum(['member', 'coordinator', 'admin']),
+    status: zod.enum([
+      'pending',
+      'approved',
+      'rejected',
+      'suspended',
+      'deletion_requested',
+      'purged',
+    ]),
     suspension_reason: zod.union([
       zod
         .enum(['coordinator', 'consent_withdrawn'])
@@ -81,3 +173,135 @@ export const GrantConsentResponse = zod
     version: zod.union([zod.string(), zod.null()]).optional(),
   })
   .describe('The latest state of one kind. `current_version` is the one to accept.');
+
+/**
+ * Everything the app keeps about the caller, in any account status.
+ * @summary Export Me
+ */
+export const ExportMeResponse = zod
+  .object({
+    approved_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]),
+    consents: zod.array(
+      zod.object({
+        accepted_at: zod.iso.datetime({ offset: true }),
+        kind: zod.enum(['terms', 'privacy', 'location', 'church_membership', 'analytics']),
+        revoked_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]),
+        version: zod.string(),
+      }),
+    ),
+    created_at: zod.iso.datetime({ offset: true }),
+    generated_at: zod.iso.datetime({ offset: true }),
+    identities: zod.array(
+      zod.object({
+        created_at: zod.iso.datetime({ offset: true }),
+        email_at_provider: zod.union([zod.string(), zod.null()]),
+        has_apple_authorization: zod.boolean(),
+        provider: zod.enum(['google', 'apple']),
+        signed_in_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]),
+        subject: zod.string(),
+      }),
+    ),
+    other: zod
+      .record(zod.string(), zod.record(zod.string(), zod.unknown()))
+      .describe('Data of the other parts of the app.'),
+    profile: zod
+      .object({
+        birth_date: zod.union([zod.iso.date(), zod.null()]),
+        consents: zod.array(
+          zod
+            .object({
+              accepted_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]).optional(),
+              active: zod.boolean(),
+              current_version: zod.string(),
+              kind: zod.enum(['terms', 'privacy', 'location', 'church_membership', 'analytics']),
+              required: zod.boolean(),
+              revoked_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]).optional(),
+              version: zod.union([zod.string(), zod.null()]).optional(),
+            })
+            .describe('The latest state of one kind. `current_version` is the one to accept.'),
+        ),
+        deletion_requested_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]),
+        email: zod.union([zod.string(), zod.null()]),
+        id: zod.uuid(),
+        name: zod.union([zod.string(), zod.null()]),
+        needs_onboarding: zod.boolean(),
+        phone: zod.union([zod.string(), zod.null()]),
+        purge_due_at: zod
+          .union([zod.iso.datetime({ offset: true }), zod.null()])
+          .describe('With `deletion_requested`: until then the account can be restored.'),
+        role: zod.enum(['member', 'coordinator', 'admin']),
+        status: zod.enum([
+          'pending',
+          'approved',
+          'rejected',
+          'suspended',
+          'deletion_requested',
+          'purged',
+        ]),
+        suspension_reason: zod.union([
+          zod
+            .enum(['coordinator', 'consent_withdrawn'])
+            .describe("Lets the app tell a coordinator's decision from the member's own."),
+          zod.null(),
+        ]),
+      })
+      .describe("The member's own profile. The app routes on `needs_onboarding` and `status`."),
+    sessions: zod.array(
+      zod
+        .object({
+          created_at: zod.iso.datetime({ offset: true }),
+          expires_at: zod.iso.datetime({ offset: true }),
+          revoked_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]),
+        })
+        .describe('One token of a session, without anything that could be used to sign in.'),
+    ),
+  })
+  .describe('Everything the app keeps about the caller (LGPD Art. 18).');
+
+/**
+ * Cancel the deletion. The account gets its earlier status back; cancelled rides do not
+ * come back.
+ * @summary Restore Me
+ */
+export const RestoreMeResponse = zod
+  .object({
+    birth_date: zod.union([zod.iso.date(), zod.null()]),
+    consents: zod.array(
+      zod
+        .object({
+          accepted_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]).optional(),
+          active: zod.boolean(),
+          current_version: zod.string(),
+          kind: zod.enum(['terms', 'privacy', 'location', 'church_membership', 'analytics']),
+          required: zod.boolean(),
+          revoked_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]).optional(),
+          version: zod.union([zod.string(), zod.null()]).optional(),
+        })
+        .describe('The latest state of one kind. `current_version` is the one to accept.'),
+    ),
+    deletion_requested_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]),
+    email: zod.union([zod.string(), zod.null()]),
+    id: zod.uuid(),
+    name: zod.union([zod.string(), zod.null()]),
+    needs_onboarding: zod.boolean(),
+    phone: zod.union([zod.string(), zod.null()]),
+    purge_due_at: zod
+      .union([zod.iso.datetime({ offset: true }), zod.null()])
+      .describe('With `deletion_requested`: until then the account can be restored.'),
+    role: zod.enum(['member', 'coordinator', 'admin']),
+    status: zod.enum([
+      'pending',
+      'approved',
+      'rejected',
+      'suspended',
+      'deletion_requested',
+      'purged',
+    ]),
+    suspension_reason: zod.union([
+      zod
+        .enum(['coordinator', 'consent_withdrawn'])
+        .describe("Lets the app tell a coordinator's decision from the member's own."),
+      zod.null(),
+    ]),
+  })
+  .describe("The member's own profile. The app routes on `needs_onboarding` and `status`.");

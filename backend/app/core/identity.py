@@ -1,6 +1,7 @@
 """Google and Apple sign-in: from what the app sends to a verified identity (ADR 0004)."""
 
 import asyncio
+import json
 import logging
 from collections.abc import Collection
 from dataclasses import dataclass, field
@@ -11,7 +12,7 @@ from typing import Any, Protocol
 
 import httpx
 import jwt
-from cryptography.fernet import Fernet, MultiFernet
+from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 
 from app.core.errors import AppError
 from app.core.oidc import (
@@ -33,6 +34,7 @@ GOOGLE_ANDROID_MAX_AGE = timedelta(minutes=5)
 APPLE_ISSUER = "https://appleid.apple.com"
 APPLE_JWKS_URL = f"{APPLE_ISSUER}/auth/keys"
 APPLE_TOKEN_URL = f"{APPLE_ISSUER}/auth/token"
+APPLE_REVOKE_URL = f"{APPLE_ISSUER}/auth/revoke"
 APPLE_CLIENT_SECRET_TTL = timedelta(minutes=5)
 
 logger = logging.getLogger(__name__)
@@ -66,6 +68,32 @@ class VerifiedIdentity:
     apple_refresh_token_enc: str | None = field(default=None, repr=False)
 
 
+class AppleEventType(StrEnum):
+    EMAIL_ENABLED = "email-enabled"
+    EMAIL_DISABLED = "email-disabled"
+    CONSENT_REVOKED = "consent-revoked"
+    ACCOUNT_DELETED = "account-deleted"
+
+
+class InvalidAppleNotificationError(AppError):
+    status = HTTPStatus.UNAUTHORIZED
+    code = "invalid-apple-notification"
+
+
+class AppleRevokeError(Exception):
+    """Apple did not confirm that the token is revoked. Worth another try."""
+
+
+@dataclass(frozen=True, slots=True)
+class AppleEvent:
+    """What happened to someone's Apple Account, signed by Apple."""
+
+    type: AppleEventType
+    subject: str = field(repr=False)
+    occurred_at: datetime
+    email: str | None = field(default=None, repr=False)
+
+
 class IdentityProvider(Protocol):
     async def authenticate(self, credentials: SsoCredentials) -> VerifiedIdentity: ...
 
@@ -76,6 +104,11 @@ def _verified_email(claims: dict[str, Any]) -> str | None:
     return (
         email if isinstance(email, str) and claims.get("email_verified") in (True, "true") else None
     )
+
+
+def _from_epoch(value: float) -> datetime:
+    """Seconds in Apple's documentation, milliseconds in some of its notifications."""
+    return datetime.fromtimestamp(value / 1000 if value > 1e11 else value, UTC)
 
 
 class GoogleIdentityProvider:
@@ -175,6 +208,50 @@ class AppleIdentityProvider:
         if (await self._verifier.verify(id_token))["sub"] != subject:
             raise InvalidAuthorizationCodeError
         return refresh_token
+
+    async def revoke(self, refresh_token_enc: str) -> None:
+        """End the member's Apple authorization. Apple also confirms a token that was already
+        invalid, so repeating this is safe."""
+        try:
+            token = self._cipher.decrypt(refresh_token_enc).decode()
+            async with asyncio.timeout(UPSTREAM_TIMEOUT_SECONDS):
+                response = await self._http.post(
+                    APPLE_REVOKE_URL,
+                    data={
+                        "client_id": self._credentials.bundle_id,
+                        "client_secret": self._client_secret(),
+                        "token": token,
+                        "token_type_hint": "refresh_token",
+                    },
+                )
+        except (httpx.HTTPError, TimeoutError, InvalidToken) as exc:
+            raise AppleRevokeError from exc
+        if response.status_code != HTTPStatus.OK:
+            raise AppleRevokeError
+
+    async def read_notification(self, payload: str) -> AppleEvent | None:
+        """Verify a server-to-server notification. None for an event type we do not know."""
+        try:
+            # Apple sends no `exp`; the service ignores events older than the last sign-in.
+            claims = await self._verifier.verify_signed(payload, ["iat", "iss", "aud", "events"])
+        except InvalidIdTokenError as exc:
+            raise InvalidAppleNotificationError from exc
+        try:
+            events = claims["events"]
+            # An object in Apple's documentation, but it has also been sent as a string.
+            event = json.loads(events) if isinstance(events, str) else events
+            kind, subject, email = event["type"], event["sub"], event.get("email")
+            if not (isinstance(kind, str) and isinstance(subject, str) and subject):
+                raise ValueError("malformed event")
+            occurred_at = _from_epoch(event["event_time"])
+        except (ValueError, KeyError, TypeError, AttributeError, OverflowError, OSError) as exc:
+            raise InvalidAppleNotificationError from exc
+        if kind not in AppleEventType:
+            logger.warning("unknown Apple notification type")
+            return None
+        return AppleEvent(
+            AppleEventType(kind), subject, occurred_at, email if isinstance(email, str) else None
+        )
 
     def _client_secret(self) -> str:
         now = self._clock.now()

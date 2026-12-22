@@ -1,18 +1,22 @@
 """Worker rules that need no database."""
 
 import logging
+import uuid
 from datetime import timedelta
 from typing import Any
 
+import httpx
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.modules.membership.service import ContinueDeletion
 from app.worker.alerts import REPEAT_SECONDS, Alerts
 from app.worker.consumer import describe_error
 from app.worker.registry import Registry, UnknownMessageError
 from app.worker.subscriptions import build_registry
 from app.worker.timing import Timing
 from tests.helpers.messages import SomethingHappened
+from tests.helpers.settings import make_worker_settings
 
 
 async def handler(session: AsyncSession, event: SomethingHappened) -> None: ...
@@ -28,9 +32,20 @@ def test_default_timing_follows_the_plan() -> None:
     assert (timing.worker_heartbeat, timing.maintenance) == (30, 300)
 
 
-def test_the_application_registry_builds() -> None:
-    tasks = {task.name: task.interval for task in build_registry().tasks}
-    assert tasks == {"purge-idempotency-keys": timedelta(hours=1)}
+async def test_the_application_registry_builds() -> None:
+    async with httpx.AsyncClient() as http:
+        registry = build_registry(make_worker_settings(), http)
+    assert {task.name: task.interval for task in registry.tasks} == {
+        "run-deletion-steps": timedelta(minutes=1),
+        "purge-accounts": timedelta(hours=1),
+        "forget-subject-hashes": timedelta(days=1),
+        "delete-expired-sessions": timedelta(hours=1),
+        "purge-idempotency-keys": timedelta(hours=1),
+    }
+    job = ContinueDeletion(member_id=uuid.uuid7())
+    message, subscriptions = registry.resolve(job.to_queue())
+    assert message == job
+    assert len(subscriptions) == 1
 
 
 @pytest.mark.parametrize(

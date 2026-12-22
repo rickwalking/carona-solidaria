@@ -5,13 +5,48 @@
  * OpenAPI spec version: 1
  */
 import { HttpResponse, http } from 'msw';
-import type { HttpResponseResolver, RequestHandlerOptions } from 'msw';
+import type { HttpResponseResolver, PathParams, RequestHandlerOptions } from 'msw';
 
-import type { ConsentRead, ConsentUpdate, MemberRead } from '../../model';
+import type {
+  AccountExport,
+  ConsentRead,
+  ConsentUpdate,
+  MemberRead,
+  MemberUpdate,
+} from '../../model';
 
-import { getGetMeResponseMock, getGrantConsentResponseMock } from './me.faker';
+import {
+  getExportMeResponseMock,
+  getGetMeResponseMock,
+  getGrantConsentResponseMock,
+  getRestoreMeResponseMock,
+  getUpdateMeResponseMock,
+} from './me.faker';
 
-export { getGetMeResponseMock, getGrantConsentResponseMock } from './me.faker';
+export {
+  getGetMeResponseMock,
+  getUpdateMeResponseMock,
+  getGrantConsentResponseMock,
+  getExportMeResponseMock,
+  getRestoreMeResponseMock,
+} from './me.faker';
+
+export const getDeleteMeMockHandler = (
+  overrideResponse?: void | ((info: Parameters<HttpResponseResolver>[0]) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete(
+    '*/api/v1/me',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      if (typeof overrideResponse === 'function') {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
 
 export const getGetMeMockHandler = (
   overrideResponse?:
@@ -27,6 +62,30 @@ export const getGetMeMockHandler = (
             ? await overrideResponse(info)
             : overrideResponse
           : getGetMeResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getUpdateMeMockHandler = (
+  overrideResponse?:
+    | MemberRead
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, MemberUpdate>>[0],
+      ) => Promise<MemberRead> | MemberRead),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<PathParams, MemberUpdate>(
+    '*/api/v1/me',
+    async (info: Parameters<HttpResponseResolver<PathParams, MemberUpdate>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getUpdateMeResponseMock(),
         { status: 200 },
       );
     },
@@ -75,8 +134,55 @@ export const getGrantConsentMockHandler = (
     options,
   );
 };
+
+export const getExportMeMockHandler = (
+  overrideResponse?:
+    | AccountExport
+    | ((info: Parameters<HttpResponseResolver>[0]) => Promise<AccountExport> | AccountExport),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/v1/me/export',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getExportMeResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getRestoreMeMockHandler = (
+  overrideResponse?:
+    MemberRead | ((info: Parameters<HttpResponseResolver>[0]) => Promise<MemberRead> | MemberRead),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post(
+    '*/api/v1/me/restore',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getRestoreMeResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
 export const getMeMock = () => [
+  getDeleteMeMockHandler(),
   getGetMeMockHandler(),
+  getUpdateMeMockHandler(),
   getWithdrawConsentMockHandler(),
   getGrantConsentMockHandler(),
+  getExportMeMockHandler(),
+  getRestoreMeMockHandler(),
 ];

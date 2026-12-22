@@ -160,3 +160,19 @@ class IdempotentRoute(APIRoute):
 async def purge_idempotency_keys(session: AsyncSession) -> None:
     """Periodic task: answers can hold personal data, so they are kept for 24 hours only."""
     await IdempotencyRepository(session).purge_expired()
+
+
+async def export_member_answers(session: AsyncSession, member_id: uuid.UUID) -> dict[str, Any]:
+    """For the export of the member's data."""
+    rows = await IdempotencyRepository(session).list_answers(member_id)
+    return {
+        "answers": [
+            {"created_at": row.created_at, "status": row.response_status, "body": row.response_body}
+            for row in rows
+        ]
+    }
+
+
+async def purge_member_answers(session: AsyncSession, member_id: uuid.UUID) -> None:
+    """For the purge of the account. The caller commits."""
+    await IdempotencyRepository(session).purge_member(member_id)
