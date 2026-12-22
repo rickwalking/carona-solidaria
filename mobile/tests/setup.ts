@@ -8,10 +8,13 @@ import * as SecureStore from 'expo-secure-store';
 import type React from 'react';
 
 import { resetConfigMemory } from '@/lib/config/app-config';
+import { usePendingLink } from '@/lib/linking/pending';
+import { usePushStore } from '@/lib/notifications/state';
 import { queryClient } from '@/lib/query/client';
 import { initialSessionState, useSessionStore } from '@/lib/session/store';
 import { resetTokenMemory } from '@/lib/session/tokens';
 
+import { push } from './support/push';
 import { server } from './support/server';
 
 // The router's test library runs on fake time, which passes faster than a busy machine answers.
@@ -86,6 +89,9 @@ jest.mock(
   () => jest.requireActual<typeof import('./support/files')>('./support/files').fileSystem,
 );
 jest.mock('expo-sharing', () => ({ shareAsync: jest.fn(async () => undefined) }));
+jest.mock('expo-notifications', () =>
+  jest.requireActual<typeof import('./support/push')>('./support/push').pushSdk(),
+);
 jest.mock('expo-web-browser', () => ({ openBrowserAsync: jest.fn(async () => ({})) }));
 jest.mock('expo-location', () => ({
   Accuracy: { Balanced: 3 },
@@ -117,7 +123,10 @@ beforeEach(async () => {
   queryClient.clear();
   onlineManager.setOnline(true);
   useSessionStore.setState(initialSessionState, true);
+  usePendingLink.setState({ link: null });
+  usePushStore.setState({ permission: null, answers: null, prompting: false });
   jest.clearAllMocks();
+  push.reset();
 });
 afterEach(() => server.resetHandlers());
 afterAll(() => server.close());

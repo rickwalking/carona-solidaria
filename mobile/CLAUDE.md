@@ -44,11 +44,16 @@ Plan of the mobile app: `_bmad-output/arch/CS-003.arch-plan.md`; screens and cop
 - The root layout renders `AppShell` (`src/features/boot`): configuration, version gate (S-02
   replaces the navigator), session, connection, theme. Read the church's settings from
   `useConfigStore` (`src/lib/config/app-config.ts`).
+- `src/lib/linking` is the only way in from outside (push, notice, link). `parseLink` accepts known
+  kinds and valid ids, `openLink` keeps the target until the session gate is passed, and `hrefFor`
+  names the screen: CS-018 changes it there for the member's own offer. `app/+native-intent.ts` keeps the router from opening any other address.
+- `src/lib/notifications` guards the push token: memory only, never stored, logged or in a query.
+  Ride screens call `askForNotificationsAfterRide()` after an action that the API accepted (S-81).
 - Import boundaries are ESLint rules: features only through their `index.ts`, secure storage
   only in `lib/session/tokens.ts`, the Google and Apple SDKs only in `lib/sign-in` (their
-  buttons in `ui`), Sentry only in `lib/sentry`, analytics only in
-  `lib/analytics`, the phone's position only in `lib/location`, Google Maps only in
-  `ui/components/map.tsx`.
+  buttons in `ui`), `expo-notifications` only in `lib/notifications`, Sentry only in
+  `lib/sentry`, analytics only in `lib/analytics`, the phone's position only in `lib/location`,
+  Google Maps only in `ui/components/map.tsx`.
 
 ## Design system
 

@@ -33,9 +33,9 @@ Chosen option: a read-only cache with an allowlist, because it is the only one t
 default and still useful offline.
 
 - **Allowlist.** `mobile/src/lib/query/persistence.ts` maps a query key to a zod schema of the
-  fields it may keep. A key that is not there is never written. Today: the event list and the
-  event detail. CS-019 adds my rides and CS-020 the first page of the inbox, each with its own
-  schema.
+  fields it may keep. A key that is not there is never written. Today: the event list, the
+  event detail and the first page of the inbox (kinds, ids and times; the app writes the text).
+  CS-019 adds my rides with its own schema.
 - **Cut down twice.** Data goes through the schema when it is written and again when it is read,
   so an update that allows less also applies to an old copy.
 - **No positions at all.** Even the public position of the event is left out, so the rule and its

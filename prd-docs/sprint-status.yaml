@@ -120,7 +120,7 @@ stories:
     depends-on: [CS-018]
   CS-020:
     title: "Mobile push notifications, Avisos inbox and deep links"
-    status: backlog
+    status: review
     tier: T2
     epic: CS-000
     depends-on: [CS-014, CS-009]

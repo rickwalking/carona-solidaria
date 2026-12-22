@@ -46,6 +46,8 @@ describe('app.config.ts', () => {
     [{ APP_VARIANT: 'staging' }, 'APP_VARIANT'],
     [{ APP_VARIANT: 'production' }, 'API_BASE_URL'],
     [{ APP_VARIANT: 'preview', API_BASE_URL: 'http://api.example.org' }, 'https'],
+    [{ APP_VARIANT: 'preview', API_BASE_URL, ADMIN_BASE_URL: 'http://x.org/admin' }, 'ADMIN'],
+    [{ APP_VARIANT: 'production', API_BASE_URL, ADMIN_BASE_URL: 'javascript:x' }, 'ADMIN'],
     [{ SENTRY_DSN: 'https://k@o1.ingest.us.sentry.io/1' }, 'EU'],
     [{ EAS_BUILD: 'true', EAS_BUILD_PLATFORM: 'ios' }, 'GOOGLE_SERVICE_INFO_PLIST'],
     [{ EAS_BUILD: 'true', EAS_BUILD_PLATFORM: 'android' }, 'GOOGLE_SERVICES_JSON'],
@@ -69,6 +71,7 @@ describe('app.config.ts', () => {
       GOOGLE_IOS_CLIENT_ID: 'ios-client',
       SENTRY_DSN: 'https://k@o1.ingest.de.sentry.io/1',
       EAS_PROJECT_ID: 'project',
+      ADMIN_BASE_URL: 'http://localhost:8420/admin',
       CHURCH_APP_NAME: 'Caronas',
       GOOGLE_SERVICES_JSON: '/tmp/g.json',
     };
@@ -82,8 +85,19 @@ describe('app.config.ts', () => {
         googleIosClientId: 'ios-client',
         sentryDsn: env.SENTRY_DSN,
         eas: { projectId: 'project' },
+        adminBaseUrl: env.ADMIN_BASE_URL,
       },
     });
+    expect(parseEnv(development.extra)).toMatchObject({
+      eas: { projectId: 'project' },
+      adminBaseUrl: env.ADMIN_BASE_URL,
+    });
+    const release = {
+      APP_VARIANT: 'production',
+      API_BASE_URL,
+      ADMIN_BASE_URL: 'https://x.org/admin',
+    };
+    expect(configWith(release).extra).toMatchObject({ adminBaseUrl: release.ADMIN_BASE_URL });
   });
 
   it('shows maps in every build for members, and in development only when asked', () => {

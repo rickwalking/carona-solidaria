@@ -72,3 +72,25 @@ their checks; CS-023 completes the list and records the run on a preview build.
 | 13 | With the contact on screen, leave the app for more than 5 minutes: at the return the number is loaded again, and without a connection it is not there | Android, iOS | |
 | 14 | Look at the picture of the app in the list of recent apps while a contact is on screen, and decide whether that is acceptable | Android, iOS | |
 | 15 | The back button or gesture closes a map that lies over a screen, and the form below still has its values | Android, iOS | |
+
+## Notifications and links (CS-020)
+
+**Not done.** No phone, Expo project or Firebase key was available. Needs a build with
+`EAS_PROJECT_ID`, the Firebase files and `ADMIN_BASE_URL`, and the push keys in the Expo project.
+
+| # | Check | Platform | Passed on (build, date) |
+| --- | --- | --- | --- |
+| 1 | After the first ride action the explanation appears, then the question of the system; a push arrives afterwards | Android 13+, iOS | |
+| 2 | "Agora não": no question of the system, and no second explanation after the next ride action | Android, iOS | |
+| 3 | A push with the app open: banner of the system; the list and both numbers follow | Android, iOS | |
+| 4 | Tap a push with the app in the background, and with the app closed: its event opens once, "Voltar" leads to the events | Android, iOS | |
+| 5 | The settings of the phone show the channels "Caronas" (high) and "Novidades" (normal), and pushes of each kind use the right one | Android | |
+| 6 | Sign out: the notifications on the lock screen and the number on the icon (iOS) go away, and no push arrives any more. Also with flight mode on, and after a restart | Android, iOS | |
+| 7 | Sign in with a second account on the same phone: only its pushes arrive | Android, iOS | |
+| 8 | Delete the account: no push arrives any more | Android, iOS | |
+| 9 | Turn notifications off in the settings: message on "Avisos", and both ways back on work | Android, iOS | |
+| 10 | A link `<scheme>://event/<id>` from another app: signed out, waiting for approval, and signed in | Android, iOS | |
+| 11 | A notice for coordinators opens the console in the browser, which asks for its own sign-in | Android, iOS | |
+| 12 | Google sign-in still returns to the app (its address passes `+native-intent`) | iOS | |
+| 13 | TalkBack and VoiceOver on "Avisos", "Notificações" and the explanation: "Não lido" comes first, the choices say whether they are on, the focus stays inside the explanation | Android, iOS | |
+| 14 | Largest text (200%) on the three screens, light and dark | Android, iOS | |

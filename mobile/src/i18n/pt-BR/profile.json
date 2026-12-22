@@ -1,5 +1,6 @@
 {
   "tab": "Perfil",
+  "tabNotes": { "region": "falta sua região", "notifications": "notificações desligadas" },
   "title": "Perfil",
   "you": "Você",
   "region": {

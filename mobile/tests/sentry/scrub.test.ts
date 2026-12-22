@@ -30,6 +30,12 @@ describe('scrubText', () => {
     expect(scrubText(`phone: ${phone}, x`)).toBe('phone=[redacted], x');
   });
 
+  it('removes a push token, also from an address', () => {
+    const token = `${'Expo'}nentPushToken[abc-123_X]`;
+    expect(scrubText(`device ${token}, ok`)).toBe('device [redacted], ok');
+    expect(scrubText(`device ${encodeURIComponent(token)}, ok`)).toBe('device [redacted], ok');
+  });
+
   it.each(['maria.silva+x@igreja.org.br', 'maria%40igreja.org'])(
     'removes the email %s',
     (email) => {

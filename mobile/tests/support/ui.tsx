@@ -66,6 +66,16 @@ export function nodesOf(tree: ReturnType<RenderResult['toJSON']>): Node[] {
   return (Array.isArray(tree) ? tree : [tree]).flatMap((node) => visit(node as Node | null));
 }
 
+/**
+ * The scrolling part that is on top. The navigator around it has the fixed size of the screen,
+ * which would look like text in a box.
+ */
+export function topScreen(tree: ReturnType<RenderResult['toJSON']>): typeof tree {
+  const found = nodesOf(tree).filter(({ type }) => type === 'RCTScrollView');
+  if (found.length === 0) throw new Error('nothing scrolls');
+  return found.at(-1) as unknown as typeof tree;
+}
+
 /** What the labels of the tab bar can always grow to, on every phone. */
 export const TAB_LABEL_SCALE = 1.2;
 

@@ -5,6 +5,7 @@ import { acceptBooking, declineBooking } from '@/api/generated/endpoints';
 import type { BookingRead } from '@/api/generated/model';
 import { problemMessageKey } from '@/api/problem';
 import { track } from '@/lib/analytics';
+import { askForNotificationsAfterRide } from '@/lib/notifications';
 import { AppText, Heading, Notice, OnlineLineAction, OnlineSignpost, space } from '@/ui';
 
 import { useFacts } from './facts';
@@ -34,6 +35,7 @@ export function Invitation({ booking, onAccepted }: InvitationProps) {
     (answer) => {
       answered('accepted', answer);
       onAccepted?.(answer);
+      void askForNotificationsAfterRide();
     },
   );
   const decline = useRideAction(

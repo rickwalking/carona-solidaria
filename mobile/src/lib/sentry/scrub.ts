@@ -33,6 +33,8 @@ const TEXT_RULES: readonly (readonly [RegExp, string])[] = [
   // Tokens: JWTs, then anything after "Bearer".
   [/\beyJ[\w-]+\.[\w-]+(?:\.[\w-]*)?/g, REDACTED],
   [/\bBearer\s+[^\s"',]+/gi, `Bearer ${REDACTED}`],
+  // Push tokens address one phone.
+  [/\bExpo(?:nent)?PushToken(?:\[|%5B)[^\]%\s]*(?:\]|%5D)?/gi, REDACTED],
   // Emails (also percent-encoded), before URLs so mailto: is covered.
   [/[\w.!#$&'*+=^`{|}~-]+(?:@|%40)[\w-]+(?:\.[\w-]+)+/gi, REDACTED],
   // Query strings and fragments, on absolute URLs and on bare paths.

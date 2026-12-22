@@ -32,6 +32,8 @@ export const REVEAL_POLICY = {
   refetchOnWindowFocus: false,
   refetchOnReconnect: false,
 } as const;
+/** Notices. The first page is stored on the device. */
+export const INBOX_POLICY = { staleTime: 30_000, gcTime: CACHE_MAX_AGE };
 
 export const queryClient = new QueryClient({
   defaultOptions: {

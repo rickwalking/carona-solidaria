@@ -6,6 +6,7 @@ import { requestSeat } from '@/api/generated/endpoints';
 import type { BookingCreate, Direction, NearbyOfferPublic } from '@/api/generated/model';
 import { NetworkError, problemMessageKey } from '@/api/problem';
 import { seatsBucket, track } from '@/lib/analytics';
+import { askForNotificationsAfterRide } from '@/lib/notifications';
 import type { Point } from '@/lib/location';
 import type { CachedEvent } from '@/lib/query/persistence';
 import { AppText, HalfFigure, layout, Notice, OfflineMessage, OnlineSignpost, Screen } from '@/ui';
@@ -66,6 +67,7 @@ function BookForm({ offer, event, onBack }: BookFormProps) {
         with_minors: people.children > 0,
       });
       router.replace(toBooking(booking.id, SENT));
+      void askForNotificationsAfterRide();
     },
   );
   // The answer was lost, and the rides say now that it was done after all. A refusal stays.

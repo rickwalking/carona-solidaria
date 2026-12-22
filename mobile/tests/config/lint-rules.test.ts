@@ -90,6 +90,7 @@ const RESTRICTED = [
   'expo-sharing',
   'expo-location',
   'react-native-maps',
+  'expo-notifications',
 ];
 
 VIOLATIONS.push(
