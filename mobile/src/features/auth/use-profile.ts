@@ -3,8 +3,8 @@ import { useConfigStore } from '@/lib/config/app-config';
 import { useTranslation } from 'react-i18next';
 
 /**
- * The member's own data. The session puts it here each time it reads `/me`, which it does at
- * start and on every return to the app, so this only asks when there is nothing yet.
+ * The member's own data. The session puts it here each time it reads `/me`: at start, after a
+ * change and when the API says that something is missing. So this only asks when there is nothing.
  */
 export const useProfile = () =>
   useGetMe({ query: { staleTime: Infinity, refetchOnWindowFocus: false } });

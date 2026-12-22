@@ -63,7 +63,13 @@ function Export() {
     <View style={styles.group}>
       <Heading>{t('privacy.data')}</Heading>
       <AppText>{t('export.note')}</AppText>
-      <OnlineLineAction label={t('export.action')} busy={busy} error={error} onPress={start} />
+      <OnlineLineAction
+        label={t('export.action')}
+        busy={busy}
+        busyLabel={t('export.busy')}
+        error={error}
+        onPress={start}
+      />
     </View>
   );
 }

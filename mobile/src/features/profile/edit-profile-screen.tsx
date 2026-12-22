@@ -55,6 +55,8 @@ function Form({ profile }: { profile: MemberRead }) {
   );
   const [refused, setRefused] = useState(false);
   const [saved, setSaved] = useState(false);
+  /** Sent without a clear answer. The API may have it, so `profile` no longer says what is new. */
+  const [unsure, setUnsure] = useState<MemberUpdate>({});
   const forgetSaved = () => setSaved(false);
 
   const save = handleSubmit(async ({ name, phone }) => {
@@ -62,12 +64,16 @@ function Form({ profile }: { profile: MemberRead }) {
     setRefused(false);
     const member = currentMember();
     const changes: MemberUpdate = {
-      ...(name !== profile.name && { name }),
-      ...(toApiPhone(phone) !== profile.phone && { phone: toApiPhone(phone) }),
+      ...((name !== profile.name || 'name' in unsure) && { name }),
+      ...((toApiPhone(phone) !== profile.phone || 'phone' in unsure) && {
+        phone: toApiPhone(phone),
+      }),
     };
     if (Object.keys(changes).length > 0) {
+      setUnsure(changes);
       try {
         const answer = await submit(changes);
+        setUnsure({});
         updateProfile(member, () => answer);
       } catch (failure) {
         showFailure(failure);

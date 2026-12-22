@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState, type ComponentProps } from 'react';
 import { useTranslation } from 'react-i18next';
-import { StyleSheet, View } from 'react-native';
+import { AccessibilityInfo, StyleSheet, View } from 'react-native';
 
 import type { ConsentRead } from '@/api/generated/model';
 import { openPrivacy, openTerms, useOfChurch } from '@/features/auth';
@@ -19,6 +19,7 @@ import {
 } from '@/ui';
 
 import { useConsentChange } from './use-consent-change';
+import { useSteady } from './use-steady';
 
 const TEXTS = {
   terms: 'terms',
@@ -42,6 +43,12 @@ export function ConsentStatus({ consent }: { consent: ConsentRead }) {
     : withdrawn
       ? t('consents.withdrawn', { date: withdrawn })
       : t('consents.missing');
+  // The button that was pressed is gone after the change, so nothing else would say it.
+  const announced = useRef(state);
+  useEffect(() => {
+    if (state && announced.current !== state) AccessibilityInfo.announceForAccessibility(state);
+    announced.current = state;
+  }, [state]);
   return (
     <View style={styles.block}>
       <View accessible>
@@ -125,7 +132,7 @@ function Withdraw({ consent, kind }: WithdrawProps) {
   return (
     <>
       <ErrorText>{t(`consents.${text}`)}</ErrorText>
-      <OnlineSignpost
+      <ConfirmWithdrawal
         label={t(`consents.${TEXTS[kind]}.confirm`)}
         busy={sending !== null}
         error={error}
@@ -134,6 +141,11 @@ function Withdraw({ consent, kind }: WithdrawProps) {
       {cancel}
     </>
   );
+}
+
+/** Mounted with its step, so that `useSteady` counts from there. */
+function ConfirmWithdrawal({ onPress, ...props }: ComponentProps<typeof OnlineSignpost>) {
+  return <OnlineSignpost {...props} onPress={useSteady(onPress)} />;
 }
 
 /** Optional, and off until the member turns it on. */

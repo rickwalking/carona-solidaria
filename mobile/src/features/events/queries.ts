@@ -11,7 +11,7 @@ import {
   listEvents,
   listMyRides,
 } from '@/api/generated/endpoints';
-import type { EventRidesPage, Problem } from '@/api/generated/model';
+import type { EventRides, EventRidesPage, Problem } from '@/api/generated/model';
 import { EVENTS_POLICY, RIDES_POLICY } from '@/lib/query/client';
 import type { CachedEvent } from '@/lib/query/persistence';
 
@@ -43,6 +43,29 @@ export const useMyRides = () =>
   useQuery<EventRidesPage, LoadError>({
     queryKey: getListMyRidesQueryKey(),
     queryFn: ({ signal }) => allPages((page) => listMyRides(page, { signal })),
+    ...RIDES_POLICY,
+  });
+
+/** People may still be on the way back this long after the event has ended. */
+const WAY_BACK_MS = 24 * 60 * 60_000;
+
+/** Of events that ended a moment ago, which `useMyRides` no longer has: the ways back. */
+export const useWaysBack = () =>
+  useQuery<EventRides[], LoadError>({
+    queryKey: [...getListMyRidesQueryKey({ past: true }), 'ways-back'],
+    queryFn: async ({ signal }) => {
+      // The latest events come first, so the first page has them.
+      const { items } = await listMyRides({ past: true, limit: 100 }, { signal });
+      const since = Date.now() - WAY_BACK_MS;
+      return items
+        .filter(({ event }) => event.is_active && new Date(event.ends_at).getTime() > since)
+        .map((rides) => ({
+          ...rides,
+          offers: rides.offers.filter(({ direction }) => direction !== 'to_event'),
+          bookings: rides.bookings.filter(({ direction }) => direction !== 'to_event'),
+          requests: rides.requests.filter(({ direction }) => direction !== 'to_event'),
+        }));
+    },
     ...RIDES_POLICY,
   });
 

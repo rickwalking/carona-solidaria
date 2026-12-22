@@ -4,6 +4,7 @@ import * as Firebase from '@react-native-firebase/analytics';
 import { onlineManager } from '@tanstack/react-query';
 import { act, screen, userEvent, waitFor } from '@testing-library/react-native';
 import { renderRouter } from 'expo-router/testing-library';
+import { AccessibilityInfo } from 'react-native';
 import * as Sharing from 'expo-sharing';
 import * as WebBrowser from 'expo-web-browser';
 import { http, HttpResponse } from 'msw';
@@ -15,7 +16,7 @@ import { pretendBuild } from '../support/env';
 import { files } from '../support/files';
 import { consents, meHandler, problem, server, unauthorized, url } from '../support/server';
 import { signedInAs } from '../support/session';
-import { settle } from '../support/time';
+import { readStep, settle } from '../support/time';
 import { loadUiFirst } from '../support/ui';
 
 // Whole flows, measured for coverage on a busy machine.
@@ -116,6 +117,7 @@ describe('the consents', () => {
     expect(screen.queryByRole('alert')).toBeNull();
 
     await press('Retirar: Localização aproximada');
+    await readStep();
     await press('Retirar consentimento');
     expect(await screen.findByText('Retirado em 22 de dez. de 2026')).toBeOnTheScreen();
     expect(asked).toEqual(['DELETE location']);
@@ -123,11 +125,40 @@ describe('the consents', () => {
     expect(queryClient.getQueryData(['/api/v1/me/location'])).toBeUndefined();
     expect(useSessionStore.getState().status).toBe('approved');
 
+    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility');
     await press('Dar consentimento de novo');
     await waitFor(() => expect(asked).toEqual(['DELETE location', 'PUT location 1']));
     expect(
       await screen.findByRole('button', { name: 'Retirar: Localização aproximada' }),
     ).toBeOnTheScreen();
+    expect(announce).toHaveBeenCalledWith('Aceito em 10 de mar. de 2026');
+    announce.mockRestore();
+  });
+
+  it('show a withdrawal that was done although its answer was lost', async () => {
+    await open();
+    server.use(
+      http.delete(CONSENT, () => {
+        active = active.filter((kind) => kind !== 'location');
+        withdrawn.push('location');
+        server.use(me());
+        return HttpResponse.error();
+      }),
+    );
+    await press('Retirar: Localização aproximada');
+    await readStep();
+    await press('Retirar consentimento');
+    expect(await screen.findByText('Retirado em 22 de dez. de 2026')).toBeOnTheScreen();
+    expect(button('Dar consentimento de novo')).toBeOnTheScreen();
+  });
+
+  it('about the church: a double tap does not confirm the second step', async () => {
+    await open();
+    await press('Retirar: Participação na igreja');
+    await press('Continuar');
+    await press('Retirar e desativar minha conta');
+    await settle();
+    expect(asked).toEqual([]);
   });
 
   it('about the church: two steps, then the account is suspended', async () => {
@@ -144,6 +175,7 @@ describe('the consents', () => {
 
     await press('Retirar: Participação na igreja');
     await press('Continuar');
+    await readStep();
     await press('Retirar e desativar minha conta');
     expect(await heading('Conta suspensa')).toBeOnTheScreen();
     expect(screen.getByText(/porque você retirou o consentimento/)).toBeOnTheScreen();
@@ -158,9 +190,11 @@ describe('the consents', () => {
       http.get(url('/api/v1/me'), () => HttpResponse.error()),
       http.delete(CONSENT, () => new HttpResponse(null, { status: 204 })),
     );
+    await readStep();
     await press('Retirar e desativar minha conta');
     expect(await screen.findByText(/^Sem conexão com a internet/)).toBeOnTheScreen();
     server.use(me('suspended', { suspension_reason: 'consent_withdrawn' }));
+    await readStep();
     await press('Retirar e desativar minha conta');
     expect(await heading('Conta suspensa')).toBeOnTheScreen();
   });
@@ -169,6 +203,7 @@ describe('the consents', () => {
     server.use(http.delete(CONSENT, () => problem(500)));
     await open();
     await press('Retirar: Localização aproximada');
+    await readStep();
     await press('Retirar consentimento');
     expect(await screen.findByText(/^Algo deu errado do nosso lado/)).toBeOnTheScreen();
     expect(button('Retirar consentimento')).toBeEnabled();
@@ -181,7 +216,9 @@ describe('the consents', () => {
     version = '2';
     server.use(me());
     await press('Dar consentimento de novo');
-    expect(await screen.findByText(/^Os textos mudaram/)).toBeOnTheScreen();
+    expect(
+      await screen.findByText('Os textos mudaram. Leia de novo antes de aceitar.'),
+    ).toBeOnTheScreen();
     expect(active).not.toContain('location');
     await press('Dar consentimento de novo');
     await waitFor(() => expect(asked).toEqual(['PUT location 1', 'PUT location 2']));
@@ -301,7 +338,7 @@ describe('the export', () => {
     await open();
     await press('Baixar meus dados');
     await waitFor(() => expect(asks).toHaveBeenCalled());
-    await press('Enviando');
+    await press('Preparando o arquivo');
     await act(async () => answer());
     await waitFor(() => expect(share).toHaveBeenCalledTimes(1));
     expect(asks).toHaveBeenCalledTimes(1);

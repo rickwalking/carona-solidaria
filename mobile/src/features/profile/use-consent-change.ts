@@ -24,13 +24,13 @@ const isOutdated = (failure: unknown) =>
 
 /** Gives or withdraws one consent, with what follows from it on this phone. */
 export function useConsentChange(consent: ConsentRead) {
-  const { t } = useTranslation(['auth', 'errors']);
+  const { t } = useTranslation(['profile', 'errors']);
   /** What is on its way to the API: given, withdrawn, or nothing. */
   const [sending, setSending] = useState<boolean | null>(null);
   const { submit, error } = useIdempotentMutation((change: Change, request) =>
     apply(consent, change, request),
   );
-  const message = isOutdated(error) ? 'auth:privacy.textsChanged' : problemMessageKey(error);
+  const message = isOutdated(error) ? 'profile:consents.textsChanged' : problemMessageKey(error);
   return {
     sending,
     error: error === null ? null : t(message),
@@ -52,17 +52,19 @@ async function apply(
   const member = currentMember();
   if (kind === 'analytics' && !active) stopMeasuring();
 
-  let answer: ConsentRead;
-  if (active) {
-    answer = await grantConsent(kind, { version }, request).catch(async (failure: unknown) => {
+  const answer = await send(consent, { active, version }, request).catch(
+    async (failure: unknown) => {
       // The screen gets the new text, and the member decides once more.
       if (isOutdated(failure)) await resolveSession();
+      // Perhaps it was done and only the answer was lost: `/me` knows. Not after an opt-out of
+      // the analytics, which holds on this phone whatever `/me` still says.
+      else if (consent.required) {
+        forgetAnswers();
+        void resolveSession();
+      }
       throw failure;
-    });
-  } else {
-    await withdrawConsent(kind, request);
-    answer = { ...consent, active: false, revoked_at: new Date().toISOString() };
-  }
+    },
+  );
 
   if (kind === 'church_membership' && !active) {
     await leaveApp(member);
@@ -75,6 +77,16 @@ async function apply(
   if (consent.required) forgetAnswers();
   // Also decides whether anything may be measured now.
   await resolveSession();
+}
+
+async function send(
+  consent: ConsentRead,
+  { active, version }: Change,
+  request: RequestInit,
+): Promise<ConsentRead> {
+  if (active) return grantConsent(consent.kind, { version }, request);
+  await withdrawConsent(consent.kind, request);
+  return { ...consent, active: false, revoked_at: new Date().toISOString() };
 }
 
 /** At once, also when the API cannot be told: then `/me` decides again at the next start. */

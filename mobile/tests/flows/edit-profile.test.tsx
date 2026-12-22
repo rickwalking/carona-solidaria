@@ -126,6 +126,18 @@ describe('S-64', () => {
     expect(screen.queryByText(/^Algo deu errado/)).toBeNull();
   });
 
+  it('sends a field again when a lost answer leaves open what the API has', async () => {
+    saves(() => HttpResponse.error());
+    await retype(name(), 'Maria Souza');
+    await press('Salvar');
+    expect(await screen.findByText(/^Sem conexão com a internet/)).toBeOnTheScreen();
+    saves();
+    await retype(name(), 'Maria Silva');
+    await press('Salvar');
+    expect(await screen.findByText('Dados salvos.')).toBeOnTheScreen();
+    expect(sent).toEqual([{ name: 'Maria Souza' }, { name: 'Maria Silva' }]);
+  });
+
   it('follows an account that another phone deleted', async () => {
     saves(() => {
       server.use(meHandler('deletion_requested'));

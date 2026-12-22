@@ -32,6 +32,7 @@
     "withdrawn": "Retirado em {{date}}",
     "missing": "Ainda não aceito",
     "blocked": "Você não pode usar o app até aceitar de novo.",
+    "textsChanged": "Os textos mudaram. Leia de novo antes de aceitar.",
     "give": "Dar consentimento de novo",
     "withdraw": "Retirar",
     "location": {
@@ -52,6 +53,7 @@
   },
   "export": {
     "action": "Baixar meus dados",
+    "busy": "Preparando o arquivo",
     "note": "O arquivo tem seus dados pessoais. Guarde em lugar seguro.",
     "fileName": "meus-dados-{{date}}.json",
     "shareError": "Não conseguimos compartilhar o arquivo. Tente de novo."

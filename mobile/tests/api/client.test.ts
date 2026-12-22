@@ -213,7 +213,7 @@ describe('session handling', () => {
     expect(calls.refresh).toBe(0);
   });
 
-  it('asks for a new status on 403 member-not-approved, and only then', async () => {
+  it('asks for a new status when a 403 says that it changed, and only then', async () => {
     server.use(
       http.get(url(EVENTS), () => problem(403, 'https://api.test/problems/member-not-approved')),
       http.get(url('/api/v1/other'), () => problem(403, 'forbidden')),
@@ -224,6 +224,9 @@ describe('session handling', () => {
     expect(useSessionStore.getState().revalidations).toBe(0);
     await expect(apiFetch(EVENTS)).rejects.toMatchObject({ type: 'member-not-approved' });
     expect(useSessionStore.getState().revalidations).toBe(1);
+    server.use(http.get(url(EVENTS), () => problem(403, 'consent-required')));
+    await expect(apiFetch(EVENTS)).rejects.toMatchObject({ type: 'consent-required' });
+    expect(useSessionStore.getState().revalidations).toBe(2);
   });
 
   it('keeps tokens in secure storage only', async () => {

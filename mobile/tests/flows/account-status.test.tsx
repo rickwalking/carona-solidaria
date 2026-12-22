@@ -19,6 +19,7 @@ import {
   url,
 } from '../support/server';
 import { signedInAs } from '../support/session';
+import { readStep } from '../support/time';
 import { loadUiFirst } from '../support/ui';
 
 // Whole flows, measured for coverage on a busy machine.
@@ -103,6 +104,7 @@ describe('S-20, waiting for approval', () => {
     await press('Excluir meu cadastro');
     await heading('Excluir minha conta');
     await press('Continuar');
+    await readStep();
     await press('Excluir minha conta');
     await heading('Carona Solidária');
     expect(deleted).toHaveBeenCalledTimes(1);

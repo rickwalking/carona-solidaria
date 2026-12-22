@@ -8,6 +8,7 @@ import type { EventRides } from '@/api/generated/model';
 import { booking, event, offer, request, ridesFor } from '../support/rides';
 import { problem, server, url } from '../support/server';
 import { signedInAs } from '../support/session';
+import { readStep, settle } from '../support/time';
 import { loadUiFirst } from '../support/ui';
 
 // Whole flows, measured for coverage on a busy machine.
@@ -19,10 +20,19 @@ const heading = (name: string) => screen.findByRole('header', { name });
 const press = (name: string) => user.press(screen.getByRole('button', { name }));
 
 const [first, second] = [event(1, '2027-01-10'), event(2, '2027-01-17')];
-const rides = (...items: EventRides[]) =>
+const list = (coming: EventRides[], past: EventRides[] = []) =>
   server.use(
-    http.get(url('/api/v1/me/rides'), () => HttpResponse.json({ items, next_cursor: null })),
+    http.get(url('/api/v1/me/rides'), ({ request: sent }) => {
+      const items = new URL(sent.url).searchParams.get('past') === 'true' ? past : coming;
+      return HttpResponse.json({ items, next_cursor: null });
+    }),
   );
+const rides = (...items: EventRides[]) => list(items);
+
+async function confirm(): Promise<void> {
+  await readStep();
+  await press('Excluir minha conta');
+}
 
 async function open(): Promise<void> {
   await signedInAs('approved');
@@ -66,10 +76,42 @@ it.each([
   expect(screen.queryAllByText(/ainda sem resposta/)).toHaveLength(unanswered ? 1 : 0);
 });
 
+it('counts a way back that is still to come after the event, and nothing older', async () => {
+  const hoursAgo = (n: number) => new Date(Date.now() - n * 3_600_000).toISOString();
+  const ended = (n: number, hours: number) => ({
+    ...event(n, '2027-01-10'),
+    ends_at: hoursAgo(hours),
+  });
+  list(
+    [],
+    [
+      ridesFor(ended(1, 2), { offers: [offer({ direction: 'from_event' })] }),
+      ridesFor(ended(2, 3), { offers: [offer({ direction: 'to_event' })] }),
+      ridesFor(ended(3, 30), { bookings: [booking({ direction: 'from_event' })] }),
+      ridesFor({ ...ended(4, 1), is_active: false }, { offers: [offer()] }),
+    ],
+  );
+  await open();
+  expect(await screen.findByText(/^Sua carona marcada será cancelada/)).toBeOnTheScreen();
+});
+
 it('still says that rides are cancelled when they cannot be counted', async () => {
   server.use(http.get(url('/api/v1/me/rides'), () => problem(403, 'consent-required')));
   await open();
   expect(screen.getByText(/^Suas caronas marcadas serão canceladas/)).toBeOnTheScreen();
+});
+
+it('does not take a double tap on the first step for a yes', async () => {
+  const deleted = jest.fn(() => new HttpResponse(null, { status: 204 }));
+  server.use(http.delete(url('/api/v1/me'), deleted));
+  await open();
+  await press('Continuar');
+  await press('Excluir minha conta');
+  await settle();
+  expect(deleted).not.toHaveBeenCalled();
+  await confirm();
+  await heading('Carona Solidária');
+  expect(deleted).toHaveBeenCalledTimes(1);
 });
 
 it('deletes once, signs out and says so at sign-in', async () => {
@@ -78,7 +120,7 @@ it('deletes once, signs out and says so at sign-in', async () => {
   await open();
   await press('Continuar');
   expect(deleted).not.toHaveBeenCalled();
-  await press('Excluir minha conta');
+  await confirm();
   await heading('Carona Solidária');
   expect(deleted).toHaveBeenCalledTimes(1);
   expect(screen.getByRole('alert')).toHaveTextContent('Sua conta foi excluída.');
@@ -95,10 +137,10 @@ it('tries again with the same key after a lost answer', async () => {
   );
   await open();
   await press('Continuar');
-  await press('Excluir minha conta');
+  await confirm();
   expect(await screen.findByText(/^Sem conexão com a internet/)).toBeOnTheScreen();
   answer = () => new HttpResponse(null, { status: 204 });
-  await press('Excluir minha conta');
+  await confirm();
   await heading('Carona Solidária');
   expect(keys).toHaveLength(2);
   expect(keys[0]).toBe(keys[1]);

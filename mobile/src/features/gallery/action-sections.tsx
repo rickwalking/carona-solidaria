@@ -86,6 +86,12 @@ export function ActionSections() {
           <LineAction label={t('actions.whatsapp')} role="link" onPress={nothing} />
           <LineAction label={t('actions.cancel')} quiet onPress={nothing} />
           <LineAction label={t('actions.cancel')} busy onPress={nothing} />
+          <LineAction
+            label={t('actions.cancel')}
+            busy
+            busyLabel={t('actions.preparing')}
+            onPress={nothing}
+          />
         </Shelf>
         <LineAction label={t('actions.cancel')} quiet error={t('error')} onPress={nothing} />
       </Section>

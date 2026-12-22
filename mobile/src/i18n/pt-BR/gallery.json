@@ -58,6 +58,7 @@
     "whatsapp": "WhatsApp",
     "cancel": "Cancelar reserva",
     "change": "Mudar",
+    "preparing": "Preparando o arquivo",
     "respond": "Responder"
   },
   "error": "Algo deu errado do nosso lado. Tente de novo em alguns minutos.",
