@@ -18,11 +18,15 @@ function configure(): void {
   });
 }
 
-/**
- * The SDK remembers the account, and gives a token of that account that can be an hour old.
- * The API refuses old ones, and the next person on this phone must be able to choose.
- */
+/** The SDK remembers the account, and the next person on this phone must be able to choose. */
 const forget = () => GoogleSignin.signOut().catch(() => undefined);
+
+/**
+ * Android gives the same token again for an hour, also after signing out, and the API takes none
+ * older than 5 minutes. Without this, whoever signs out could not come back in that time.
+ */
+const forgetToken = (idToken: string) =>
+  GoogleSignin.clearCachedAccessToken(idToken).catch(() => undefined);
 
 export async function askGoogle(createNonce: CreateNonce): Promise<ProviderAnswer | null> {
   configure();
@@ -36,6 +40,7 @@ export async function askGoogle(createNonce: CreateNonce): Promise<ProviderAnswe
   await forget();
   const { idToken, user } = answer.data;
   if (idToken === null) throw new SignInUnavailableError();
+  if (Platform.OS === 'android') await forgetToken(idToken);
   return {
     credentials: {
       provider: 'google',

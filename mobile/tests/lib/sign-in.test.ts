@@ -90,6 +90,31 @@ describe('Google', () => {
     expect(forgets[1]).toBeGreaterThan(order);
   });
 
+  it('asks for a new token when somebody comes back on Android', async () => {
+    onAndroid();
+    // As Play Services do it: the same token until it is cleared, also after signing out.
+    const issued = ['first', 'second'];
+    const answer = async () => googleAnswer(issued[0]);
+    google.signIn.mockImplementationOnce(answer).mockImplementationOnce(answer);
+    google.clearCachedAccessToken.mockImplementationOnce(async (token) => {
+      if (token === issued[0]) issued.shift();
+      return null;
+    });
+    await signInWith('google', onName);
+    await signInWith('google', onName);
+    expect(bodies).toEqual(
+      ['first', 'second'].map((id_token) => ({ provider: 'google', id_token })),
+    );
+  });
+
+  it('signs in on Android also when the token cannot be cleared', async () => {
+    onAndroid();
+    google.signIn.mockResolvedValueOnce(googleAnswer());
+    google.clearCachedAccessToken.mockRejectedValueOnce(new Error('maria@example.org'));
+    await signInWith('google', onName);
+    expect(bodies).toEqual([{ provider: 'google', id_token: 'google-id' }]);
+  });
+
   it('does nothing when the member closes the window', async () => {
     await signInWith('google', onName);
     expect(onName).not.toHaveBeenCalled();
