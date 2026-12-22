@@ -8,6 +8,7 @@ import { ApiProblem, NetworkError, problemMessageKey } from '@/api/problem';
 import { useIdempotentMutation } from '@/api/use-idempotent-mutation';
 import { setAnalyticsAllowed } from '@/lib/analytics';
 import { queryClient } from '@/lib/query/client';
+import { withdrawMembership } from '@/lib/session/account';
 import { resolveSession } from '@/lib/session/boot';
 import { useSessionStore } from '@/lib/session/store';
 
@@ -85,7 +86,8 @@ async function send(
   request: RequestInit,
 ): Promise<ConsentRead> {
   if (active) return grantConsent(consent.kind, { version }, request);
-  await withdrawConsent(consent.kind, request);
+  if (consent.kind === 'church_membership') await withdrawMembership(request);
+  else await withdrawConsent(consent.kind, request);
   return { ...consent, active: false, revoked_at: new Date().toISOString() };
 }
 

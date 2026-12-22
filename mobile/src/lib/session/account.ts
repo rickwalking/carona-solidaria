@@ -3,7 +3,7 @@ import {
   signOut as revokeSession,
   type SignInWithSsoMutationBody,
 } from '@/api/generated/endpoints/auth/auth';
-import { deleteMe, restoreMe } from '@/api/generated/endpoints/me/me';
+import { deleteMe, restoreMe, withdrawConsent } from '@/api/generated/endpoints/me/me';
 import { SignInWithSsoResponse } from '@/api/generated/zod/auth/auth.zod';
 import { NetworkError } from '@/api/problem';
 import { openDevice, removeDevice } from '@/lib/notifications/device';
@@ -78,6 +78,21 @@ export async function deleteAccount(request: RequestInit): Promise<void> {
     throw error;
   }
   await leave('deleted', startedAt);
+}
+
+/**
+ * Withdraws the consent that the account rests on. The server suspends it and ends every session,
+ * but keeps the push token, so that goes first. If the account stays, so do its pushes.
+ */
+export async function withdrawMembership(request: RequestInit): Promise<void> {
+  await atMost(DEVICE_PATIENCE_MS, removeDevice());
+  try {
+    await withdrawConsent('church_membership', request);
+  } catch (error) {
+    // Perhaps only the answer was lost: `/me` knows, and only an approved member registers.
+    void resolveSession().then(openDevice);
+    throw error;
+  }
 }
 
 /** Cancels the deletion. The account gets the status it had before. */

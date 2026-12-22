@@ -3,6 +3,7 @@ import { useMemo, type ComponentProps } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useUnreadCount } from '@/features/inbox';
+import { usePushDenied } from '@/lib/notifications';
 import { useSessionStore } from '@/lib/session/store';
 import { TabBar, tileOfMember, type TabItem } from '@/ui';
 
@@ -13,6 +14,11 @@ export function MainTabBar({ state, emitter, navigateToTab, insets }: TabBarProp
   const { t } = useTranslation(['events', 'rides', 'inbox', 'profile']);
   const memberId = useSessionStore((session) => session.memberId);
   const unread = useUnreadCount() ?? 0;
+  const pushDenied = usePushDenied();
+  // What is missing in the profile, in words. Each cause is one more entry here.
+  const profileNotes = [pushDenied && t('profile:tabNotes.notifications')]
+    .filter((note) => note !== false)
+    .join(', ');
   const items = useMemo<TabItem[]>(
     () => [
       { key: 'events/index', label: t('events:tab'), figure: 'events' },
@@ -24,9 +30,15 @@ export function MainTabBar({ state, emitter, navigateToTab, insets }: TabBarProp
         badge: unread,
         badgeLabel: t('inbox:unread', { count: unread }),
       },
-      { key: 'profile/index', label: t('profile:tab'), figure: 'profile' },
+      {
+        key: 'profile/index',
+        label: t('profile:tab'),
+        figure: 'profile',
+        badge: profileNotes === '' ? 0 : 'mark',
+        badgeLabel: profileNotes,
+      },
     ],
-    [t, unread],
+    [t, unread, profileNotes],
   );
 
   const select = (name: string) => {

@@ -24,8 +24,9 @@ import { ICON_MAX_SCALE } from '@/ui/theme/theme';
 
 import { push, tokenFor } from '../support/push';
 import { event, id } from '../support/rides';
-import { meHandler, problem, server, url } from '../support/server';
+import { consents, meHandler, problem, server, url } from '../support/server';
 import { signedInAs } from '../support/session';
+import { readStep, settle } from '../support/time';
 import { cutTexts, loadUiFirst, setFontScale, smallTargets, topScreen } from '../support/ui';
 
 /** The native side of links: what started the app. */
@@ -366,6 +367,37 @@ describe('the device', () => {
     );
     await forgetDevice();
     await expect(AsyncStorage.getItem('push-registered.v1')).resolves.toBeNull();
+  });
+
+  it.each([
+    ['delete-account', ['Continuar', 'Excluir minha conta'], '/api/v1/me'],
+    [
+      'privacy-data',
+      ['Retirar: Participação na igreja', 'Continuar', 'Retirar e desativar minha conta'],
+      '/api/v1/me/consents/church_membership',
+    ],
+  ])('leaves the account before %s ends it', async (path, steps, call) => {
+    const required = ['terms', 'privacy', 'location', 'church_membership'];
+    push.set({ status: 'granted' });
+    await signedInAs('approved', { consents: consents(required) });
+    server.use(
+      http.delete(url(call), () => {
+        devices.push('the account ends');
+        server.use(meHandler('suspended', undefined, { suspension_reason: 'consent_withdrawn' }));
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    await open(`/settings/${path}`);
+    await waitFor(() => expect(devices).toHaveLength(1));
+    for (const name of steps) {
+      await screen.findByRole('button', { name });
+      await readStep();
+      await userEvent.press(screen.getByRole('button', { name }));
+    }
+    await waitFor(() => expect(devices).toHaveLength(3));
+    expect(devices.slice(1)).toEqual([`DELETE ${tokenFor('native-1')}`, 'the account ends']);
+    await settle();
+    expect(devices).toHaveLength(3);
   });
 
   it('has the two Android channels, with exactly these ids', async () => {

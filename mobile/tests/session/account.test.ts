@@ -7,7 +7,13 @@ import { getEnv } from '@/lib/config/env';
 import { openLink, usePendingLink } from '@/lib/linking';
 import { forgetDevice, openDevice } from '@/lib/notifications/device';
 import { queryClient } from '@/lib/query/client';
-import { deleteAccount, endSession, openSession, restoreAccount } from '@/lib/session/account';
+import {
+  deleteAccount,
+  endSession,
+  openSession,
+  restoreAccount,
+  withdrawMembership,
+} from '@/lib/session/account';
 import { resolveSession } from '@/lib/session/boot';
 import { readCachedMember } from '@/lib/session/member-cache';
 import { signOut } from '@/lib/session/sign-out';
@@ -283,6 +289,31 @@ describe('the push token of this phone', () => {
     jest.useRealTimers();
     expect(calls).toEqual(['logout a']);
     expect(state().status).toBe('anonymous');
+  });
+
+  it('is removed before the consent that the account rests on is withdrawn', async () => {
+    server.use(http.delete(url('/api/v1/me/consents/church_membership'), note('withdraw')));
+    await withdrawMembership({});
+    expect(calls).toEqual([REMOVED, 'withdraw a']);
+  });
+
+  it.each([
+    ['approved', 1],
+    ['suspended', 0],
+  ])('after a failed withdrawal follows the account: %s', async (status, times) => {
+    let registered = 0;
+    server.use(
+      http.delete(url('/api/v1/me/consents/church_membership'), () => problem(500)),
+      http.post(DEVICES, () => {
+        registered += 1;
+        return done();
+      }),
+      meHandler(status),
+    );
+    await expect(withdrawMembership({})).rejects.toThrow();
+    await resolveSession();
+    await waitFor(() => expect(state().status).toBe(status));
+    await waitFor(() => expect(registered).toBe(times));
   });
 
   it('comes back when the account was not deleted', async () => {

@@ -7,6 +7,7 @@ import type { LocationRead } from '@/api/generated/model';
 import { ProfileScreen, type ProfileLinks } from '@/features/profile';
 import { ICON_MAX_SCALE } from '@/ui/theme/theme';
 
+import { push } from '../support/push';
 import { configHandler, consents, meHandler, problem, server, url } from '../support/server';
 import { signedInAs } from '../support/session';
 import { cutTexts, loadUiFirst, setFontScale, smallTargets } from '../support/ui';
@@ -48,6 +49,7 @@ describe('S-60', () => {
     expect(names).toEqual([
       'Você, Maria Silva, (11) 98765-4321',
       'Sua região, Ainda não definida',
+      'Notificações',
       'Privacidade e dados',
       'Licenças',
       'Sair',
@@ -57,6 +59,7 @@ describe('S-60', () => {
 
   it.each([
     [/^Você/, 'Editar dados'],
+    ['Notificações', 'Notificações'],
     ['Privacidade e dados', 'Privacidade e dados'],
     ['Licenças', 'Licenças'],
     ['Excluir minha conta', 'Excluir minha conta'],
@@ -67,6 +70,19 @@ describe('S-60', () => {
     await heading(title);
     await press('Voltar');
     expect(await heading('Perfil')).toBeOnTheScreen();
+  });
+
+  it('says on the row and on the tab that the phone lets no notification through', async () => {
+    push.set({ status: 'denied', canAskAgain: false });
+    await open('/profile');
+    await heading('Perfil');
+    expect(
+      await screen.findByRole('tab', { name: 'Perfil, notificações desligadas' }),
+    ).toBeTruthy();
+    await press('Notificações, Desligadas nos Ajustes');
+    await heading('Notificações');
+    await press('Voltar');
+    await heading('Perfil');
   });
 
   it.each(['edit-profile', 'privacy-data', 'delete-account'])(
