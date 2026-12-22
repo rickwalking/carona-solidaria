@@ -48,7 +48,7 @@ stories:
     depends-on: [CS-004]
   CS-008:
     title: "Caronas core: offers, requests, bookings, nearby, privacy"
-    status: in-progress
+    status: review
     tier: T3
     epic: CS-000
     depends-on: [CS-007, CS-005]
