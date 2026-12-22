@@ -52,6 +52,7 @@ their checks; CS-023 completes the list and records the run on a preview build.
 | 9   | The logo of the church in light and dark, at most 96 x 48, next to a long church name                                                                                                                                                        | Android, iOS |                         |
 | 10  | Largest text of the phone (200%) on the four screens, also at the second step of both withdrawals                                                                                                                                            | Android, iOS |                         |
 | 11  | On a suspended test account "Baixar meus dados" stands between the contact and "Sair" and opens the share sheet with the complete file; pressing "Sair" while it loads opens no share sheet, also with a slow connection                     | Android, iOS |                         |
+| 12  | On a suspended test account "Excluir minha conta" stands after "Sair"; "Voltar" leads back; after deleting, S-10 says so, signing in again opens "Restaurar conta", and restoring leads to "Conta suspensa", not into the app                | Android, iOS |                         |
 
 ## Finding and booking a ride (CS-017)
 

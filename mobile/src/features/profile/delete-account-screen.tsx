@@ -12,7 +12,7 @@ import { ridesToCancel } from './rides-to-cancel';
 import { useGoBack } from './use-go-back';
 import { useSteady } from './use-steady';
 
-/** S-65, for every member who can delete: from the profile, S-20 and S-21. */
+/** S-65, for every member who can delete: from the profile, S-20, S-21 and S-22. */
 export function DeleteAccountScreen() {
   const { t } = useTranslation('account');
   const goBack = useGoBack('/');
