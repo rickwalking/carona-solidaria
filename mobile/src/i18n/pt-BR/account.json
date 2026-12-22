@@ -33,6 +33,11 @@
     "registration": "Excluir meu cadastro",
     "data": "Excluir meus dados",
     "consequence": "Sua conta é excluída agora. Você sai do app e ninguém mais vê seu nome. Todos os seus dados são apagados de vez em até 30 dias.",
+    "ridesUnknown": "Suas caronas marcadas serão canceladas e as outras pessoas serão avisadas.",
+    "rides_zero": "Você não tem caronas marcadas.",
+    "rides_one": "Sua carona marcada será cancelada e as outras pessoas serão avisadas.",
+    "rides_other": "Suas {{count}} caronas marcadas serão canceladas e as outras pessoas serão avisadas.",
+    "unanswered": "Seus pedidos ainda sem resposta também serão cancelados.",
     "restore": "Se mudar de ideia, entre de novo nesse prazo para restaurar a conta.",
     "cancel": "Cancelar",
     "action": "Excluir minha conta"

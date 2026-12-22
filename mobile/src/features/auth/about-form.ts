@@ -46,10 +46,15 @@ export function ageOf(birthDate: string, now = new Date()): number {
   return Number(today.slice(0, 4)) - Number(birthDate.slice(0, 4)) - (hadBirthday ? 0 : 1);
 }
 
+/** What a member can change later too (S-64). */
+export const contactFields = {
+  name: z.string().trim().pipe(CompleteOnboardingBody.shape.name),
+  phone: z.string().refine(isMobile),
+};
+
 export const aboutSchema = z
   .object({
-    name: z.string().trim().pipe(CompleteOnboardingBody.shape.name),
-    phone: z.string().refine(isMobile),
+    ...contactFields,
     day: z.string().refine(inRange(1, 31)),
     month: z.string().refine(inRange(1, 12)),
     year: z.string().refine((text) => inRange(OLDEST_YEAR, new Date().getFullYear())(text)),

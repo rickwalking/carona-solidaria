@@ -101,6 +101,7 @@ export function ListSections() {
       </Section>
       <Section title={t('sections.rows')}>
         <TextRow label={t('row.open')} detail={t('row.detail')} onPress={nothing} />
+        <TextRow tag label={t('row.region')} detail={t('row.missing')} onPress={nothing} />
         <TextRow label={t('row.plain')} detail={t('row.detail')} line={false} />
       </Section>
       <Section title={t('sections.map')}>

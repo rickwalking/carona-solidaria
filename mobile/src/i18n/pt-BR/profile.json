@@ -1,6 +1,61 @@
 {
   "tab": "Perfil",
   "title": "Perfil",
+  "you": "Você",
+  "region": {
+    "title": "Sua região",
+    "missing": "Ainda não definida",
+    "set_zero": "Definida. Você pode mudar de novo amanhã.",
+    "set_one": "Definida. Pode mudar mais {{count}} vez hoje.",
+    "set_other": "Definida. Pode mudar mais {{count}} vezes hoje."
+  },
+  "notifications": { "title": "Notificações", "denied": "Desligadas nos Ajustes" },
+  "blocked": "Pessoas bloqueadas",
+  "help": "Ajuda e contato da coordenação",
+  "signOut": { "question": "Quer sair do app neste celular?", "cancel": "Cancelar" },
+  "version": "Versão {{version}}",
+  "edit": {
+    "title": "Editar dados",
+    "phoneHelp": "A coordenação pode pedir para confirmar o novo número.",
+    "submit": "Salvar",
+    "saved": "Dados salvos."
+  },
+  "privacy": {
+    "title": "Privacidade e dados",
+    "missing": "Falta um consentimento",
+    "consents": "Seus consentimentos",
+    "data": "Seus dados",
+    "shared": "Contatos que você já compartilhou numa carona confirmada não podem ser apagados do celular da outra pessoa."
+  },
+  "consents": {
+    "given": "Aceito em {{date}}",
+    "withdrawn": "Retirado em {{date}}",
+    "missing": "Ainda não aceito",
+    "blocked": "Você não pode usar o app até aceitar de novo.",
+    "give": "Dar consentimento de novo",
+    "withdraw": "Retirar",
+    "location": {
+      "consequence": "Sem este consentimento, você não pode usar o app até aceitar de novo. Suas caronas marcadas não são canceladas.",
+      "confirm": "Retirar consentimento"
+    },
+    "church": {
+      "consequence": "Sua conta será desativada e suas caronas serão canceladas.",
+      "back": "Para voltar, dê o consentimento de novo e fale com a coordenação.",
+      "again": "Tem certeza? Ao retirar, sua conta é desativada agora e suas caronas são canceladas.",
+      "confirm": "Retirar e desativar minha conta"
+    }
+  },
+  "analytics": {
+    "off": "Ao desligar, o envio para e os dados de uso guardados neste celular são apagados.",
+    "isOn": "Ligado",
+    "isOff": "Desligado"
+  },
+  "export": {
+    "action": "Baixar meus dados",
+    "note": "O arquivo tem seus dados pessoais. Guarde em lugar seguro.",
+    "fileName": "meus-dados-{{date}}.json",
+    "shareError": "Não conseguimos compartilhar o arquivo. Tente de novo."
+  },
   "licenses": {
     "title": "Licenças",
     "body": "As fontes deste app são livres e seguem a licença abaixo."

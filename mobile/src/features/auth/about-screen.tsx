@@ -7,24 +7,10 @@ import { StyleSheet, View } from 'react-native';
 
 import { ErrorText, Heading, Message, Signpost, space, TextField, useTextScale } from '@/ui';
 
-import {
-  aboutSchema,
-  ageOf,
-  maskPhone,
-  MINIMUM_AGE,
-  toIsoDate,
-  type AboutForm,
-} from './about-form';
+import { aboutSchema, ageOf, MINIMUM_AGE, toIsoDate, type AboutForm } from './about-form';
+import { NameField, PhoneField } from './contact-fields';
 import { refuseUnderAge, useOnboardingDraft } from './onboarding-draft';
 import { StepScreen } from './step-screen';
-
-/** Which keyboard opens, and what the phone may fill in. */
-const NAME_INPUT = { autoComplete: 'name', textContentType: 'name' } as const;
-const PHONE_INPUT = {
-  inputMode: 'tel',
-  autoComplete: 'tel',
-  textContentType: 'telephoneNumber',
-} as const;
 
 /** S-11, step 1 of 3. Nothing leaves the phone here. */
 export function OnboardingAboutScreen() {
@@ -69,31 +55,16 @@ export function OnboardingAboutScreen() {
       <Controller
         control={control}
         name="name"
-        render={({ field: { ref, value, onChange, onBlur } }) => (
-          <TextField
-            ref={ref}
-            label={t('about.name')}
-            value={value}
-            onChangeText={onChange}
-            onBlur={onBlur}
-            error={errors.name && t('about.nameError')}
-            {...NAME_INPUT}
-          />
-        )}
+        render={({ field }) => <NameField field={field} invalid={errors.name !== undefined} />}
       />
       <Controller
         control={control}
         name="phone"
-        render={({ field: { ref, value, onChange, onBlur } }) => (
-          <TextField
-            ref={ref}
-            label={t('about.phone')}
+        render={({ field }) => (
+          <PhoneField
+            field={field}
+            invalid={errors.phone !== undefined}
             help={t('about.phoneHelp')}
-            value={value}
-            onChangeText={(text) => onChange(maskPhone(text))}
-            onBlur={onBlur}
-            error={errors.phone && t('about.phoneError')}
-            {...PHONE_INPUT}
           />
         )}
       />

@@ -23,6 +23,10 @@ const SCREENS: [title: string, status: string, path?: string][] = [
   ['Cadastro não aprovado', 'rejected'],
   ['Conta suspensa', 'suspended'],
   ['Restaurar conta', 'deletion_requested'],
+  ['Excluir minha conta', 'pending', '/delete-account'],
+  ['Editar dados', 'approved', '/settings/edit-profile'],
+  ['Privacidade e dados', 'approved', '/settings/privacy-data'],
+  ['Excluir minha conta', 'approved', '/settings/delete-account'],
 ];
 
 afterEach(() => {

@@ -105,11 +105,14 @@ export function Row({
 export function TextRow({
   label,
   detail,
+  tag = false,
   onPress,
   line,
 }: {
   label: string;
-  detail?: string;
+  detail?: string | undefined;
+  /** The cut tag of a notice: something here waits for the member. `detail` says what. */
+  tag?: boolean;
   onPress?: () => void;
   line?: boolean;
 }) {
@@ -124,6 +127,7 @@ export function TextRow({
         <AppText variant="strong">{label}</AppText>
         {detail !== undefined && <AppText>{detail}</AppText>}
       </View>
+      {tag && <Icon name="tag" height={28} />}
       {onPress && <Icon name="open" height={32} />}
     </Row>
   );

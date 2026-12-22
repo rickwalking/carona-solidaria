@@ -31,9 +31,9 @@ it('deletes the file when sharing fails', async () => {
 });
 
 it('deletes a file that could be written only in part', async () => {
-  jest.spyOn(fileSystem.File.prototype, 'write').mockImplementationOnce(async function (
-    this: { uri: string },
-  ) {
+  jest.spyOn(fileSystem.File.prototype, 'write').mockImplementationOnce(async function (this: {
+    uri: string;
+  }) {
     files.set(this.uri, '{"na');
     throw new Error('disk full');
   });
