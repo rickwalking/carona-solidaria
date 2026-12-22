@@ -50,6 +50,7 @@ from app.modules.caronas.service import (
     BookingParties,
     BookingStatus,
     Matches,
+    NoShowReported,
     Party,
     RideDirectory,
     RideInvited,
@@ -72,9 +73,12 @@ from app.modules.membership.service import (
     MemberDirectory,
     MemberOnboarded,
     MemberRejected,
+    MemberReported,
     MemberStatus,
     PersonalData,
+    ReturningMemberRecognized,
     RoleGranted,
+    SafetyService,
 )
 from app.modules.notifications.models import (
     MAX_ATTEMPTS,
@@ -104,6 +108,7 @@ from app.modules.notifications.schemas import (
     WaitingExport,
 )
 from app.shared.clock import Clock
+from app.shared.events import DomainEvent
 
 __all__ = ["PERSONAL_DATA", "NotificationTasks", "NotificationsService"]
 
@@ -302,6 +307,13 @@ class Courier:
         blocked = await self._members.blocked_pairs({i for pair in pairs for i in pair})
         bookings = {n.ref_id for n in notices if n.kind in STILL_TRUE}
         statuses = await self._rides.booking_statuses(bookings) if bookings else {}
+        # A ride is news only while its owner could be found by a search.
+        owners = {
+            n.counterpart_id
+            for n in notices
+            if n.counterpart_id and n.kind.category is Category.DISCOVERY
+        }
+        riders = await self._members.able_to_ride(owners) if owners else set()
 
         def is_allowed(notice: Notice) -> bool:
             member = members.get(notice.recipient_id)
@@ -314,6 +326,9 @@ class Courier:
             ):
                 return False
             if notice.counterpart_id and {notice.recipient_id, notice.counterpart_id} in blocked:
+                return False
+            # A digest no longer names its rides: each one was checked before.
+            if notice.counterpart_id and notice.counterpart_id in owners - riders:
                 return False
             if for_push and notice.kind.category is Category.DISCOVERY:
                 return member.preferences.discovery
@@ -408,6 +423,24 @@ class NotificationTasks:
     ) -> None:
         await self._tell_coordinators(session, event, NoticeKind.SEARCH_LIMIT_REACHED)
 
+    # Reports and no-shows are for coordinators only, and never for the one they are about
+    # (CS-010). The notice names the member, never the reporter or the count.
+
+    async def on_member_reported(self, session: AsyncSession, event: MemberReported) -> None:
+        reported = await SafetyService.on(session, self._clock).reported_in(event.report_id)
+        if reported is not None:
+            await self._tell_coordinators_about(
+                session, event, reported, NoticeKind.MEMBER_REPORTED
+            )
+
+    async def on_no_show_reported(self, session: AsyncSession, event: NoShowReported) -> None:
+        await self._tell_coordinators(session, event, NoticeKind.NO_SHOW_REPORTED)
+
+    async def on_returning_member_recognized(
+        self, session: AsyncSession, event: ReturningMemberRecognized
+    ) -> None:
+        await self._tell_coordinators(session, event, NoticeKind.RETURNING_MEMBER)
+
     async def on_member_approved(self, session: AsyncSession, event: MemberApproved) -> None:
         await self._tell_member(session, event, NoticeKind.MEMBER_APPROVED)
 
@@ -427,19 +460,29 @@ class NotificationTasks:
     async def _tell_coordinators(
         self,
         session: AsyncSession,
-        event: MemberOnboarded | DeletionStepFailed | SearchLimitReached,
+        event: MemberOnboarded
+        | DeletionStepFailed
+        | SearchLimitReached
+        | NoShowReported
+        | ReturningMemberRecognized,
         kind: NoticeKind,
     ) -> None:
+        await self._tell_coordinators_about(session, event, event.member_id, kind)
+
+    async def _tell_coordinators_about(
+        self, session: AsyncSession, event: DomainEvent, member_id: uuid.UUID, kind: NoticeKind
+    ) -> None:
+        """Every coordinator of the member's cohort but the member."""
         members = MemberDirectory.on(session)
-        member = (await members.recipients([event.member_id])).get(event.member_id)
+        member = (await members.recipients([member_id])).get(member_id)
         if member is None:
             return
         coordinators = await members.coordinators(is_test=member.is_test)
         await self._courier(session).tell(
             [
-                Notice(event.event_id, coordinator, kind, event.member_id, member.is_test)
+                Notice(event.event_id, coordinator, kind, member_id, member.is_test)
                 for coordinator in coordinators
-                if coordinator != event.member_id
+                if coordinator != member_id
             ]
         )
 
@@ -580,6 +623,10 @@ class NotificationTasks:
     ) -> None:
         if matches is None:
             return
+        if matches.owner_id not in await MemberDirectory.on(session).able_to_ride(
+            [matches.owner_id]
+        ):
+            return  # The search would not show the ride either.
         notices = [
             Notice(
                 source_id,

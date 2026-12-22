@@ -36,6 +36,7 @@ import type {
   OfferRead,
   OfferUpdate,
   Problem,
+  ReportCreate,
   RequestCreate,
   RequestRead,
   RevealRead,
@@ -330,6 +331,96 @@ export const useAcceptBooking = <TError = ErrorType<Problem>, TContext = unknown
 > => {
   return useMutation(getAcceptBookingMutationOptions(options), queryClient);
 };
+export const getBlockCounterpartUrl = (bookingId: string) => {
+  return `/api/v1/bookings/${bookingId}/block`;
+};
+
+/**
+ * Block the other party of any booking of the caller's, whatever its status. The two then
+ * never see each other's rides, and their bookings that are not over end. The other person
+ * is not told. Blocking again answers the same.
+ * @summary Block Counterpart
+ */
+export const blockCounterpart = async (
+  bookingId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<void> => {
+  return apiFetch<void>(getBlockCounterpartUrl(bookingId), {
+    ...options,
+    method: 'POST',
+  });
+};
+
+export const getBlockCounterpartMutationKey = () => ['blockCounterpart'] as const;
+
+export const getBlockCounterpartMutationOptions = <
+  TError = ErrorType<Problem>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof blockCounterpart>>,
+    TError,
+    BlockCounterpartMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof blockCounterpart>>,
+  TError,
+  BlockCounterpartMutationVariables,
+  TContext
+> => {
+  const mutationKey = getBlockCounterpartMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof blockCounterpart>>,
+    BlockCounterpartMutationVariables
+  > = (props) => {
+    const { bookingId } = props ?? {};
+
+    return blockCounterpart(bookingId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type BlockCounterpartMutationResult = NonNullable<
+  Awaited<ReturnType<typeof blockCounterpart>>
+>;
+
+export type BlockCounterpartMutationError = ErrorType<Problem>;
+export type BlockCounterpartMutationVariables = { bookingId: string };
+
+/**
+ * Block the other party of any booking of the caller's, whatever its status. The two then
+ * never see each other's rides, and their bookings that are not over end. The other person
+ * is not told. Blocking again answers the same.
+ * @summary Block Counterpart
+ */
+export const useBlockCounterpart = <TError = ErrorType<Problem>, TContext = unknown>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof blockCounterpart>>,
+      TError,
+      BlockCounterpartMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof blockCounterpart>>,
+  TError,
+  BlockCounterpartMutationVariables,
+  TContext
+> => {
+  return useMutation(getBlockCounterpartMutationOptions(options), queryClient);
+};
 export const getCancelBookingUrl = (bookingId: string) => {
   return `/api/v1/bookings/${bookingId}/cancel`;
 };
@@ -505,6 +596,185 @@ export const useDeclineBooking = <TError = ErrorType<Problem>, TContext = unknow
   TContext
 > => {
   return useMutation(getDeclineBookingMutationOptions(options), queryClient);
+};
+export const getMarkNoShowUrl = (bookingId: string) => {
+  return `/api/v1/bookings/${bookingId}/no-show`;
+};
+
+/**
+ * Say that the other party of an accepted booking did not come: from its departure until
+ * 24 h after the event ends. One mark per booking, by either party; the answer is the same
+ * when there is one already. Only coordinators see the marks.
+ * @summary Mark No Show
+ */
+export const markNoShow = async (
+  bookingId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<void> => {
+  return apiFetch<void>(getMarkNoShowUrl(bookingId), {
+    ...options,
+    method: 'POST',
+  });
+};
+
+export const getMarkNoShowMutationKey = () => ['markNoShow'] as const;
+
+export const getMarkNoShowMutationOptions = <
+  TError = ErrorType<Problem>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof markNoShow>>,
+    TError,
+    MarkNoShowMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof markNoShow>>,
+  TError,
+  MarkNoShowMutationVariables,
+  TContext
+> => {
+  const mutationKey = getMarkNoShowMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof markNoShow>>,
+    MarkNoShowMutationVariables
+  > = (props) => {
+    const { bookingId } = props ?? {};
+
+    return markNoShow(bookingId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type MarkNoShowMutationResult = NonNullable<Awaited<ReturnType<typeof markNoShow>>>;
+
+export type MarkNoShowMutationError = ErrorType<Problem>;
+export type MarkNoShowMutationVariables = { bookingId: string };
+
+/**
+ * Say that the other party of an accepted booking did not come: from its departure until
+ * 24 h after the event ends. One mark per booking, by either party; the answer is the same
+ * when there is one already. Only coordinators see the marks.
+ * @summary Mark No Show
+ */
+export const useMarkNoShow = <TError = ErrorType<Problem>, TContext = unknown>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof markNoShow>>,
+      TError,
+      MarkNoShowMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof markNoShow>>,
+  TError,
+  MarkNoShowMutationVariables,
+  TContext
+> => {
+  return useMutation(getMarkNoShowMutationOptions(options), queryClient);
+};
+export const getReportCounterpartUrl = (bookingId: string) => {
+  return `/api/v1/bookings/${bookingId}/reports`;
+};
+
+/**
+ * Report the other party of any booking of the caller's to the coordinators. Only they
+ * read it; the other person is not told.
+ * @summary Report Counterpart
+ */
+export const reportCounterpart = async (
+  bookingId: string,
+  reportCreate: ReportCreate,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<void> => {
+  return apiFetch<void>(getReportCounterpartUrl(bookingId), {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(reportCreate),
+  });
+};
+
+export const getReportCounterpartMutationKey = () => ['reportCounterpart'] as const;
+
+export const getReportCounterpartMutationOptions = <
+  TError = ErrorType<Problem>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof reportCounterpart>>,
+    TError,
+    ReportCounterpartMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof reportCounterpart>>,
+  TError,
+  ReportCounterpartMutationVariables,
+  TContext
+> => {
+  const mutationKey = getReportCounterpartMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof reportCounterpart>>,
+    ReportCounterpartMutationVariables
+  > = (props) => {
+    const { bookingId, data } = props ?? {};
+
+    return reportCounterpart(bookingId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ReportCounterpartMutationResult = NonNullable<
+  Awaited<ReturnType<typeof reportCounterpart>>
+>;
+export type ReportCounterpartMutationBody = ReportCreate;
+export type ReportCounterpartMutationError = ErrorType<Problem>;
+export type ReportCounterpartMutationVariables = { bookingId: string; data: ReportCreate };
+
+/**
+ * Report the other party of any booking of the caller's to the coordinators. Only they
+ * read it; the other person is not told.
+ * @summary Report Counterpart
+ */
+export const useReportCounterpart = <TError = ErrorType<Problem>, TContext = unknown>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof reportCounterpart>>,
+      TError,
+      ReportCounterpartMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof reportCounterpart>>,
+  TError,
+  ReportCounterpartMutationVariables,
+  TContext
+> => {
+  return useMutation(getReportCounterpartMutationOptions(options), queryClient);
 };
 export const getRevealBookingUrl = (bookingId: string) => {
   return `/api/v1/bookings/${bookingId}/reveal`;

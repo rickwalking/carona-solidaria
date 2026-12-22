@@ -320,6 +320,11 @@ class MemberDirectory:
                 return MemberContact(member.name, member.phone)
         return None
 
+    async def able_to_ride(self, member_ids: Collection[uuid.UUID]) -> set[uuid.UUID]:
+        """Those approved and with every required consent, as the nearby search shows them."""
+        members = await self._repository.list_members(member_ids)
+        return {m.id for m in members if _to_ride_member(m).can_ride}
+
     async def _visible(
         self, viewer_id: uuid.UUID, member_ids: Collection[uuid.UUID]
     ) -> list[Member]:
@@ -453,6 +458,11 @@ class SafetyService:
         )
         self._repository.add_report(report)
         await self._repository.publish(report.pull_events())
+
+    async def reported_in(self, report_id: uuid.UUID) -> uuid.UUID | None:
+        """Who a report is about, for the coordinators' notice. Nothing else of it."""
+        report = await self._repository.get_report(report_id)
+        return None if report is None else report.reported_id
 
     # --- coordinators (the admin console) ------------------------------------------------
 

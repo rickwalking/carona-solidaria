@@ -165,6 +165,18 @@ export const AcceptBookingResponse = zod
   .describe('A booking as one of its two parties sees it.');
 
 /**
+ * Block the other party of any booking of the caller's, whatever its status. The two then
+ * never see each other's rides, and their bookings that are not over end. The other person
+ * is not told. Blocking again answers the same.
+ * @summary Block Counterpart
+ */
+export const BlockCounterpartParams = zod.object({
+  booking_id: zod.uuid(),
+});
+
+export const BlockCounterpartResponse = zod.void();
+
+/**
  * Leave a pending or accepted booking, as either party.
  *
  * Possible until 24 h after the event has ended if there is a way back.
@@ -325,6 +337,53 @@ export const DeclineBookingResponse = zod
     ]),
   })
   .describe('A booking as one of its two parties sees it.');
+
+/**
+ * Say that the other party of an accepted booking did not come: from its departure until
+ * 24 h after the event ends. One mark per booking, by either party; the answer is the same
+ * when there is one already. Only coordinators see the marks.
+ * @summary Mark No Show
+ */
+export const MarkNoShowParams = zod.object({
+  booking_id: zod.uuid(),
+});
+
+export const MarkNoShowResponse = zod.void();
+
+/**
+ * Report the other party of any booking of the caller's to the coordinators. Only they
+ * read it; the other person is not told.
+ * @summary Report Counterpart
+ */
+export const ReportCounterpartParams = zod.object({
+  booking_id: zod.uuid(),
+});
+
+export const reportCounterpartBodyDetailsOneMin = 1;
+export const reportCounterpartBodyDetailsOneMax = 1000;
+
+export const reportCounterpartBodyDetailsOneRegExp = new RegExp(
+  '^[^\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f]+$',
+);
+
+export const ReportCounterpartBody = zod
+  .object({
+    details: zod
+      .union([
+        zod
+          .string()
+          .min(reportCounterpartBodyDetailsOneMin)
+          .max(reportCounterpartBodyDetailsOneMax)
+          .regex(reportCounterpartBodyDetailsOneRegExp),
+        zod.null(),
+      ])
+      .optional()
+      .describe("What happened, in the member's words."),
+    reason: zod.enum(['safety', 'harassment', 'no_show', 'inappropriate', 'other']),
+  })
+  .describe('About the other party of a booking. Only coordinators read it.');
+
+export const ReportCounterpartResponse = zod.void();
 
 /**
  * The other party's contact, and for the driver the exact pickup point.
@@ -533,6 +592,7 @@ export const CreateOfferResponse = zod
     event_id: zod.uuid(),
     id: zod.uuid(),
     notes: zod.union([zod.string(), zod.null()]),
+    notes_hidden: zod.boolean().describe('A coordinator hid the notes from other members.'),
     origin_area_point: zod
       .object({
         lat: zod.number(),
@@ -714,6 +774,7 @@ export const CreateRequestResponse = zod
     event_id: zod.uuid(),
     id: zod.uuid(),
     notes: zod.union([zod.string(), zod.null()]),
+    notes_hidden: zod.boolean().describe('A coordinator hid the notes from other members.'),
     pickup_area_point: zod
       .object({
         lat: zod.number(),
@@ -1100,6 +1161,9 @@ export const ListMyRidesResponse = zod
                 event_id: zod.uuid(),
                 id: zod.uuid(),
                 notes: zod.union([zod.string(), zod.null()]),
+                notes_hidden: zod
+                  .boolean()
+                  .describe('A coordinator hid the notes from other members.'),
                 origin_area_point: zod
                   .object({
                     lat: zod.number(),
@@ -1129,6 +1193,9 @@ export const ListMyRidesResponse = zod
               event_id: zod.uuid(),
               id: zod.uuid(),
               notes: zod.union([zod.string(), zod.null()]),
+              notes_hidden: zod
+                .boolean()
+                .describe('A coordinator hid the notes from other members.'),
               pickup_area_point: zod
                 .object({
                   lat: zod.number(),
@@ -1333,6 +1400,7 @@ export const UpdateOfferResponse = zod
     event_id: zod.uuid(),
     id: zod.uuid(),
     notes: zod.union([zod.string(), zod.null()]),
+    notes_hidden: zod.boolean().describe('A coordinator hid the notes from other members.'),
     origin_area_point: zod
       .object({
         lat: zod.number(),

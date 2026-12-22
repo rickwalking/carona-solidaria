@@ -960,7 +960,8 @@ def _offer_to_public(offer: RideOffer, distance_m: float, driver: MemberCard) ->
         origin_area_point=AreaPoint.model_validate(offer.origin_area_point),
         distance_m=round_distance(distance_m),
         seats_left=offer.seats_total - offer.seats_taken,
-        notes=offer.notes,
+        # Never what a coordinator hid (CS-010).
+        notes=offer.public_notes,
     )
 
 
@@ -975,7 +976,7 @@ def _request_to_public(
         distance_m=round_distance(distance_m),
         seats_needed=request.seats_needed,
         accompanying_minors=request.accompanying_minors,
-        notes=request.notes,
+        notes=request.public_notes,
     )
 
 

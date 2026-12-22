@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 
 from app.modules.caronas.models import Booking
+from app.modules.caronas.service import NoShowReported
 from app.modules.events.repository import EventsRepository
 from app.modules.events.schemas import EventUpdate
 from app.modules.events.service import (
@@ -21,6 +22,7 @@ from app.modules.membership.service import (
     MemberApproved,
     MemberOnboarded,
     MemberRejected,
+    ReturningMemberRecognized,
 )
 from app.modules.notifications.models import Notice, NoticeKind
 from app.modules.notifications.service import Courier, Line
@@ -337,7 +339,16 @@ async def test_quiet_hours_hold_discovery_and_not_the_own_rides(
 
 
 @pytest.mark.parametrize(
-    "change", ["offer closed", "request closed", "blocked", "muted", "suspended"]
+    "change",
+    [
+        "offer closed",
+        "request closed",
+        "blocked",
+        "blocked by",
+        "muted",
+        "suspended",
+        "owner without consent",
+    ],
 )
 async def test_discovery_that_is_not_wanted_any_more(
     rides: Rides, notices: Notices, change: str
@@ -354,6 +365,13 @@ async def test_discovery_that_is_not_wanted_any_more(
             await rides.send("DELETE", f"/requests/{request}", passenger)
         case "blocked":
             await notices.block(passenger, driver)
+        case "blocked by":
+            await notices.block(driver, passenger)
+        case "owner without consent":
+            await rides.execute(
+                "UPDATE consents SET revoked_at = now() WHERE user_id = :id AND kind = 'location'",
+                id=driver.id,
+            )
         case "muted":
             await notices.change(passenger, notify_discovery=False)
         case "suspended":
@@ -361,6 +379,56 @@ async def test_discovery_that_is_not_wanted_any_more(
     await notices.run(notices.tasks.release_waiting)
     assert str(passenger.id) not in {member for member, _ in notices.pushed()}
     assert await notices.waiting() == []
+
+
+@pytest.mark.parametrize("kind", ["offer", "request"])
+async def test_a_ride_whose_owner_lacks_a_consent_is_not_announced(
+    rides: Rides, notices: Notices, kind: str
+) -> None:
+    """As the search, which does not show it either (follow-up of CS-008)."""
+    driver, passenger = await notices.member(), await notices.member()
+    owner = driver if kind == "offer" else passenger
+    if kind == "offer":
+        await rides.request(passenger)
+    else:
+        await rides.offer(driver)
+    await notices.forget_queue()
+    revoke = "UPDATE consents SET revoked_at = now() WHERE user_id = :id AND kind = 'location'"
+    await (rides.offer(driver) if kind == "offer" else rides.request(passenger))
+    await rides.execute(revoke, id=owner.id)
+    await notices.deliver()
+    assert await notices.waiting() == []
+
+
+async def test_coordinators_hear_of_reports_no_shows_and_returning_members(
+    rides: Rides, notices: Notices
+) -> None:
+    """Never the member they are about, also when that member is a coordinator (CS-010)."""
+    await notices.phone(rides.coordinator)
+    other = await notices.member()
+    await rides.execute("UPDATE users SET role = 'coordinator' WHERE id = :id", id=other.id)
+    driver, passenger = await notices.member(), await notices.member()
+    booking = await rides.accepted(driver, passenger, await rides.offer(driver))
+    assert (await rides.report(passenger, booking)).status_code == 204
+    await notices.deliver()
+    kinds = {(member, kind, ref) for member, kind, ref in await notices.inbox()}
+    expected = {(c.id, "member_reported", driver.id) for c in (rides.coordinator, other)}
+    assert expected <= kinds
+    # A report about a coordinator does not reach that coordinator.
+    with_other = await rides.accepted(
+        other, passenger, await rides.offer(other, direction="from_event"), direction="from_event"
+    )
+    assert (await rides.report(passenger, with_other)).status_code == 204
+    await notices.deliver()
+    about_other = {m for m, kind, ref in await notices.inbox() if ref == other.id}
+    assert about_other == {rides.coordinator.id}
+    await notices.publish(NoShowReported(member_id=driver.id, booking_id=uuid.UUID(booking)))
+    await notices.publish(ReturningMemberRecognized(member_id=passenger.id, tombstone_id=driver.id))
+    told = {(m, kind) for m, kind, _ in await notices.inbox()}
+    for kind in ("no_show_reported", "returning_member"):
+        assert {(rides.coordinator.id, kind), (other.id, kind)} <= told
+    safety = {"member_reported", "no_show_reported", "returning_member"}
+    assert not any(m in (driver.id, passenger.id) for m, kind in told if kind in safety)
 
 
 async def test_a_closed_offer_is_not_announced(rides: Rides, notices: Notices) -> None:

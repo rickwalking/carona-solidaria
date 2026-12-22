@@ -27,6 +27,18 @@
     "title": "Limite de buscas atingido",
     "body": "Uma pessoa já viu o máximo de participantes permitido em um evento. Confira no painel."
   },
+  "member_reported": {
+    "title": "Nova denúncia",
+    "body": "Um membro foi denunciado. Veja no painel."
+  },
+  "no_show_reported": {
+    "title": "Faltas repetidas",
+    "body": "Um membro foi marcado como ausente mais de uma vez. Veja no painel."
+  },
+  "returning_member": {
+    "title": "Conta de pessoa denunciada",
+    "body": "Uma pessoa denunciada voltou com uma conta nova. Veja no painel antes de aprovar."
+  },
   "seat_requested": {
     "title": "Novo pedido de lugar",
     "body": "Você recebeu um novo pedido de lugar."

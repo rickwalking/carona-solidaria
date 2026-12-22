@@ -72,10 +72,7 @@ class Notices:
         return member
 
     async def block(self, one: Member, other: Member) -> None:
-        # As the migration role: the application gets the grant with CS-010.
-        await self.server.execute_as_owner(
-            "INSERT INTO member_blocks VALUES (:one, :other, now())", one=one.id, other=other.id
-        )
+        await self.rides.block(one, other)
 
     async def change(self, member: Member, **columns: Any) -> None:
         changes = ", ".join(f"{column} = :{column}" for column in columns)
@@ -94,7 +91,7 @@ class Notices:
             rows = (await session.execute(text(query), {"id": 0 if again else self._handled})).all()
         for row in rows:
             self._handled = max(self._handled, row.msg_id)
-            if row.message["type"] != "MemberSuspended":
+            if row.message["type"] not in ("MemberSuspended", "MemberBlockedMember"):
                 await self.handle(row.message)
 
     async def forget_queue(self) -> None:
