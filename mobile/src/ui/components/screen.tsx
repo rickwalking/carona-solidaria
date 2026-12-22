@@ -31,6 +31,8 @@ interface HeaderProps {
   figure?: (size: number) => ReactNode;
   figureSize?: number;
   children?: ReactNode;
+  /** Under the title and the figure, over the whole width. */
+  below?: ReactNode;
 }
 
 const SMALL_FIGURE = 72;
@@ -39,7 +41,15 @@ const NO_FIGURE_ABOVE = 1.75;
 const ENDING_SEEN = 96;
 
 /** The one field at the top that says where you are. */
-export function Header({ title, onBack, onMore, figure, figureSize = 120, children }: HeaderProps) {
+export function Header({
+  title,
+  onBack,
+  onMore,
+  figure,
+  figureSize = 120,
+  children,
+  below,
+}: HeaderProps) {
   const { t } = useTranslation('ui');
   const { colors } = useTheme();
   const { top } = useSafeAreaInsets();
@@ -63,6 +73,7 @@ export function Header({ title, onBack, onMore, figure, figureSize = 120, childr
         </View>
         {figure && scale <= NO_FIGURE_ABOVE && figure(size)}
       </View>
+      {below}
       <HeaderEdge seed={title} />
     </View>
   );

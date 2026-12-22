@@ -1,1 +1,6 @@
-export { EventsScreen as default } from '@/features/events';
+import { EventsScreen } from '@/features/events';
+import { useNextRide } from '@/features/rides';
+
+export default function EventsRoute() {
+  return <EventsScreen nextRide={useNextRide()} />;
+}

@@ -2,19 +2,22 @@ import type { Tabs } from 'expo-router';
 import { useMemo, type ComponentProps } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useNow } from '@/features/events';
 import { useMyLocation } from '@/features/home-area';
 import { useUnreadCount } from '@/features/inbox';
+import { useToAnswer } from '@/features/rides';
 import { usePushDenied } from '@/lib/notifications';
 import { useSessionStore } from '@/lib/session/store';
 import { TabBar, tileOfMember, type TabItem } from '@/ui';
 
 type TabBarProps = Parameters<NonNullable<ComponentProps<typeof Tabs>['tabBar']>>[0];
 
-/** The four root screens. The other badges arrive with the stories that count things. */
+/** The four root screens, with what waits for the member on each. */
 export function MainTabBar({ state, emitter, navigateToTab, insets }: TabBarProps) {
   const { t } = useTranslation(['events', 'rides', 'inbox', 'profile']);
   const memberId = useSessionStore((session) => session.memberId);
   const unread = useUnreadCount() ?? 0;
+  const toAnswer = useToAnswer(useNow());
   const pushDenied = usePushDenied();
   // What is missing in the profile, in words. Each cause is one more entry here.
   const noRegion = useMyLocation().data?.area_point === null;
@@ -27,7 +30,13 @@ export function MainTabBar({ state, emitter, navigateToTab, insets }: TabBarProp
   const items = useMemo<TabItem[]>(
     () => [
       { key: 'events/index', label: t('events:tab'), figure: 'events' },
-      { key: 'my-rides/index', label: t('rides:tab'), figure: 'rides' },
+      {
+        key: 'my-rides/index',
+        label: t('rides:tab'),
+        figure: 'rides',
+        badge: toAnswer,
+        badgeLabel: t('rides:toAnswer', { count: toAnswer }),
+      },
       {
         key: 'inbox/index',
         label: t('inbox:tab'),
@@ -43,7 +52,7 @@ export function MainTabBar({ state, emitter, navigateToTab, insets }: TabBarProp
         badgeLabel: profileNotes,
       },
     ],
-    [t, unread, profileNotes],
+    [t, toAnswer, unread, profileNotes],
   );
 
   const select = (name: string) => {

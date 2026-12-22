@@ -209,12 +209,25 @@ describe('the list', () => {
 
   it('has a place for the next ride in the header', async () => {
     await renderRouter(
-      { index: () => <EventsScreen nextRide={<Text>próxima</Text>} /> },
+      {
+        index: () => (
+          <EventsScreen
+            nextRide={{
+              figure: (size) => <Text>{`figura ${size}`}</Text>,
+              figureSize: 144,
+              children: <Text>próxima</Text>,
+              below: <Text>detalhes</Text>,
+            }}
+          />
+        ),
+      },
       {
         wrapper: Queries,
       },
     );
-    expect(screen.getByText('próxima')).toBeOnTheScreen();
+    for (const text of ['figura 144', 'próxima', 'detalhes']) {
+      expect(screen.getByText(text)).toBeOnTheScreen();
+    }
   });
 });
 

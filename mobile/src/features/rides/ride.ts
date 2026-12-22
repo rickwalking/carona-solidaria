@@ -161,18 +161,20 @@ export const takesPassengers = (offer: OfferRead, now: Date): boolean =>
   offer.status === 'open' && isRunning(offer, now);
 
 /** Somebody asked me for a seat, and waits for my answer. */
-export const waitsForMe = (booking: BookingRead): boolean =>
+export const waitsForMe = (booking: Pick<BookingRead, 'status' | 'initiated_by'>): boolean =>
   booking.status === 'pending' && booking.initiated_by === 'passenger';
 
 /** The contact of the other person can be seen: a confirmed ride whose time has not passed. */
 export const hasContact = (
-  booking: BookingRead,
+  booking: Pick<BookingRead, 'status' | 'direction'>,
   event: Pick<CachedEvent, 'ends_at' | 'is_active'>,
   now: Date,
 ): boolean =>
   booking.status === 'accepted' && event.is_active && now < contactEndsAt(event, booking.direction);
 
-export const isInvitation = (booking: BookingRead): boolean =>
+export const isInvitation = (
+  booking: Pick<BookingRead, 'status' | 'initiated_by' | 'role'>,
+): boolean =>
   booking.status === 'pending' && booking.initiated_by === 'driver' && booking.role === 'passenger';
 
 export const isActive = ({ status }: BookingRead): boolean =>

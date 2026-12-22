@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
 
 import { allPages } from '@/api/all-pages';
@@ -11,9 +11,9 @@ import {
   listEvents,
   listMyRides,
 } from '@/api/generated/endpoints';
-import type { EventRides, EventRidesPage, Problem } from '@/api/generated/model';
+import type { EventRidesPage, Problem } from '@/api/generated/model';
 import { EVENTS_POLICY, RIDES_POLICY } from '@/lib/query/client';
-import type { CachedEvent } from '@/lib/query/persistence';
+import { isWhole, type CachedEvent, type CachedRidesPage } from '@/lib/query/persistence';
 
 const LIST = getListEventsQueryKey();
 
@@ -38,37 +38,53 @@ export const useEvents = () =>
     ...EVENTS_POLICY,
   });
 
-/** My offers, requests and bookings of the events to come, by event. */
-export const useMyRides = () =>
-  useQuery<EventRidesPage, LoadError>({
-    queryKey: getListMyRidesQueryKey(),
-    queryFn: ({ signal }) => allPages((page) => listMyRides(page, { signal })),
-    ...RIDES_POLICY,
-  });
+const COMING_RIDES = queryOptions<CachedRidesPage, LoadError>({
+  queryKey: getListMyRidesQueryKey(),
+  queryFn: ({ signal }) => allPages((page) => listMyRides(page, { signal })),
+  ...RIDES_POLICY,
+  // What the device kept is recent but has no details: it is loaded again.
+  staleTime: ({ state }) => (state.data && isWhole(state.data) ? RIDES_POLICY.staleTime : 0),
+});
+
+const wholeOnly = (page: CachedRidesPage): EventRidesPage | undefined =>
+  isWhole(page) ? page : undefined;
+
+/**
+ * My offers, requests and bookings of the events to come, by event. For screens that need the
+ * details of a ride: what was restored from the device does not count as data here.
+ */
+export const useMyRides = () => useQuery({ ...COMING_RIDES, select: wholeOnly });
+
+/** The same rides, for a list: also what the device kept, without the details. */
+export const useRideSummaries = () => useQuery(COMING_RIDES);
+
+const PAST_RIDES = queryOptions<EventRidesPage, LoadError>({
+  queryKey: getListMyRidesQueryKey({ past: true }),
+  queryFn: ({ signal }) => allPages((page) => listMyRides({ ...page, past: true }, { signal })),
+  ...RIDES_POLICY,
+});
+
+/** Of events that ended or were cancelled in the last 90 days, the latest first. Not stored. */
+export const usePastRides = () => useQuery(PAST_RIDES);
 
 /** People may still be on the way back this long after the event has ended. */
 const WAY_BACK_MS = 24 * 60 * 60_000;
 
+const waysBackOf = ({ items }: EventRidesPage) => {
+  const since = Date.now() - WAY_BACK_MS;
+  return items
+    .filter(({ event }) => event.is_active && new Date(event.ends_at).getTime() > since)
+    .map((rides) => ({
+      ...rides,
+      offers: rides.offers.filter(({ direction }) => direction !== 'to_event'),
+      bookings: rides.bookings.filter(({ direction }) => direction !== 'to_event'),
+      requests: rides.requests.filter(({ direction }) => direction !== 'to_event'),
+    }));
+};
+
 /** Of events that ended a moment ago, which `useMyRides` no longer has: the ways back. */
 export const useWaysBack = (enabled = true) =>
-  useQuery<EventRides[], LoadError>({
-    queryKey: [...getListMyRidesQueryKey({ past: true }), 'ways-back'],
-    queryFn: async ({ signal }) => {
-      // The latest events come first, so the first page has them.
-      const { items } = await listMyRides({ past: true, limit: 100 }, { signal });
-      const since = Date.now() - WAY_BACK_MS;
-      return items
-        .filter(({ event }) => event.is_active && new Date(event.ends_at).getTime() > since)
-        .map((rides) => ({
-          ...rides,
-          offers: rides.offers.filter(({ direction }) => direction !== 'to_event'),
-          bookings: rides.bookings.filter(({ direction }) => direction !== 'to_event'),
-          requests: rides.requests.filter(({ direction }) => direction !== 'to_event'),
-        }));
-    },
-    enabled,
-    ...RIDES_POLICY,
-  });
+  useQuery({ ...PAST_RIDES, enabled, select: waysBackOf });
 
 const eventId = z.uuid();
 /** The id can come from a link, so it may be anything. */

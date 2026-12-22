@@ -158,6 +158,7 @@ export function ListSections() {
           onBack={nothing}
           onMore={nothing}
           figure={(size) => <EventFigure kind="culto" size={size} on="header" />}
+          below={<LineAction label={t('actions.offer')} onPress={nothing} />}
         />
       </Section>
       <Section title={t('sections.tabs')}>

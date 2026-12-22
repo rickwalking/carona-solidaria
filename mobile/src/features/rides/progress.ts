@@ -12,7 +12,11 @@ export type Ending =
   | 'expiredInvitation';
 
 /** Why a booking ended before the ride, from the side of whoever reads it. */
-export function endingOf({ status, role, initiated_by }: BookingRead): Ending | null {
+export function endingOf({
+  status,
+  role,
+  initiated_by,
+}: Pick<BookingRead, 'status' | 'role' | 'initiated_by'>): Ending | null {
   switch (status) {
     case 'declined':
       // Whoever did not ask is the one who answered.
@@ -30,7 +34,10 @@ export function endingOf({ status, role, initiated_by }: BookingRead): Ending | 
 }
 
 /** The drawing of the two halves. `over`: the time of a confirmed ride has passed. */
-export function situationOf(booking: BookingRead, over: boolean): PairSituation {
+export function situationOf(
+  booking: Pick<BookingRead, 'status' | 'role' | 'initiated_by'>,
+  over: boolean,
+): PairSituation {
   if (booking.status === 'pending') {
     return booking.initiated_by === booking.role ? 'asked' : 'invited';
   }

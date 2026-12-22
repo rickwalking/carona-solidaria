@@ -103,6 +103,41 @@ function Driver({ contact }: { contact: RevealToPassenger }) {
   );
 }
 
+/**
+ * Only the two ways to reach the driver, next to the way to the booking: that page has the number,
+ * and says what is wrong when there is none.
+ */
+export function ReachDriver({ bookingId, open }: Omit<RevealedProps, 'children'>) {
+  const { t } = useTranslation('rides');
+  const online = useOnline();
+  const { data } = useReveal(bookingId, open);
+  const { open: go, failed } = useOpenAddress();
+  if (!open) return null;
+  if (!online) return <AppText color="onHeader">{t('booking.contactOffline')}</AppText>;
+  if (data?.role !== 'passenger') return null;
+  const onFailure = t('next.openFailed');
+  return (
+    <>
+      <LineAction
+        role="link"
+        label={t('booking.call')}
+        accessibilityLabel={t('manage.actionFor', { action: t('booking.call'), name: data.name })}
+        onPress={() => void go(callAddress(data.phone), onFailure)}
+      />
+      <LineAction
+        role="link"
+        label={t('booking.whatsapp')}
+        accessibilityLabel={t('manage.actionFor', {
+          action: t('booking.whatsapp'),
+          name: data.name,
+        })}
+        onPress={() => void go(chatAddress(data.phone), onFailure)}
+      />
+      {failed !== null && <ErrorText>{failed}</ErrorText>}
+    </>
+  );
+}
+
 const styles = StyleSheet.create({
   beside: { flexDirection: 'row', alignItems: 'center', gap: space.xl },
   grow: { flex: 1 },

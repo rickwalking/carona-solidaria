@@ -9,7 +9,7 @@ const MAX_READ_RETRIES = 2;
 /** Events change rarely; they stay readable for a day without a connection. */
 export const EVENTS_POLICY = { staleTime: 5 * 60_000, gcTime: CACHE_MAX_AGE };
 
-/** Rides change with every answer of somebody. Not stored on the device until CS-019. */
+/** Rides change with every answer of somebody. A summary of them is stored on the device. */
 export const RIDES_POLICY = { staleTime: 30_000, gcTime: CACHE_MAX_AGE };
 
 /** Offers near the member's region. They come from a location, so they are never stored. */
