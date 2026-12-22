@@ -14,7 +14,7 @@ import secrets
 import time
 import uuid
 from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from http import HTTPStatus
 from typing import Any, Protocol
@@ -46,7 +46,15 @@ from app.core.system.audit import (
     Change,
     record,
 )
-from app.modules.membership.events import ContinueDeletion, MemberSuspended
+from app.modules.membership.events import (
+    ContinueDeletion,
+    DeletionStepFailed,
+    MemberApproved,
+    MemberOnboarded,
+    MemberRejected,
+    MemberSuspended,
+    RoleGranted,
+)
 from app.modules.membership.models import (
     MAX_ADMINS,
     REQUIRED_CONSENTS,
@@ -61,9 +69,11 @@ from app.modules.membership.models import (
     Identity,
     InvalidMemberTransitionError,
     Member,
+    MemberBlock,
     MemberStatus,
     NotACoordinatorError,
     NotAnAdminError,
+    NotificationPreferences,
     PhoneNumber,
     RefreshToken,
     Role,
@@ -83,6 +93,8 @@ from app.modules.membership.schemas import (
     MemberReview,
     MemberRow,
     MemberUpdate,
+    NotificationPreferencesRead,
+    NotificationPreferencesUpdate,
     OnboardingCreate,
     SessionExport,
     SessionRead,
@@ -98,18 +110,24 @@ __all__ = [
     "ConsoleService",
     "ContinueDeletion",
     "CurrentMember",
+    "DeletionStepFailed",
     "DeletionTasks",
+    "MemberApproved",
     "MemberCard",
     "MemberDirectory",
     "MemberNotApprovedError",
     "MemberNotFoundError",
+    "MemberOnboarded",
+    "MemberRejected",
     "MemberStatus",
     "MemberSuspended",
     "MembershipService",
     "Operator",
     "PersonalData",
+    "Recipient",
     "RideMember",
     "Role",
+    "RoleGranted",
     "create_first_admin",
 ]
 
@@ -202,10 +220,25 @@ class RideMember:
             raise ConsentRequiredError
 
 
+@dataclass(frozen=True, slots=True)
+class Recipient:
+    """What decides whether a member gets a notice."""
+
+    status: MemberStatus
+    is_test: bool
+    preferences: NotificationPreferences
+
+
 class DirectoryRepository(Protocol):
     async def list_members(self, member_ids: Collection[uuid.UUID]) -> Sequence[Member]: ...
     async def lock_members(self, member_ids: Collection[uuid.UUID]) -> Sequence[Member]: ...
     async def has_block(self, one: uuid.UUID, other: uuid.UUID) -> bool: ...
+    async def lock_member(self, member_id: uuid.UUID) -> Member | None: ...
+    async def list_blocks(self, member_ids: Collection[uuid.UUID]) -> Sequence[MemberBlock]: ...
+    async def approved_ids(
+        self, *, is_test: bool, roles: Collection[Role] = tuple(Role)
+    ) -> Sequence[uuid.UUID]: ...
+    async def expiring_pending(self, now: datetime) -> Sequence[tuple[uuid.UUID, datetime]]: ...
 
 
 class MemberDirectory:
@@ -237,6 +270,38 @@ class MemberDirectory:
     async def are_blocked(self, one: uuid.UUID, other: uuid.UUID) -> bool:
         """Whether either one blocked the other. Call it with both of them locked."""
         return await self._repository.has_block(one, other)
+
+    async def lock_account(self, member_id: uuid.UUID) -> None:
+        """Before storing something for a member: a purge that runs meanwhile must see it."""
+        member = await self._repository.lock_member(member_id)
+        if member is None or member.status is MemberStatus.PURGED:
+            raise MemberNotFoundError
+
+    async def recipients(self, member_ids: Collection[uuid.UUID]) -> dict[uuid.UUID, Recipient]:
+        members = await self._repository.list_members(member_ids)
+        return {m.id: Recipient(m.status, m.is_test, m.notification_preferences) for m in members}
+
+    async def blocked_pairs(self, member_ids: Collection[uuid.UUID]) -> set[frozenset[uuid.UUID]]:
+        """The pairs among them where either one blocked the other."""
+        blocks = await self._repository.list_blocks(member_ids)
+        return {frozenset((block.blocker_id, block.blocked_id)) for block in blocks}
+
+    async def approved(self, *, is_test: bool) -> Sequence[uuid.UUID]:
+        """Every approved member of a cohort."""
+        return await self._repository.approved_ids(is_test=is_test)
+
+    async def coordinators(self, *, is_test: bool) -> Sequence[uuid.UUID]:
+        """The coordinators and admins of a cohort."""
+        roles = (Role.COORDINATOR, Role.ADMIN)
+        return await self._repository.approved_ids(is_test=is_test, roles=roles)
+
+    async def admins(self, *, is_test: bool) -> Sequence[uuid.UUID]:
+        return await self._repository.approved_ids(is_test=is_test, roles=(Role.ADMIN,))
+
+    async def expiring(self, now: datetime) -> Sequence[tuple[uuid.UUID, datetime]]:
+        """Who will be purged within 7 days unless somebody approves them, and since when
+        they wait."""
+        return await self._repository.expiring_pending(now)
 
 
 def hash_token(token: str) -> bytes:
@@ -376,6 +441,7 @@ class MembershipService:
         member.check_can_onboard(birth_date, now)
         await self._grant(member, {c.kind: c.version for c in data.consents}, now)
         member.onboard(data.name, PhoneNumber(data.phone), birth_date, now)
+        await self._repository.publish(member.pull_events())
         await self._repository.commit()
         return self._to_read(member)
 
@@ -384,6 +450,23 @@ class MembershipService:
         member.edit_profile(data.name, PhoneNumber(data.phone) if data.phone else None)
         await self._repository.commit()
         return self._to_read(member)
+
+    async def get_notification_preferences(
+        self, member_id: uuid.UUID
+    ) -> NotificationPreferencesRead:
+        member = await self._repository.get_member(member_id)
+        if member is None:
+            raise MemberNotFoundError
+        return NotificationPreferencesRead.model_validate(member.notification_preferences)
+
+    async def update_notification_preferences(
+        self, member_id: uuid.UUID, data: NotificationPreferencesUpdate
+    ) -> NotificationPreferencesRead:
+        member = await self._lock(member_id)
+        changes = data.model_dump(exclude_none=True)
+        member.notification_preferences = replace(member.notification_preferences, **changes)
+        await self._repository.commit()
+        return NotificationPreferencesRead.model_validate(member.notification_preferences)
 
     async def grant_consent(
         self, member_id: uuid.UUID, kind: ConsentKind, version: str
@@ -422,6 +505,7 @@ class MembershipService:
         member, coordinator = await self._lock_pair(member_id, by)
         before = member.standing
         member.approve(coordinator, self._versions, self._auth.clock.now())
+        await self._repository.publish(member.pull_events())
         await self._repository.commit()
         return _status_change(AuditAction.MEMBER_APPROVED, member, before)
 
@@ -429,6 +513,7 @@ class MembershipService:
         member, coordinator = await self._lock_pair(member_id, by)
         before = member.standing
         member.reject(coordinator, self._auth.clock.now())
+        await self._repository.publish(member.pull_events())
         await self._repository.commit()
         return _status_change(AuditAction.MEMBER_REJECTED, member, before)
 
@@ -616,6 +701,9 @@ class AccountService:
             created_at=member.created_at,
             approved_at=member.approved_at,
             rejected_at=member.rejected_at,
+            notification_preferences=NotificationPreferencesRead.model_validate(
+                member.notification_preferences
+            ),
             identities=[
                 IdentityExport.model_validate(identity)
                 for identity in await self._repository.list_identities(member_id)
@@ -879,6 +967,7 @@ class ConsoleService:
         await self._repository.flush()
         if len(await self._repository.list_admins()) > MAX_ADMINS:
             raise TooManyAdminsError
+        await self._repository.publish(member.pull_events())
         if lost_power:
             await self._repository.revoke_all_sessions(member.id, self._clock.now())
         await self._repository.commit()
@@ -900,6 +989,9 @@ class ConsoleService:
             raise CohortLockedError
         if member.role is not Role.MEMBER:  # They no longer coordinate their old cohort.
             await self._repository.revoke_all_sessions(member.id, self._clock.now())
+            if before and not is_test:  # Nobody was told of a role that reached test data only.
+                granted = RoleGranted(member_id=member.id, granted_by=admin.id)
+                await self._repository.publish([granted])
         await self._repository.commit()
         return Change(
             AuditAction.MEMBER_COHORT_CHANGED,
@@ -1155,6 +1247,7 @@ class DeletionTasks:
                 last_error=step.last_error or "",
                 failed_at=self._clock.now().isoformat(),
             )
+            await repository.publish([DeletionStepFailed(member_id=member_id)])
         await repository.commit()
         if gave_up:
             logger.error("deletion step gave up", exc_info=exc, extra=extra)

@@ -168,8 +168,9 @@ router = APIRouter(prefix="/offers", route_class=IdempotentRoute)
   stored, and their mutations are safe to repeat or have their own reuse rule. They ignore the
   header. Every `/me` mutation depends on
   `limit_mutations` alone (a test checks it).
-- `PUT /me/location` is the exception under `/me`: only approved members reach it, so it uses
-  `guard_mutation` like every gated mutation. Its answer has the 500 m area, never the exact point.
+- `PUT /me/location` and `POST /me/inbox/read` are the exceptions under `/me`: only approved
+  members reach them, so they use `guard_mutation` like every gated mutation. The answer of the
+  first has the 500 m area, never the exact point.
 - Ride mutations go through `CaronasService.acquire_ride_guards`, inside `CaronasRepository.run`
   (which runs a change again, once, if it lost a race). It calls `EventsService.require_open`
   first and checks the members' status under their lock. Lock order: event, members by id,
@@ -205,6 +206,27 @@ class MembersView(BaseView):
 - Personal data stays out of URLs (search is a POST), and is shown only where it helps to decide.
 - Whatever takes power away from a member calls `revoke_all_sessions`.
 - Texts are keys of `texts.pt-BR.json`. There is no JavaScript, and the CSP allows none.
+
+## Notices: push and inbox (`app/modules/notifications`; ADR 0008)
+
+To tell members about something new:
+
+1. Add a `NoticeKind`, with its `Category` and `RefType` (`models.py`). Kinds are plain text in
+   the database, so there is no migration.
+2. Add its generic text to `app/core/texts/push.pt-BR.json`: no names, places, times or numbers.
+   A test refuses anything else. The app has its own text for the inbox item.
+3. Add a handler to `NotificationTasks` that builds `Notice`s and calls `Courier.tell` (inbox and
+   push), and register it in `subscribe_notifications`.
+
+- `Courier` is the only way to a push. It checks cohort, status, blocks and preferences at that
+  moment. Set `counterpart_id` if the notice must not arrive once the two have blocked each other.
+- `source_id` makes repeats harmless: the message's `event_id`, or a UUIDv5 of what a periodic
+  task derives. The same source never reaches the same member twice.
+- `Courier.tell` and `send_push` **commit**: the claim must be stored before the push leaves. Do
+  everything that belongs to the same transaction before you call them, and nothing after.
+- Transactional pushes can arrive twice; the others can be lost. Discovery and announcements go
+  through `add_waiting`, never straight to `Courier`.
+- Tests use `FakePush` and `Notices` (`tests/helpers`). Nothing is ever pushed for real.
 
 ## Tests
 

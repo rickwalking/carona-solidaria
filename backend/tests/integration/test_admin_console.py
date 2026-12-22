@@ -18,7 +18,6 @@ from app.modules.caronas.service import on_event_cancelled
 from app.modules.events.service import EventCancelled
 from app.modules.membership.models import (
     PENDING_LIFETIME,
-    Member,
     MemberStatus,
     RefreshToken,
     Role,
@@ -311,24 +310,12 @@ async def test_roles_are_for_approved_members(console: Console) -> None:
 # --- test cohort --------------------------------------------------------------------------
 
 
-async def drive(console: Console, event_id: uuid.UUID, driver: Member) -> None:
-    async with console.server.sessions.begin() as session:
-        await session.execute(
-            text(
-                "INSERT INTO ride_offers (id, event_id, driver_id, is_test, direction, seats_total,"
-                " departure_at, vehicle_description, status, created_at) VALUES (uuidv7(), :event,"
-                " :driver, false, 'to_event', 3, now(), 'Gol', 'open', now())"
-            ),
-            {"event": event_id, "driver": driver.id},
-        )
-
-
 async def test_the_cohort_changes_only_without_rides(console: Console) -> None:
     admin, token = await console.operator(Role.ADMIN)
     driver, free = await console.member(), await console.member()
     busy, empty = [make_event(console.clock.now(), admin.id) for _ in range(2)]
     await console.server.add(busy, empty)
-    await drive(console, busy.id, driver)
+    await console.drive(busy.id, driver)
     data = {"is_test": "true"}
     assert (await console.act(driver, "cohort", token, **data)).status_code == 409
     assert (await console.post(f"/events/{busy.id}/cohort", token, data)).status_code == 409
@@ -496,7 +483,9 @@ async def test_deletion_for_someone_who_cannot_sign_in(console: Console) -> None
     assert found.purge_due_at == console.clock.now() + timedelta(days=30)
     assert await console.server.scalar("SELECT count(*) FROM pgmq.q_jobs") == 1
     steps = "SELECT string_agg(step, ' ' ORDER BY step) FROM deletion_steps"
-    assert await console.server.scalar(steps) == "caronas membership.apple membership.sessions"
+    assert await console.server.scalar(steps) == (
+        "caronas membership.apple membership.sessions notifications"
+    )
     ((action, actor, target, payload),) = await console.audited()
     assert (action, actor, target) == ("member_deletion_requested", coordinator.id, member.id)
     assert payload["after"] == {"status": "deletion_requested"}
@@ -582,7 +571,7 @@ async def test_cancelling_an_event_ends_its_rides(console: Console) -> None:
     coordinator, token = await console.operator()
     event = make_event(console.clock.now(), coordinator.id)
     await console.server.add(event)
-    await drive(console, event.id, await console.member())
+    await console.drive(event.id, await console.member())
     path, live = f"/events/{event.id}/cancel", "SELECT count(*) FROM event_commitments"
     unconfirmed = await console.post(path, token)
     assert unconfirmed.headers["location"] == f"/admin/events/{event.id}"

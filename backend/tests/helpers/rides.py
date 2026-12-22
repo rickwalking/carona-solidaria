@@ -1,14 +1,14 @@
 """Rides over HTTP with real commits, at a time that the test controls."""
 
 import uuid
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable
 from contextlib import asynccontextmanager
 from datetime import timedelta
 from typing import Any
 
 import httpx
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.main import create_app
 from app.modules.caronas.models import Booking, RideOffer, RideRequest
@@ -181,14 +181,6 @@ class Rides(Server):
                 session, state.auth, state.settings.consent_versions, state.personal_data
             )
             await account.request_deletion(member.id)
-
-    async def work[*Args](
-        self, task: Callable[[AsyncSession, *Args], Awaitable[None]], *args: *Args
-    ) -> None:
-        """Run a handler or a task as the worker does: its own session, then a commit."""
-        async with self.sessions() as session:
-            await task(session, *args)
-            await session.commit()
 
     def _membership(self, session: Any) -> MembershipService:
         state = self.app.state

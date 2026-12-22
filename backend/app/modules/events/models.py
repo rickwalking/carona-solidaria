@@ -8,7 +8,7 @@ from sqlalchemy import CheckConstraint, ForeignKey, Index, UniqueConstraint, fal
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.errors import AppError
-from app.modules.events.events import EventCancelled
+from app.modules.events.events import EventCancelled, EventPublished, EventRescheduled
 from app.shared.events import RecordsEvents
 from app.shared.geo import GeoPoint, GeoPointType
 from app.shared.orm import Base, UUIDPrimaryKey
@@ -66,17 +66,25 @@ class ChurchEvent(RecordsEvents, UUIDPrimaryKey, Base):
 
     def schedule(self, starts_at: datetime, ends_at: datetime, now: datetime) -> None:
         """Set the times of a new event, or move one that has not started."""
-        if self.starts_at is not None and self.starts_at <= now:
+        is_new = self.starts_at is None
+        if not is_new and self.starts_at <= now:
             raise EventAlreadyStartedError
         if not now < starts_at < ends_at:
             raise InvalidEventScheduleError
         self.starts_at, self.ends_at = starts_at.astimezone(UTC), ends_at.astimezone(UTC)
+        event = EventPublished if is_new else EventRescheduled
+        self.record_event(event(church_event_id=self.id))
 
     def describe(
         self, title: str, description: str | None, venue_name: str, venue_point: GeoPoint
     ) -> None:
         self.title, self.description = title, description
         self.venue_name, self.venue_point = venue_name, venue_point
+
+    def announce(self, now: datetime) -> None:
+        """To a cohort that could not see the event before. A closed one is no news."""
+        if self.is_active and self.ends_at > now:
+            self.record_event(EventPublished(church_event_id=self.id))
 
     def cancel(self, now: datetime) -> None:
         """Terminal. Existing rides are cleaned up by whoever handles the event."""

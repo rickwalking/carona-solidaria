@@ -47,6 +47,12 @@ async def test_the_application_registry_builds() -> None:
         "purge-audit-log": timedelta(days=1),
         "purge-discarded-messages": timedelta(days=1),
         "expire-pending-bookings": timedelta(minutes=1),
+        "release-waiting-notices": timedelta(minutes=1),
+        "resolve-stale-pushes": timedelta(minutes=1),
+        "check-push-receipts": timedelta(minutes=15),
+        "warn-expiring-accounts": timedelta(hours=1),
+        "report-push-outcomes": timedelta(days=1),
+        "delete-old-notices": timedelta(days=1),
     }
     job = ContinueDeletion(member_id=uuid.uuid7())
     message, subscriptions = registry.resolve(job.to_queue())
@@ -70,9 +76,9 @@ async def test_every_event_of_the_contexts_has_a_handler() -> None:
         _, handlers = registry.resolve({"type": event.__name__, "data": fields})
         handled[event.__name__] = [handler.handler for handler in handlers]
     assert all(handled.values())
-    # These two may never end up with the no-op that waits for CS-009.
-    assert handled["EventCancelled"] == [caronas.on_event_cancelled]
     assert handled["MemberSuspended"] == [caronas.on_member_suspended]
+    # A second one could end the rides before their participants are read.
+    assert len(handled["EventCancelled"]) == 1
 
 
 @pytest.mark.parametrize(

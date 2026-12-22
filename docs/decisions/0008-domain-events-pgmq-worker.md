@@ -54,12 +54,13 @@ Chosen option: pgmq 1.13.x, built from source in our DB image, with one worker.
 - **Idempotency:** every handler is idempotent, keyed on `event_id`.
 - **Synchronous guards stay synchronous:** Caronas checks event status, member status and blocks
   in the request transaction; async handlers only clean up and notify (target p95 1 min).
-- **Push via Expo** (`exponent-server-sdk`) with a delivery state machine in
+- **Push via Expo** with a delivery state machine in
   `notification_deliveries`: `sending` → `sent` → `delivered` / `delivered_unconfirmed` /
   `failed` / `abandoned`. Ambiguous `sending` rows older than 2 min are resolved by a
   table-driven `stale_sending` job: transactional pushes are resent (collapse key = dedupe key),
   discovery and announcements are abandoned. Receipts are checked every 15 min; no receipt
-  after 24 h becomes `delivered_unconfirmed`.
+  after 24 h becomes `delivered_unconfirmed`. (Changed in CS-009: our own client on `httpx`
+  instead of `exponent-server-sdk`, whose blocking calls would stop the worker's event loop.)
 - **Push content:** generic text plus opaque IDs; no names, addresses, coordinates or phones.
   Push bodies are built at send time and not stored. Every transactional event is also in the
   in-app inbox (`notifications_inbox`), so a lost push loses no information.

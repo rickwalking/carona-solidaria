@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.errors import AppError
 from app.core.pagination import Cursor
 from app.core.system.audit import AuditAction, AuditTarget, Change
-from app.modules.events.events import EventCancelled
+from app.modules.events.events import EventCancelled, EventPublished, EventRescheduled
 from app.modules.events.models import ChurchEvent, EventClosedError, EventCohortLockedError
 from app.modules.events.repository import EventsRepository
 from app.modules.events.schemas import EventCreate, EventPage, EventRead, EventUpdate, ManagedEvent
@@ -28,6 +28,8 @@ __all__ = [
     "EventCatalog",
     "EventClosedError",
     "EventNotFoundError",
+    "EventPublished",
+    "EventRescheduled",
     "EventsService",
     "OpenEvent",
 ]
@@ -111,6 +113,14 @@ class EventCatalog:
         """Those that have not ended yet, or not longer than `grace` ago, cancelled or not."""
         since = self._clock.now() - grace
         return frozenset(await self._repository.list_unfinished(event_ids, since))
+
+    async def open_among(self, event_ids: Collection[uuid.UUID]) -> dict[uuid.UUID, bool]:
+        """Those that are neither cancelled nor over, each with its `is_test`."""
+        now = self._clock.now()
+        events = await self._repository.list_among(
+            event_ids, upcoming=True, now=now, since=now, after=None, limit=len(event_ids)
+        )
+        return {event.id: event.is_test for event in events}
 
 
 class Repository(Protocol):
@@ -197,7 +207,8 @@ class EventsService:
 
     async def change_cohort(self, event_id: uuid.UUID, is_test: bool, by: uuid.UUID) -> Change:
         """Admins only, and only for an event without rides, whatever their state: the database
-        keeps rides and events in one cohort, so it refuses the rest (plan section 10)."""
+        keeps rides and events in one cohort, so it refuses the rest (plan section 10). The
+        cohort that sees the event from now on is told about it."""
         event = await self._repository.lock(event_id)
         if event is None:
             raise EventNotFoundError
@@ -205,6 +216,9 @@ class EventsService:
         before = event.is_test
         if not await self._repository.change_cohort(event, is_test=is_test):
             raise EventCohortLockedError
+        if before is not is_test:
+            event.announce(self._clock.now())
+            await self._repository.publish(event.pull_events())
         await self._repository.commit()
         return Change(
             AuditAction.EVENT_COHORT_CHANGED,
@@ -220,6 +234,7 @@ class EventsService:
         event.schedule(data.starts_at, data.ends_at, self._clock.now())
         self._describe(event, data)
         self._repository.add(event)
+        await self._repository.publish(event.pull_events())
         await self._repository.commit()
         return EventRead.model_validate(event)
 
@@ -234,6 +249,7 @@ class EventsService:
             event.schedule(data.starts_at, data.ends_at, now)
         self._describe(event, data)
         after = EventUpdate.model_validate(event, from_attributes=True)
+        await self._repository.publish(event.pull_events())
         await self._repository.commit()
         changed = {n for n in EventUpdate.model_fields if getattr(before, n) != getattr(after, n)}
         return Change(AuditAction.EVENT_EDITED, AuditTarget.EVENT, event_id, fields=changed)
