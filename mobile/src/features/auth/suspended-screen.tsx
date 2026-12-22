@@ -8,6 +8,7 @@ import { resolveSession } from '@/lib/session/boot';
 import { AppText, Heading, LineAction, Message, OnlineSignpost, Screen } from '@/ui';
 
 import { AccountActions } from './account-actions';
+import { AccountExport } from './account-export';
 import { AccountMessages } from './account-messages';
 import { openPrivacy } from './open-page';
 import { useOfChurch, useProfile } from './use-profile';
@@ -34,7 +35,9 @@ export function SuspendedScreen() {
         <>
           <AppText>{t(`suspended.${reason}`)}</AppText>
           {withdrawn && consent !== undefined && !given && <GiveConsent consent={consent} />}
-          <AccountActions />
+          <AccountActions>
+            <AccountExport />
+          </AccountActions>
         </>
       }
     />

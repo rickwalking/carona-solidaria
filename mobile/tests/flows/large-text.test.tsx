@@ -1,9 +1,11 @@
-import { screen } from '@testing-library/react-native';
+import { screen, userEvent } from '@testing-library/react-native';
 import { renderRouter } from 'expo-router/testing-library';
+import { http } from 'msw';
 
 import { startDraft, useOnboardingDraft } from '@/features/auth/onboarding-draft';
 import { ICON_MAX_SCALE } from '@/ui/theme/theme';
 
+import { configHandler, problem, server, url } from '../support/server';
 import { signedInAs } from '../support/session';
 import { cutTexts, loadUiFirst, setFontScale, smallTargets } from '../support/ui';
 
@@ -43,6 +45,21 @@ describe.each([1, 1.5, 2])('at text size %s on a narrow phone', (fontScale) => {
     }
     await renderRouter('./app', { initialUrl: path });
     expect(await screen.findByRole('header', { name: title })).toBeOnTheScreen();
+    const tree = screen.toJSON();
+    expect(cutTexts(tree, ICON_MAX_SCALE)).toEqual([]);
+    expect(smallTargets(tree)).toEqual([]);
+  });
+
+  it('"Conta suspensa" also fits when the download fails', async () => {
+    setFontScale(fontScale, 320);
+    server.use(
+      configHandler({ support_contact: 'mailto:contato@example.org' }),
+      http.get(url('/api/v1/me/export'), () => problem(500)),
+    );
+    await signedInAs('suspended', { suspension_reason: 'coordinator' });
+    await renderRouter('./app', { initialUrl: '/' });
+    await userEvent.press(await screen.findByRole('button', { name: 'Baixar meus dados' }));
+    expect(await screen.findByText(/^Algo deu errado do nosso lado/)).toBeOnTheScreen();
     const tree = screen.toJSON();
     expect(cutTexts(tree, ICON_MAX_SCALE)).toEqual([]);
     expect(smallTargets(tree)).toEqual([]);

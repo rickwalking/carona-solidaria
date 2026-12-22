@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Linking, StyleSheet, View } from 'react-native';
 
@@ -24,15 +24,23 @@ export function ContactRow({ label }: { label?: string }) {
   );
 }
 
+interface AccountActionsProps {
+  deleteLabel?: string;
+  /** Between the contact and "Sair". Gone once the member signs out, which can take seconds. */
+  children?: ReactNode;
+}
+
 /** Contact, "Sair" and the way to the deletion (S-65), below what the screen says. */
-export function AccountActions({ deleteLabel }: { deleteLabel?: string }) {
+export function AccountActions({ deleteLabel, children }: AccountActionsProps) {
   const router = useRouter();
+  const [leaving, setLeaving] = useState(false);
   const openDeletion = () => router.push('/(pending)/delete-account');
   return (
     <View style={styles.actions}>
       <ContactRow />
+      {!leaving && children}
       <View style={styles.links}>
-        <SignOutAction />
+        <SignOutAction onLeave={() => setLeaving(true)} />
         {deleteLabel !== undefined && (
           <LineAction quiet label={deleteLabel} onPress={openDeletion} />
         )}
